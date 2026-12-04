@@ -61,12 +61,30 @@ def _video_option(token, names):
     return name in names and stream in ("", "0", "v", "v:0")
 
 
+def _rgb48_filter_format(args, start):
+    # RVE 编码端接收软件 RGB48 帧。宿主预设中仅用于选像素格式的 CUDA 滤镜改用软件格式协商。
+    if not any(args[i:i + 2] == ["-pix_fmt", "rgb48le"] for i in range(start)):
+        return None
+    filters = [i + 1 for i, token in enumerate(args[:-1])
+               if i >= start and (token == "-vf" or _video_option(token, ("-filter",)))]
+    if not filters:
+        return None
+    index = filters[-1]
+    match = re.match(r"^scale_cuda=format=(p0(?:10|12|16)le)(?=,|$)", args[index])
+    if match is None:
+        return None
+    pixel_format = match[1]
+    args[index] = f"format={pixel_format}" + args[index][match.end():]
+    return pixel_format
+
+
 def high_depth_encoder_args(args, ffmpeg_path, default_format="yuv420p10le"):
     args = list(args)
     start = max((i + 2 for i, token in enumerate(args[:-1]) if token == "-i"), default=0)
     formats = [i + 1 for i, token in enumerate(args[:-1])
                if i >= start and _video_option(token, ("-pix_fmt",))]
-    requested = args[formats[-1]] if formats else default_format
+    filter_format = _rgb48_filter_format(args, start)
+    requested = args[formats[-1]] if formats else (filter_format or default_format)
     strict = requested.startswith("+")
     value = requested.lstrip("+")
     promoted = {"yuv420p": "yuv420p10le", "yuvj420p": "yuv420p10le",
@@ -77,16 +95,19 @@ def high_depth_encoder_args(args, ffmpeg_path, default_format="yuv420p10le"):
     value = promoted.get(value, value)
     if _pixel_depths(str(ffmpeg_path)).get(value, 0) < 10:
         raise ValueError(f"输出像素格式必须至少为 10bit：{value}")
-    if formats:
-        args[formats[-1]] = ("+" if strict else "") + value
-    else:
-        args.extend(["-pix_fmt", value])
     encoders = [args[i + 1] for i, token in enumerate(args[:-1])
                 if i >= start and _video_option(token, ("-c", "-codec", "-vcodec"))]
     encoder = encoders[-1] if encoders else "libx264"
     if not encoders:
         args.extend(["-c:v", encoder])
     supported = _encoder_formats(str(ffmpeg_path), encoder)
+    # 未指定输出布局时，同为 10bit 4:2:0 的 P010 可供只接收半平面格式的编码器使用。
+    if not formats and filter_format is None and value == "yuv420p10le" and value not in supported and "p010le" in supported:
+        value = "p010le"
     if value not in supported:
         raise ValueError(f"编码器 {encoder} 不支持 {value}；请选择支持对应位深的编码器和像素格式")
+    if formats:
+        args[formats[-1]] = ("+" if strict else "") + value
+    else:
+        args.extend(["-pix_fmt", value])
     return args

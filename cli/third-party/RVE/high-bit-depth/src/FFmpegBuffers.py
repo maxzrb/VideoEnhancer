@@ -201,7 +201,9 @@ class FFmpegWrite(Buffer):
         self.mpv_output = mpv_output
         self.hdr_mode = hdr_mode
         self.merge_subtitles = merge_subtitles
-        self.writeQueue = queue.Queue(maxsize=25)
+        # 只计算等待编码的 RGB48 负载；写线程手中的当前帧另计。
+        frame_bytes = self.outputWidth * self.outputHeight * 6
+        self.writeQueue = queue.Queue(maxsize=max(1, min(25, (128 * 1024**2) // frame_bytes)))
         self.previewFrame = None
         self.framesRendered: int = 1
         self.writeProcess = None
@@ -228,6 +230,7 @@ class FFmpegWrite(Buffer):
                 universal_newlines=True,
             )
         except Exception as e:
+            log(f"FFmpeg 编码初始化失败：{e}")
             self.onErroredExit()
 
 

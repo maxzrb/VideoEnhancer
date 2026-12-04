@@ -57,13 +57,16 @@ class Frame:
         self._bytes = frame
         return self
     
-    def set_frame_tensor(self, frame: Any) -> "Frame":
-        # might need to sync streams here
+    def set_frame_tensor(self, frame: Any, *, producer_stream=None) -> "Frame":
         if _torch is not None and not isinstance(frame, _torch.Tensor):
             raise TypeError(f"Expected torch.Tensor, got {type(frame).__name__}")
         self._invalidate_cache("tensor")
         self._tensor = frame.clone()
-        self._torch_utils.sync_all_streams()
+        if producer_stream is None:
+            self._torch_utils.sync_all_streams()
+        else:
+            # 调用方在该流内生成输出并复制，交付前只等待该流。
+            self._torch_utils.sync_stream(producer_stream)
         return self
 
     def set_frame_np(self, frame: Any) -> "Frame":
@@ -93,7 +96,7 @@ class Frame:
         if clear_cache:
             self._invalidate_cache("tensor")
             
-        return self._tensor.clone() # this helps so the frame wont be overwritten? have to test later.
+        return self._tensor.clone()
 
     def get_frame_bytes(self, clear_cache: bool = False) -> bytes:
         if self._bytes is None:
@@ -175,7 +178,7 @@ class Frame:
             dtype=self.dtype,
         )
         if self._tensor is not None:
-            new_frame.set_frame_tensor(self._tensor.clone())
+            new_frame.set_frame_tensor(self._tensor)
         if self._np is not None:
             new_frame.set_frame_np(self._np.copy())
         if self._bytes is not None:

@@ -11,7 +11,9 @@ import traceback
 from itertools import chain
 
 sys.path.insert(0, os.path.dirname(__file__))
-from rve_output_scale import resize_frame
+from rve_output_scale import Rgb48Download, resize_frame
+
+SUPPORTS_INTERPOLATION_ONLY_OUTPUT = True
 
 
 def _normalise_upscaled_frame(render, source_frame, frame):
@@ -41,10 +43,14 @@ def _normalise_upscaled_frame(render, source_frame, frame):
     return frame
 
 
-def _align_interpolation_dtype(render, frame):
-    """跨模型精度不同时，把超分结果转换为插帧器实际使用的 dtype。"""
-    target_dtype = getattr(render.interpolateOption, "dtype", None)
+def _align_frame_dtype(frame, target_dtype):
+    """只在跨模型精度不同时转换，避免为读取 dtype 复制整帧。"""
     if target_dtype is None or not hasattr(frame, "get_frame_tensor"):
+        return frame
+    cached = getattr(frame, "_tensor", None)
+    if cached is not None and cached.dtype == target_dtype:
+        return frame
+    if cached is None and getattr(frame, "dtype", None) == str(target_dtype).removeprefix("torch."):
         return frame
     tensor = frame.get_frame_tensor()
     if getattr(tensor, "dtype", None) == target_dtype:
@@ -64,12 +70,7 @@ class _PrecisionAlignedUpscaler:
 
     def __call__(self, frame):
         target_dtype = getattr(self._inner, "dtype", None)
-        if target_dtype is not None and hasattr(frame, "get_frame_tensor"):
-            tensor = frame.get_frame_tensor()
-            if getattr(tensor, "dtype", None) != target_dtype:
-                frame.set_frame_tensor(tensor.to(dtype=target_dtype))
-            frame.dtype = str(target_dtype).replace("torch.", "")
-        return self._inner(frame)
+        return self._inner(_align_frame_dtype(frame, target_dtype))
 
 
 def _stop_after_render_error(render):
@@ -94,6 +95,40 @@ def _stop_after_render_error(render):
         pass
 
 
+class _FrameOutput:
+    """最多暂存一帧回传，按提交顺序交给预览和编码。"""
+
+    def __init__(self, render):
+        self.render = render
+        self.download = Rgb48Download()
+        self.pending_index = None
+
+    def publish(self, payload, index):
+        self.render.informationHandler.setPreviewFrame(payload)
+        self.render.informationHandler.setFramesRendered(index)
+        self.render.writeBuffer.writeQueue.put(payload)
+
+    def flush(self):
+        if self.pending_index is not None:
+            self.publish(self.download.result().tobytes(), self.pending_index)
+            self.pending_index = None
+
+    def submit(self, frame, index):
+        self.flush()
+        tensor = getattr(frame, "_tensor", None)
+        pack = getattr(getattr(frame, "_torch_utils", None), "pack_rgb48", None)
+        if (tensor is None or not tensor.is_cuda or pack is None
+                or not frame._torch_utils.use_numpy or getattr(frame, "_bytes", None) is not None):
+            self.publish(frame if isinstance(frame, bytes) else frame.get_frame_bytes(), index)
+            return
+
+        import torch
+        packed = pack(tensor)
+        tensor.record_stream(torch.cuda.current_stream(tensor.device))
+        self.download.start(packed)
+        self.pending_index = index
+
+
 def _patch_render(render_module, instance_holder=None):
     Render = render_module.Render
     original_init = Render.__init__
@@ -105,7 +140,10 @@ def _patch_render(render_module, instance_holder=None):
 
     def capture_instance(self, *args, **kwargs):
         if "precision" in kwargs:
-            kwargs["precision"] = upscale_precision if process_order == "upscale-first" else interp_precision
+            if "upscaleModel" in kwargs and not kwargs["upscaleModel"]:
+                kwargs["precision"] = interp_precision
+            else:
+                kwargs["precision"] = upscale_precision if process_order == "upscale-first" else interp_precision
         original_init(self, *args, **kwargs)
         if instance_holder is not None:
             instance_holder["render"] = self
@@ -149,16 +187,19 @@ def _patch_render(render_module, instance_holder=None):
 
     def render_upscale_first(self):
         frames_rendered = 0
+        output = _FrameOutput(self)
         self._videoenhancer_render_error = None
         try:
             while True:
                 if self.informationHandler.get_is_paused():
+                    output.flush()
                     from time import sleep
                     sleep(1)
                     continue
 
                 frame = self.readBuffer.get()
                 if frame is None:
+                    output.flush()
                     self.informationHandler.stopWriting()
                     break
 
@@ -181,26 +222,16 @@ def _patch_render(render_module, instance_holder=None):
                         )
 
                 if self.interpolateModel:
-                    frame = _align_interpolation_dtype(self, frame)
+                    frame = _align_frame_dtype(frame, getattr(self.interpolateOption, "dtype", None))
                     interpolated_frames = self.interpolateOption(
                         img1=frame,
                         transition=scene_detect,
                     )
                     if interpolated_frames is not None:
                         for interpolated_frame in interpolated_frames:
-                            frame_bytes = (
-                                interpolated_frame.get_frame_bytes()
-                                if type(interpolated_frame) != bytes
-                                else interpolated_frame
-                            )
-                            self.informationHandler.setPreviewFrame(frame_bytes)
-                            self.informationHandler.setFramesRendered(frames_rendered)
-                            self.writeBuffer.writeQueue.put(frame_bytes)
+                            output.submit(interpolated_frame, frames_rendered)
 
-                frame_bytes = frame.get_frame_bytes() if type(frame) != bytes else frame
-                self.informationHandler.setFramesRendered(frames_rendered)
-                self.informationHandler.setPreviewFrame(frame_bytes)
-                self.writeBuffer.writeQueue.put(frame_bytes)
+                output.submit(frame, frames_rendered)
                 frames_rendered += int(self.ceilInterpolateFactor)
         except BaseException as exc:
             self._videoenhancer_render_error = exc
@@ -211,15 +242,18 @@ def _patch_render(render_module, instance_holder=None):
 
     def render_interp_first(self):
         frames_rendered = 0
+        output = _FrameOutput(self)
         self._videoenhancer_render_error = None
         try:
             while True:
                 if self.informationHandler.get_is_paused():
+                    output.flush()
                     from time import sleep
                     sleep(1)
                     continue
                 frame = self.readBuffer.get()
                 if frame is None:
+                    output.flush()
                     self.informationHandler.stopWriting()
                     break
                 for restoration in self.extraRestorationModels:
@@ -227,7 +261,7 @@ def _patch_render(render_module, instance_holder=None):
                 generated = []
                 if self.interpolateModel:
                     transition = self.sceneDetect.detect(frame)
-                    frame = _align_interpolation_dtype(self, frame)
+                    frame = _align_frame_dtype(frame, getattr(self.interpolateOption, "dtype", None))
                     generated = self.interpolateOption(img1=frame, transition=transition) or []
                 # 先补后超时，每个补帧结果都先落实目标尺寸，再进入输出队列。
                 for value in chain(generated, (frame,)):
@@ -241,10 +275,7 @@ def _patch_render(render_module, instance_holder=None):
                         if self.override_upscale_scale:
                             value = resize_frame(value, self.width * self.override_upscale_scale,
                                                  self.height * self.override_upscale_scale)
-                    payload = value.get_frame_bytes()
-                    self.informationHandler.setPreviewFrame(payload)
-                    self.informationHandler.setFramesRendered(frames_rendered)
-                    self.writeBuffer.writeQueue.put(payload)
+                    output.submit(value, frames_rendered)
                     frames_rendered += 1
         except BaseException as exc:
             self._videoenhancer_render_error = exc

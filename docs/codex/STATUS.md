@@ -1,11 +1,33 @@
 # Project Status
 
-Last updated: 2026-11-14 16:01
+Last updated: 2026-12-04 19:06
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
+
+- 2026-12-04 19:06 按授权准备 VideoEnhancer 1.3.19 与独立后端 2026.12.04.1。发布内容为已验证的预览性能、RGB48 回传、TensorRT 启动、队列容量与 NVENC 预设兼容修复。
+
+- 2026-12-04 18:26 已修复本机 3FUI 的 HEVC NVENC 预设无法编码 RGB48 的问题。用报错原片的短截取和相同预设，从安装目录成功输出 69 帧 4K Main 10 及 48 kHz 双声道 Opus。
+
+- 2026-12-04 17:29 多模型三项优化已安装到本机 3FUI。正式目录实测 AVV3 TensorRT 2× 输出 48 帧 4K HEVC Main 10，逐帧哈希与同滤镜基线一致。正式目录的 4 项定向后端回归通过。
+
+- 2026-12-04 15:50 多模型 RGB48 回传、TensorRT 缓存启动与写队列容量优化已在工作树实现并完成定向验收。本机正式安装仍是先前的预览补丁。测试数据和限制见本文件末尾。
+
+- 2026-12-04 14:08 AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/9.65 秒，只读缓冲区耗时 10.66/9.82 秒，四份输出逐帧一致。优先测 GPU 张量复制、同步与回传能否重叠。
+
+- 2026-12-04 13:56：本机安装后单变量复验通过：无预览时仅恢复 CPU 预览转换，普通 2× 两轮为 13.91/14.08 秒，跳过后 9.38/9.63 秒。普通与裁剪两组内的逐帧解码像素各自一致。
+
+- 2026-12-04 13:50：预览性能补丁已安装到本机 3FUI 的 VideoEnhancer 1.3.18，独立后端 2026.11.14.1。安装目录自带 Python 已从实际路径加载 FFmpeg.py，无预览与进度探针通过。
+
+- 2026-12-04 13:13：已交付 1.3.18 独立后端单文件预览热修复。3060 Laptop 上每组两次 192 帧，修复前合计 3.14 FPS，补丁后 5.03 FPS，旧版 5.56 FPS。两次热修复输出的全部帧与正式版基准的解码像素 SHA256 一致。
+
+- 2026-12-04 12:42：RTX 3060 Laptop 双版本对照已完成。倒序一组复现旧版约快 2 倍，首组方向相反，GPU 频率与热降频差异明显。交错单测两套 2× 引擎均约 170 ms/帧，RGB48 的帧转换、回传与写端有可测开销。
+
+- 2026-12-04 12:30：3060 新旧版实测按用户要求暂停。上次检查时旧版 2× Engine 仍在构建；自动队列已停止，两套隔离后端的渲染入口均已暂存为 rve-backend.py.hold。用户明确说可继续后再恢复入口，检查引擎缓存并做正式对照。
+
+- 2026-12-04 12:16：AVV3 单阶段 TensorRT 2× 的编码滤镜已修订，RTX 3060 Laptop 复验确认 CPU scale 节点消失。整链三轮没有观察到提速，5060 Ti 的差距仍待实机分段计时。
 
 - 2026-11-14 16:01：**`1.3.18`已正式发布，GitHub与ModelScope双源及独立后端均完成实际回读。** 发行提交`031c909`、注释标签`v1.3.18`（标签对象`0096322`），GitHub Release为非草稿、非预发行且Latest；五项GitHub资产均实际下载并匹配大小/SHA。ModelScope运行EXE、安装器、手动ZIP、`stable.json`、说明/README及Models备用EXE通过回读。独立后端`2026.11.14.1`已发布，完整包2790848704 bytes、新补丁24404 bytes、channel 2804 bytes；远端5段补丁链元数据一致，最新补丁实际下载并哈希通过。Release构建0警告0错误，发布门禁5/5、后端更新器8/8、有序后端回归及宿主/滚动/外观探针通过。
 
@@ -1473,3 +1495,73 @@ git diff --check
 - GitHub `v1.3.18`已确认非草稿、非预发行且Latest，五项资产通过资产API或项目内置四连接下载实际回读并通过大小/SHA。ModelScope运行EXE、安装器、手动ZIP、`stable.json`、说明/README及Models备用EXE均实际下载并匹配。
 - 独立后端按完整包→增量包→channel顺序上传至`2026.11.14.1`。完整包2790848704 bytes / `be1e765119b5b5dfee47eace7d0c0444b49c512a045ecc208efaae026673e119`；新补丁24404 bytes / `26331bf2b2b62f11e1b77e6f8f395f450b83bafa7bd58be1a5e9d0d701dbfa79`；channel 2804 bytes / `aeec00a1102d581c2a2d89f0053285ca7fd96ee33d24fd1f5324e438390fe126`。最终补丁5个替换项的基线哈希、包内负载和目标哈希一致；远端5段补丁链元数据一致，最新补丁实际下载并哈希通过。
 - 远端证据位于`Artifacts/release-1.3.18/remote-verification/`，上传日志与冻结资产位于`Artifacts/release-1.3.18/upload-final-run2/`。当前只剩本次发布记录需要提交。
+
+### 2026-12-04 12:16 Codex：AVV3 2× 编码路径与实机对照
+
+- 新 Codex 会话。读取 AGENTS.md、INDEX、STATUS 及 HandShake，git pull --ff-only 已同步。起点 main=origin/main=0193a9b，开始时干净。
+- cli/Program.cs 保留分词后的编码参数，cli/OutputScale.cs 仅在单阶段 TensorRT 引擎已满足目标倍率且没有 RTX HDR 时，对无视频滤镜或已识别的单个 libplacebo 色彩滤镜跳过末尾 Lanczos。等位深 4:2:0 的 planar → P010 排布直接交给 libplacebo。复杂图、裁剪、其他推理路径继续保留原尺寸处理。测试在 cli/tests/ModelMetadata/Program.cs。
+- 在 tmp/avv3-encoder 下 dotnet build CLI Release（0 警告、0 错误），运行 ModelMetadata 通过。正式 1.3.18 可执行文件 SHA256 以 3ad9478d 开头，候选与其使用同一份 1080p/24 测试源、AVV3 FP16 图内 2× Engine、RGB48 管道、宿主 FFmpeg 和 HEVC NVENC p1。verbose 日志确认旧版 Parsed_scale_1 做 yuv420p10le → p010le，候选直接输出 P010，无 Parsed_scale/auto_scale。旧版、候选及带裁剪候选的 ffprobe 都为 3840×2160、48 帧、HEVC Main 10、BT.709 限幅；裁剪从 3800×2100 正确恢复。测试图的两条编码前 P010 输出最大绝对差 1 个 10 位码值（259200 个采样）；不承诺逐像素相同。
+- 写端单独使用同一 4K RGB48 帧循环编码 96 帧，各两轮。旧版滤镜 5.478 / 5.321 秒，候选 5.201 / 5.270 秒。48 帧整链三轮 backend render 时间为 14.42 / 16.47 / 33.22 秒和 14.93 / 19.04 / 58.84 秒。后段波动显著，其中第二轮候选与其他质量验证有时间重叠，单机数据不足以确定回归幅度、全部瓶颈或 5060 Ti 的收益。原始日志在 tmp/avv3-encoder，before-encoder.log、after2-encoder.log、crop-real-encoder.log 为真实写端日志。
+- 下一步在报告问题的 5060 Ti 上固定原片、预设、驱动、供电与预热条件复测，记录模型推理、RGB48 回传/管道和编码分别耗时。正式安装未改，未发布或提交。main 与远端基线相同，工作树包含代码、回归、两份记录和未跟踪的 tmp 本地证据。
+
+### 2026-12-04 12:30 暂停 3060 对照测速
+
+3060 新旧版实测按用户要求暂停。上次检查时旧版 2× Engine 仍在构建；自动队列已停止，两套隔离后端的渲染入口均已暂存为 rve-backend.py.hold。用户明确说可继续后再恢复入口，检查引擎缓存并做正式对照。 隔离目录 tmp/avv3-versions，已备正式 1.3.8、1.3.18、同权重、同 FFmpeg、1080p 样片及分项脚本；旧版使用归档的 RGB24 后端。git pull --ff-only 已同步，既有候选改动保留。尚无本轮有效版本对照 FPS。
+
+### 2026-12-04 12:42 Codex：恢复 AVV3 两个正式版本的实机对照
+
+- 恢复 tmp/avv3-versions 下两份隔离渲染入口。旧版正式 1.3.8 EXE 用归档 RVE 2.4.1-dev17 RGB24 后端和改名 PTH，新版正式 1.3.18 用 RGB48 后端和原名 PTH、-output-scale 2。模型相同、匹配本机缓存 FP16 2× Engine、固定同一 1920×1080/24 fps 合成片、宿主 FFmpeg、HEVC NVENC p1 和 BT.709。全部成片均为 3840×2160、48 帧，旧 Main 8bit、新 Main 10。GPU 测试现已结束。
+- 在 tmp 下串行执行 run.py new-A old-A old-B new-B，按 48 帧除以后端渲染时间计，排除启动和引擎编译。首个进度至渲染结束间的 nvidia-smi 采样：new-A 3.16 FPS、1425 MHz、67.7 W、热降频 0/26 个采样；old-A 2.68 FPS、341 MHz、39.8 W、热降频 26/32 个采样；old-B 5.33 FPS、1024 MHz、81.7 W、热降频 0/14 个采样；new-B 2.64 FPS、1575 MHz、65.3 W、热降频 1/33 个采样。暖缓存、同源但各轮 GPU 工况没有匹配。不能由两轮推出固定版本倍率，也不能把本卡降频归因到用户的 5060 Ti。
+- stages.py 同 GPU 同输入交错轮转、各 16 个 CUDA Event 样本：旧/新引擎中位数 170.56/170.38 ms。4K 输出每帧 24,883,200/49,766,400 字节；实际 tensor_to_frame（含整数转换与回传）中位数 6.89/12.90 ms，另行 tobytes 为 4.64/8.64 ms。独立 FFmpeg stdin 写入及完整滤镜编码，每帧两轮平均 57.89/70.90 ms。各项独立计时，原流水线可并行。证据在 tmp/avv3-versions/stages.json、四组 JSON/CLI/编码日志/GPU CSV。若要验收 5060 Ti 的差距，优先在原始素材/预设上同步记录帧率、频率和同类分项耗时。
+- 此轮只跑测试和更新两份记录；此前候选源码在工作树，未提交或发布。
+
+### 2026-12-04 13:13 AVV3 预览转换修复和交付核验
+
+已交付 1.3.18 独立后端单文件预览热修复。3060 Laptop 上每组两次 192 帧，修复前合计 3.14 FPS，补丁后 5.03 FPS，旧版 5.56 FPS。两次热修复输出的全部帧与正式版基准的解码像素 SHA256 一致。
+
+- cli/third-party/RVE/high-bit-depth/src/FFmpeg.py 调整 InformationWriteOut。普通渲染按帧进度更新，连接预览的渲染由显示线程转换最新帧。SDR 预览沿用原量化，HDR 预览沿用 RGB48。计时改用单调时钟，修复首次刷新时可能出现的除零。
+- cli/tests/test_high_bit_depth_regressions.py 新增无预览的进度和暂停测试、共享内存 SDR/HDR/边框测试。15 项高位深和 9 项有序后端测试通过。CLI Release 构建 0 警告 0 错误，ModelMetadata 通过。
+- 隔离证据 tmp/avv3-versions。long_fix.py 和 run_stock_patch.py 使用 192 帧同源 1080p 合成片、AVV3 FP16、4K HEVC NVENC p1。1.3.8 两轮 34.50/34.59 秒。1.3.18 正式版 65.50/56.89 秒。正式 EXE 搭配本次热修复 37.70/38.57 秒。另含先前 CLI 滤镜优化的工作树候选 36.20/37.27 秒。GPU 工况随运行变化。5060 Ti 和原动漫片待实测。
+- 两次正式 EXE 热修复输出均为 3840×2160 Main 10，每次 192 帧的 framehash 与 1.3.18 基准逐帧一致。早先 CLI 的 P010 优化有舍入差异，独立补丁只含已验证像素一致的后端改动。补丁 Artifacts/VideoEnhancer-1.3.18-preview-hotfix-1.zip，ZIP SHA256 93d775657678ea1e8072e2d62ac530bb70bc32df0cb37fdcde4c59e8f9ec43df。已校验包内源码与实测后端一致、完整性通过，包含说明和许可。保持用户实际安装与远端发行原样，当前 main 存在本地源码及记录改动和 tmp 证据。下次发行将 FFmpeg.py 同步到独立后端包。
+
+### 2026-12-04 13:50 安装本机 3FUI 预览补丁
+
+预览性能补丁已安装到本机 3FUI 的 VideoEnhancer 1.3.18，独立后端 2026.11.14.1。安装目录自带 Python 已从实际路径加载 FFmpeg.py，无预览与进度探针通过。原脚本已备份至 Artifacts/local-preview-backup-20261204-134946/FFmpeg.py（SHA256 7a29631f…），安装后哈希 8c8107af… 与补丁一致。此次未在正式安装中启动渲染测速。
+
+### 2026-12-04 13:56 验证 CPU 预览转换与 2× 缩放
+
+本机安装后单变量复验通过：无预览时仅恢复 CPU 预览转换，普通 2× 两轮为 13.91/14.08 秒，跳过后 9.38/9.63 秒。普通与裁剪两组内的逐帧解码像素各自一致。在正式安装后端的独立进程内用 tmp/avv3-versions/preview-cause-check/wrapper.py 临时重放旧转换，使用同一 TensorRT FP16 引擎及编码链。预览转换两轮每 48 帧耗时 4.85/4.80 秒，裁剪组 14.06/9.53 秒。六次均为 3840×2160、48 帧、HEVC Main 10。裁剪 3800×2100 后恢复目标尺寸，像素与未裁剪组不同。本轮未改安装文件和产品代码。详细数据在上述目录的 results.json。
+
+### 2026-12-04 14:08 复核 AVV3 写端和启动开销
+
+AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/9.65 秒，只读缓冲区耗时 10.66/9.82 秒，四份输出逐帧一致。优先测 GPU 张量复制、同步与回传能否重叠。进程内对照基于已安装预览补丁、同一 FP16 Engine、RGB48 和 10 位编码。证据在 tmp/avv3-versions/audit-write-buffer/results.json。按既有 stages.json，纯引擎中位 170.38 ms/帧。源码另显示 CLI 的 TensorRT 视频路径重复探测输入尺寸，运行时探测和缓存验证各启动 Python。后续保留缓存校验并单测启动延迟。
+
+### 2026-12-04 15:50 Codex：多模型渲染优化与验收
+
+- CUDA/PyTorch、TensorRT 最终帧及 BasicVSR++ 使用单帧锁页缓冲与独立复制流。保留 RGB48 量化、末帧排空、预览和队列顺序。BasicVSR++ 保留其原有舍入规则。CPU 格式的结果直接走原输出路径。FlashVSR 已返回 CPU 帧，本轮未做其整链性能对照。
+- Program.cs 按任务复用输入尺寸，TensorRtProbe.cs 在同一 Python 子进程内查询运行环境并调用原验证器。缓存键与构建锁沿用原实现。真实引擎正确尺寸通过、损坏文件和错误 profile 被拒绝。单组缓存命中启动对照：验证完成从 35.11 降到 14.04 秒，首次进度从 54.62 降到 29.23 秒。
+- 公共 FFmpeg 写队列按 128 MiB RGB48 待编码负载预算计算，最少 1 帧、最多 25 帧；实测 1080p/4K/8K 队列上限 10/2/1 帧。此预算不包含编解码器、回传缓冲、模型权重和在处理的帧。
+- 验证目录 tmp/multi-model-opt。AVV3 TensorRT、PyTorch Compact/SPAN、ONNX SPAN、NCNN SPAN、BasicVSR++ 分别与各自基准逐帧一致；渲染耗时随模型及 GPU 状态波动。NCNN 两端均触发已有 Vulkan 清理异常，正式 CLI 核对成品后返回成功。纯 RIFE 由 6 帧输出 11 帧，原始帧相同，生成的 5 帧在重复运行间也有差异，未确认为整片逐像素一致。固定 CUDA 输入单独验证 FP16/FP32 回传的完整字节与同步参考一致。
+- Release 构建 0 警告 0 错误，17 项高位深和 9 项有序后端回归、ModelMetadata、git diff --check 均通过。证据见 matrix.json、temporal.json、ncnn-cli.json、startup.json、rife-repeat.json、cache-probe.log 与各回归日志。main 与 origin/main 同基线，工作树含本轮和之前的未提交改动，正式安装未替换。下一步如需部署，需同时交付 CLI 与配套独立后端。
+
+### 2026-12-04 17:29 安装本机 3FUI 多模型优化
+
+多模型三项优化已安装到本机 3FUI。正式目录实测 AVV3 TensorRT 2× 输出 48 帧 4K HEVC Main 10，逐帧哈希与同滤镜基线一致。正式目录的 4 项定向后端回归通过。
+
+- 延续本地测试，git pull --ff-only 已同步，main 与 origin/main 同基线。自包含 CLI 由当前源码编译，部署构建沿用 1.3.18 的编码滤镜与编码参数拆分路径，保留安装的 3FUI 插件 DLL。在独立后端 2026.11.14.1 安装有序入口、BasicVSR++ 入口、输出倍率模块、写队列及三处张量模块共 7 个脚本。先前的预览补丁经过哈希复核。
+- 第一次安装后的渲染成功，验收脚本误把后端转发后的日志路径当作入口标记，触发回滚。核对旧 EXE 哈希后改用安装模块加载探针和成片哈希，复装通过。正式目录复用同设备、同源模型的测试引擎，新增一个缓存文件，原缓存保留。
+- 安装版 EXE SHA256 为 8f4a240a7b7e9bcd13b3deb47b92e3969fd5093cf707feade2672abf8f78ed76。部署及备份的 8 个文件均独立复核哈希。实际成片 3840×2160、48 帧、BT.709、Main 10，48 帧哈希集合与基准一致。已安装 Python 的 4 项回归覆盖 FP16/FP32 RGB48 回传、末帧、队列容量、暂停和 SDR/HDR 预览。没有单独测量本次安装后的 FPS 收益。
+- 回退源文件和哈希位于 Artifacts/local-multi-opt-backup-20261204-155938，验收证据位于 tmp/local-install-multi。项目版本仍为 1.3.18，工作树包含未提交源码和记录。
+
+### 2026-12-04 18:26 修复本机 NVENC 预设初始化失败
+
+已修复本机 3FUI 的 HEVC NVENC 预设无法编码 RGB48 的问题。用报错原片的短截取和相同预设，从安装目录成功输出 69 帧 4K Main 10 及 48 kHz 双声道 Opus。
+
+- 日志显示 AVV3 FP16 2× 引擎正常加载。安装版预检复现未显式指定像素格式时 HEVC NVENC 拒绝 10 位平面格式。独立 FFmpeg 复现补上 P010 后，前置 scale_cuda 也无法接受 RGB48 软件帧。
+- PixelFormat.py 对以 scale_cuda=format=p010le、p012le 或 p016le 开头的软件 RGB48 输出滤镜换成等格式的软件协商，并在未显式指定输出格式时带入编码器。已有硬件上传链、有尺寸参数的 CUDA 滤镜与显式编码格式沿用原处理。FFmpegBuffers.py 记录编码初始化异常的实际消息。18 项高位深回归通过。
+- CLI、宿主 DLL 保持上次本地构建。已备份并替换两个独立后端脚本，安装后哈希吻合。备份在 Artifacts/local-rgb48-filter-backup-20261204-182529。验证日志、成片与部署清单位于 tmp/local-cuda-filter。原片截取包含 60 个视频包，现有 FFmpeg 解码重定时时输出 69 帧，安装后渲染输出同为 69 帧。整片未执行。CLI 倍率摘要的 4× 与后端实测 2× 不一致，当前只修复编码失败。
+- git pull --ff-only 已同步，main 与 origin/main 同基线，源码及进度仍为未提交改动。
+
+### 2026-12-04 19:06 准备发布 1.3.19
+
+按授权准备 VideoEnhancer 1.3.19 与独立后端 2026.12.04.1。发布内容为已验证的预览性能、RGB48 回传、TensorRT 启动、队列容量与 NVENC 预设兼容修复。 正式候选沿用本机安装已验收的原编码滤镜。可能改变舍入的滤镜实验已留档于 tmp/release-1.3.19/encoder-filter-experiment。发布构建中的 WiX 外层安装器强制重建，解决增量构建沿用旧载荷。两代码工程版本同步。

@@ -7,7 +7,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>videoenhancer</AssemblyName>
     <RootNamespace>VideoEnhancer</RootNamespace>
-    <Version>1.3.18</Version>
+    <Version>1.3.19</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -307,7 +307,8 @@
     <MakeDir Directories="$(ResolvedArtifactsDirectory).installer" />
     <Delete Files="$(InstallerArtifactPath);$(PortablePayloadPath)" />
     <Exec Command="&quot;$(PublishedExecutable)&quot; --create-installer-bundle &quot;$(PublishedExecutable)&quot; &quot;$(PortablePayloadPath)&quot; &quot;$(InstallerPayloadStage)&quot;" />
-    <Exec Command="dotnet build &quot;$(VideoEnhancerRepositoryRoot)installer\Bundle\VideoEnhancer.Bundle.wixproj&quot; -c $(Configuration) -p:ProductVersion=$(Version) -p:PortablePayloadPath=&quot;$(PortablePayloadPath)&quot; -p:InstallerOutputDirectory=&quot;$(ResolvedArtifactsDirectory)&quot;" />
+    <!-- 发布时重新绑定本次载荷，避免 WiX 的增量缓存带入旧安装器。 -->
+    <Exec Command="dotnet build &quot;$(VideoEnhancerRepositoryRoot)installer\Bundle\VideoEnhancer.Bundle.wixproj&quot; -t:Rebuild -c $(Configuration) -p:ProductVersion=$(Version) -p:PortablePayloadPath=&quot;$(PortablePayloadPath)&quot; -p:InstallerOutputDirectory=&quot;$(ResolvedArtifactsDirectory)&quot;" />
     <Error Condition="!Exists('$(InstallerArtifactPath)')"
            Text="便携安装器未生成预期文件：$(InstallerArtifactPath)" />
     <Message Importance="high" Text="便携插件安装程序：$(InstallerArtifactPath)" />

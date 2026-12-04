@@ -596,9 +596,7 @@ class UpscalePytorch:
             
             retFrame = Frame(self.backend, self.videoWidth * self.scale, self.videoHeight * self.scale, device=device, gpu_id=gpu_id, hdr_mode=self.hdr_mode, dtype=dtype)
             
-            retFrame.set_frame_tensor(output)
-        
-        self.torchUtils.sync_stream(self.stream)
+            retFrame.set_frame_tensor(output, producer_stream=self.stream)
         return retFrame
  
     def getScale(self):

@@ -1241,7 +1241,9 @@ internal static class Program
         }
         var useUpscale = !o.NoUpscale;
         // TensorRT Engine 与输入 profile 绑定，先探测尺寸再解析/构建模型。
-        var inputResolution = useUpscale && o.Backend == "tensorrt" ? GetInputResolution(input) : (0, 0);
+        (int W, int H)? probedSize = null;
+        (int W, int H) SourceSize() => probedSize ??= GetInputResolution(input);
+        var inputResolution = useUpscale && o.Backend == "tensorrt" ? SourceSize() : (0, 0);
         if (useUpscale && o.Backend == "tensorrt" && (inputResolution.Item1 <= 0 || inputResolution.Item2 <= 0))
         {
             return Fail("TensorRT 无法探测输入尺寸，不能生成安全的 Engine 缓存键：" + input);
@@ -1360,7 +1362,7 @@ internal static class Program
         {
             if (!useUpscale || o.Backend == "rtxvsr" || segmentedUpscale)
                 return Fail("-output-scale 用于模型超分；RTX VSR 和分段模式请使用各自的输出规格");
-            var sourceSize = GetInputResolution(input);
+            var sourceSize = SourceSize();
             if (o.Backend is not ("flashvsr" or "basicvsrpp"))
                 scale = targetOutputScale.ToString(CultureInfo.InvariantCulture);
             try { customEncoder = OutputScale.Encoder(customEncoder, sourceSize.W, sourceSize.H, targetOutputScale); }
@@ -1371,9 +1373,7 @@ internal static class Program
         // 5.5 超大输出分辨率预警（ncnn 帧队列在高分辨率下容易内存不足）
         if (scale != null && int.TryParse(scale, out var scaleNum) && scaleNum >= 2)
         {
-            var (srcW, srcH) = inputResolution.Item1 > 0
-                ? inputResolution
-                : GetInputResolution(input);
+            var (srcW, srcH) = SourceSize();
             if (srcW > 0 && srcH > 0)
             {
                 var outW = (long)srcW * scaleNum;
@@ -2955,6 +2955,12 @@ internal static class Program
         if (string.IsNullOrWhiteSpace(backendScript) && !string.IsNullOrEmpty(modelFolder)
             && backend is not ("flashvsr" or "basicvsrpp"))
             backendScript = EnsureEmbeddedFile(EmbeddedOrderedBackendResource, "rve-ordered-backend.py");
+        else if (string.IsNullOrWhiteSpace(backendScript) && interpModel is not null && backend is ("cuda" or "tensorrt"))
+        {
+            var ordered = EnsureEmbeddedFile(EmbeddedOrderedBackendResource, "rve-ordered-backend.py");
+            // 独立后端可能沿用旧版包装器；仅新版支持纯补帧的独立精度和回传。
+            if (ScriptSupportsArgument(ordered, "SUPPORTS_INTERPOLATION_ONLY_OUTPUT")) backendScript = ordered;
+        }
         var args = new List<string>
         {
             string.IsNullOrWhiteSpace(backendScript) ? BackendScript : backendScript,
@@ -5549,17 +5555,18 @@ internal static class Program
             Console.Error.WriteLine("[错误] 缺少 TensorRT 自动构建脚本：" + TensorRTConverterScript);
             return "";
         }
-        if (!TryGetTensorRtRuntime(out var runtime, out var runtimeError))
-        {
-            Console.Error.WriteLine("[错误] 无法读取 TensorRT 运行环境：" + runtimeError);
-            return "";
-        }
-
         Directory.CreateDirectory(TensorRTCacheDir);
         var enginePrecision = TensorRtPrecisionForModel(sourcePath, requestedPrecision);
         // 固定尺寸 ONNX 保留导出时的 profile，现有 RVE Engine 适配器负责补边/分块。
         var validationWidth = IsOnnxModelFile(sourcePath) ? 0 : inputWidth;
         var validationHeight = IsOnnxModelFile(sourcePath) ? 0 : inputHeight;
+        using var probe = new TensorRtProbe(PythonExe, TensorRTValidatorScript,
+            tileSize > 0 ? Math.Min(validationWidth, tileSize + TensorRtTilePad * 2) : validationWidth,
+            tileSize > 0 ? Math.Min(validationHeight, tileSize + TensorRtTilePad * 2) : validationHeight);
+        var env = probe.ReadReply(TimeSpan.FromSeconds(60), "TRT_ENV|").Split('|');
+        if (env.Length != 4 || env.Skip(1).Any(string.IsNullOrWhiteSpace))
+            throw new IOException("TensorRT 运行时信息不完整");
+        var runtime = new TensorRtRuntime(env[1], env[2], env[3]);
         var cachePath = BuildTensorRtCachePath(sourcePath, runtime!, inputWidth, inputHeight, tileSize, outputScale,
             enginePrecision);
         var mutexName = "Local\\VideoEnhancer_TRT_" + Convert.ToHexString(
@@ -5583,8 +5590,9 @@ internal static class Program
             if (File.Exists(cachePath))
             {
                 Console.WriteLine("[TensorRT] 命中本机尺寸缓存，正在验证…");
-                if (ValidateTensorRTEngine(cachePath, printSuccess: true, inputWidth: validationWidth, inputHeight: validationHeight, tileSize: tileSize))
+                if (probe.Validate(cachePath))
                 {
+                    Console.WriteLine("[TensorRT] 当前 GPU 已成功反序列化：" + Path.GetFileName(cachePath));
                     EmitTensorRtProgress("超分 Engine", 100, "复用已验证缓存");
                     return cachePath;
                 }
@@ -5592,6 +5600,7 @@ internal static class Program
                 try { File.Delete(cachePath); } catch { }
             }
 
+            probe.Dispose();
             Console.WriteLine("[TensorRT] 未命中可用缓存，开始自动构建 Engine；首次使用可能需要数分钟。");
             Console.WriteLine("[TensorRT] GPU=" + runtime!.GpuName + "，TensorRT=" + runtime.TensorRtVersion +
                 "，Torch-TensorRT=" + runtime.TorchTensorRtVersion +
@@ -5633,33 +5642,6 @@ internal static class Program
         {
             if (hasMutex) buildMutex.ReleaseMutex();
         }
-    }
-
-    /// <summary>查询便携 Python 中的 GPU 名称和 NVIDIA TensorRT 版本。</summary>
-    private static bool TryGetTensorRtRuntime(out TensorRtRuntime? runtime, out string error)
-    {
-        runtime = null;
-        const string script = "import torch, tensorrt as trt; " +
-            "assert torch.cuda.is_available(), 'CUDA is unavailable'; " +
-            "import torch_tensorrt; " +
-            "print('TRT_ENV|' + torch.cuda.get_device_name(0).replace('|','/') + '|' + str(trt.__version__) + '|' + str(torch_tensorrt.__version__))";
-        var result = RunProcessCapture(PythonExe, new[] { "-c", script }, 60);
-        var line = result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .LastOrDefault(value => value.StartsWith("TRT_ENV|", StringComparison.Ordinal));
-        if (!result.Ok || line is null)
-        {
-            error = string.IsNullOrWhiteSpace(result.Error) ? "便携 Python 未返回 GPU/TensorRT 信息" : result.Error.Trim();
-            return false;
-        }
-        var parts = line.Split('|');
-        if (parts.Length < 4 || string.IsNullOrWhiteSpace(parts[1]) || string.IsNullOrWhiteSpace(parts[2]) || string.IsNullOrWhiteSpace(parts[3]))
-        {
-            error = "GPU/TensorRT 信息格式无效：" + line;
-            return false;
-        }
-        runtime = new TensorRtRuntime(parts[1].Trim(), parts[2].Trim(), parts[3].Trim());
-        error = "";
-        return true;
     }
 
     private const string TensorRtCacheSchema = "4-rgb48-tf32off";

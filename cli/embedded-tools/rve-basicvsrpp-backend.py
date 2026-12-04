@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from src.temporal_video import RawVideoWriter, iter_video_windows
-from rve_output_scale import resize_tensor, temporal_target
+from rve_output_scale import Rgb48Download, resize_tensor, temporal_target
 
 
 def parse_args() -> argparse.Namespace:
@@ -73,6 +73,8 @@ def main() -> int:
     fps, windows = iter_video_windows(args.input, max(2, args.clip_length), args.clip_context, args.ffmpeg_path)
     writer = None
     encoded = 0
+    download = Rgb48Download()
+    pending = False
     try:
         for window in windows:
             print(f"BASICVSRPP_DECODE|{window.decoded}|{window.expected}", flush=True)
@@ -80,19 +82,30 @@ def main() -> int:
             target = temporal_target(window.frames)
             if target is not None:
                 output = resize_tensor(output, *target)
-            output = output.clamp(0, 1).permute(0, 2, 3, 1).cpu().numpy()
-            output = (output * 65535.0 + 0.5).astype(np.uint16)
+            output = output.permute(0, 2, 3, 1)
             if writer is None:
                 writer = RawVideoWriter(args.ffmpeg_path, args.input, args.output,
                                         args.custom_encoder, fps, output.shape[2], output.shape[1],
                                         args.overwrite)
-            writer.write(output)
+            for frame in output:
+                if pending:
+                    writer.write(download.result()[None])
+                    pending = False
+                # 沿用时序模型原有的半向上取整规则，先量化再回传。
+                packed = frame.clamp(0, 1).mul(65535.0).add_(0.5).to(torch.uint16).contiguous()
+                if packed.is_cuda:
+                    download.start(packed)
+                    pending = True
+                else:
+                    writer.write(packed.numpy()[None])
             encoded += output.shape[0]
             print(f"BASICVSRPP_PROCESS|{encoded}|{window.expected}", flush=True)
             del output
             torch.cuda.empty_cache()
         if writer is None:
             raise RuntimeError("输入视频没有可解码的视频帧")
+        if pending:
+            writer.write(download.result()[None])
         writer.close()
     except Exception:
         if writer is not None:

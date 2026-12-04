@@ -61,7 +61,7 @@ class InformationWriteOut:
         border_detect: bool = False,
         hdr_mode: bool = False,
     ):
-        self.startTime = time.time()
+        self.startTime = time.monotonic()
         self.sharedMemoryID = sharedMemoryID
         self.paused_shared_memory_id = paused_shared_memory_id
         self.width = outputWidth
@@ -72,7 +72,7 @@ class InformationWriteOut:
         self.border_detect = border_detect
         self.previewFrame = None
         self.last_length = 0
-        self.framesRendered = 1
+        self.framesRendered = 0
         self.hdr_mode = hdr_mode
         self.sharedMemoryChunkSize = sharedMemoryChunkSize
 
@@ -118,7 +118,7 @@ class InformationWriteOut:
         """
 
         # Estimate the remaining time
-        elapsed_time = time.time() - self.startTime
+        elapsed_time = time.monotonic() - self.startTime
         time_per_iteration = elapsed_time / framesRendered
         remaining_iterations = self.totalOutputFrames - framesRendered
         remaining_time = remaining_iterations * time_per_iteration
@@ -128,9 +128,9 @@ class InformationWriteOut:
         return f"{hours}:{minutes}:{seconds}"
 
     def setPreviewFrame(self, frame):
-        if not self.hdr_mode:
-            frame = np.rint(np.frombuffer(frame, dtype=np.uint16).astype(np.float32) / 257.0).astype(np.uint8).tobytes()
-        self.previewFrame = frame
+        # 编码帧不可变；只为已连接的预览保留最新一帧，在显示线程按刷新频率转换。
+        if self.sharedMemoryID is not None:
+            self.previewFrame = frame
 
     def setFramesRendered(self, framesRendered: int):
         self.framesRendered = framesRendered
@@ -148,20 +148,24 @@ class InformationWriteOut:
         i = 0
         while not self.stop:
             
-            if self.previewFrame is not None and self.framesRendered > 0:
+            if self.framesRendered > 0:
                 # print out data to stdout
-                fps = round(self.framesRendered / (time.time() - self.startTime))
+                elapsed = time.monotonic() - self.startTime
+                fps = round(self.framesRendered / elapsed) if elapsed > 0 else 0
                 eta = self.calculateETA(framesRendered=self.framesRendered)
                 message = f"FPS: {fps} Current Frame: {self.framesRendered} ETA: {eta}"
                 if i == 0:
                     print("\n", file=sys.stderr)
                     i = 1
                 self.realTimePrint(message)
-                if self.sharedMemoryID is not None and self.previewFrame is not None:
+                frame = self.previewFrame
+                if frame is not None:
+                    if not self.hdr_mode:
+                        frame = np.rint(np.frombuffer(frame, dtype=np.uint16).astype(np.float32) / 257.0).astype(np.uint8).tobytes()
                     # Update the shared array
                     if self.border_detect:
                         padded_frame = padFrame(
-                            self.previewFrame,
+                            frame,
                             self.width,
                             self.height,
                             self.croppedOutputWidth,
@@ -173,7 +177,7 @@ class InformationWriteOut:
                             pass
                     else:
                         try:
-                            self.shm.buf[:self.sharedMemoryChunkSize] = bytes(self.previewFrame)
+                            self.shm.buf[:self.sharedMemoryChunkSize] = bytes(frame)
                         except Exception:
                             pass
                 self.isPaused = self.pausedManager.pause_manager()

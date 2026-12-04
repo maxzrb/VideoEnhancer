@@ -7,6 +7,32 @@ import os
 from functools import lru_cache
 
 
+class Rgb48Download:
+    """复用一帧锁页内存；调用方消费结果后才提交下一帧。"""
+
+    def __init__(self):
+        self.stream = None
+        self.host = None
+        self.ready = None
+
+    def start(self, packed):
+        import torch
+        if self.stream is None or self.stream.device != packed.device:
+            self.stream = torch.cuda.Stream(device=packed.device)
+            self.ready = torch.cuda.Event()
+        if self.host is None or self.host.shape != packed.shape:
+            self.host = torch.empty_like(packed, device="cpu", pin_memory=True)
+        self.stream.wait_stream(torch.cuda.current_stream(packed.device))
+        with torch.cuda.stream(self.stream):
+            self.host.copy_(packed, non_blocking=True)
+            packed.record_stream(self.stream)
+            self.ready.record(self.stream)
+
+    def result(self):
+        self.ready.synchronize()
+        return self.host.numpy()
+
+
 @lru_cache(maxsize=32)
 def _lanczos_axis(source, target, device):
     import torch

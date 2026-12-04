@@ -203,10 +203,10 @@ class TorchUtils:
             torch.cuda.reset_max_memory_allocated()
             torch.cuda.reset_max_memory_cached()
     
+    @staticmethod
     @torch.inference_mode()
-    def tensor_to_frame(self, frame: torch.Tensor):
-        # Prepare the tensor
-        tensor = (
+    def pack_rgb48(frame: torch.Tensor):
+        return (
             frame.float().squeeze(0)
             .permute(1, 2, 0)
             .clamp(0., 1.)
@@ -215,8 +215,11 @@ class TorchUtils:
             .to(torch.uint16)
             .contiguous()
             .detach()
-            .cpu()
         )
+
+    @torch.inference_mode()
+    def tensor_to_frame(self, frame: torch.Tensor):
+        tensor = self.pack_rgb48(frame).cpu()
         if self.use_numpy:
             # Convert to numpy array if possible
             return tensor.numpy()

@@ -1,13 +1,13 @@
 # Project Status
 
-Last updated: 2026-12-04 19:06
+Last updated: 2026-12-04 20:27
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
 
-- 2026-12-04 19:06 按授权准备 VideoEnhancer 1.3.19 与独立后端 2026.12.04.1。发布内容为已验证的预览性能、RGB48 回传、TensorRT 启动、队列容量与 NVENC 预设兼容修复。
+- 2026-12-04 20:27 VideoEnhancer 1.3.19 已正式发布。GitHub Latest 与 ModelScope 本体镜像逐项下载并通过 SHA-256 校验，Models 备用 EXE 与正式 EXE 一致。后端 `2026.12.04.1` 的通道、完整包和 5 段增量元数据回读通过，本次增量包实际下载校验通过。发布提交和注释标签已经推送。
 
 - 2026-12-04 18:26 已修复本机 3FUI 的 HEVC NVENC 预设无法编码 RGB48 的问题。用报错原片的短截取和相同预设，从安装目录成功输出 69 帧 4K Main 10 及 48 kHz 双声道 Opus。
 
@@ -1565,3 +1565,17 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 ### 2026-12-04 19:06 准备发布 1.3.19
 
 按授权准备 VideoEnhancer 1.3.19 与独立后端 2026.12.04.1。发布内容为已验证的预览性能、RGB48 回传、TensorRT 启动、队列容量与 NVENC 预设兼容修复。 正式候选沿用本机安装已验收的原编码滤镜。可能改变舍入的滤镜实验已留档于 tmp/release-1.3.19/encoder-filter-experiment。发布构建中的 WiX 外层安装器强制重建，解决增量构建沿用旧载荷。两代码工程版本同步。
+
+### 2026-12-04 19:37 本地门禁通过，上传 1.3.19
+
+- 两处版本及冻结 EXE 均为 `1.3.19`。完整后端按 `python/` 外层重新打包后，解压逐文件大小和 SHA-256 与候选目录一致。独立后端保留 5 段增量历史，本次增量替换 11 项。新完整包 2,790,856,345 字节。
+- 冻结包通过安装器、Burn 清理、回滚、自更新、第三方打包、发布门禁、宿主契约和滚动检查。临时队列 UI 探针按当前 LakeUI 和后端任务路径调整后通过 5 个原有场景。隔离目录实际应用本次后端增量及完整包均通过。
+- 冻结 EXE 在 RTX 3060 Laptop 利用现有 2× FP16 TensorRT 引擎，以原 HEVC NVENC 预设完成 69 帧 4K Main 10 和 48 kHz 双声道 Opus。对照证据及发布过程日志位于 `tmp/release-1.3.19/`。
+- `git push --atomic origin main v1.3.19` 成功。发布提交 `dc14a8b77aa90f11c8e05aa689e2950a0e68b430`，标签对象 `251a46145e511af963933c5ae087742f41f77b30`。完整后端上传进行中。遇到中断时检查 `upload.log`、`uploaded-*.ok` 和远端元数据，再用 `upload-frozen.ps1` 续接已冻结的资产。
+
+### 2026-12-04 20:27 正式发布 VideoEnhancer 1.3.19
+
+- [GitHub Release](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.3.19)、[ModelScope 本体镜像](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Releases)和[独立后端通道](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Models/resolve/master/Backend/channel.json)已生效。发行提交 `dc14a8b77aa90f11c8e05aa689e2950a0e68b430`，注释标签 `v1.3.19`，标签对象 `251a46145e511af963933c5ae087742f41f77b30`。GitHub 为正式 Latest，发布说明与本地发布清单一致。
+- GitHub 五项、ModelScope 四项和 Models 的备用运行 EXE 均实际下载并逐项核对字节数及 SHA-256。源码包随 GitHub Release 分发。后端通道实际回读一致，完整包核对远端字节数、SHA-256 元数据与 HTTP 读取，5 段增量元数据均一致，本次增量实际下载校验。实测 GitHub 版本检查失败时可读取 ModelScope 清单。ModelScope 下载故障回退使用回环服务，服务返回已从 GitHub 分段下载且 SHA-256 相符的运行 EXE。本机网络未完成客户端的 GitHub 整包请求。
+- 冻结 EXE 使用 RTX 3060 Laptop 和现有 AVV3 2× FP16 TensorRT 缓存，输入 RGB48 编码路径输出 69 帧 3840×2160 HEVC Main 10 及 48 kHz 双声道 Opus。沿用已验收的编码滤镜以保留像素舍入。真实完整及增量后端安装、安装器及自更新在隔离目录通过。
+- 发布验证明细位于 `tmp/release-1.3.19/`，包括 `frozen-assets.json`、`backend-update/backend-release-audit.json`、`remote-verification/remote-verification.json`、`test-dual-source-fallback-controlled.log` 和 `gpu-smoke/frozen.json`。终验后提交并推送项目记录，保留未跟踪的 `tmp/`。

@@ -245,10 +245,13 @@ internal static class BackendUpdateManager
             operations);
     }
 
-    internal static void RecoverPending(string coreRoot)
+    internal static void RecoverPending(string coreRoot, bool updateLockHeld = false)
     {
         var pendingPath = Path.Combine(StateRoot(coreRoot), PendingFileName);
         if (!File.Exists(pendingPath)) return;
+        using var access = updateLockHeld ? null : BackendActivity.Open(coreRoot, updating: true);
+        if (!File.Exists(pendingPath)) return;
+        BackendActivity.EnsureIdle(coreRoot);
         Console.WriteLine("BACKEND_RECOVERY_START|检测到未完成的后端更新，正在回滚");
         RollbackFromJournal(coreRoot, pendingPath);
         Console.WriteLine("BACKEND_RECOVERY_COMPLETE|后端已恢复到更新前状态");
@@ -259,11 +262,10 @@ internal static class BackendUpdateManager
         string extractedRoot,
         IReadOnlyDictionary<string, IReadOnlyCollection<string>>? futureTargetHashes = null)
     {
-        RecoverPending(coreRoot);
         var pythonRoot = PythonRoot(coreRoot);
         if (!Directory.Exists(pythonRoot))
             throw new InvalidOperationException("后端目录不存在：" + pythonRoot);
-        EnsureBackendNotRunning(pythonRoot);
+        BackendActivity.EnsureIdle(coreRoot, DownloadCancellation.Token);
 
         var manifest = ReadPatchManifest(extractedRoot);
         var installedVersion = ReadInstalledVersion(coreRoot);
@@ -279,6 +281,8 @@ internal static class BackendUpdateManager
             extractedRoot,
             manifest,
             futureTargetHashes);
+        DownloadCancellation.Check();
+        Console.WriteLine("BACKEND_INSTALL_START|应用后端补丁");
         var stateRoot = StateRoot(coreRoot);
         Directory.CreateDirectory(stateRoot);
         var transactionDirectory = Path.Combine(stateRoot, "transaction-" + Guid.NewGuid().ToString("N"));
@@ -352,14 +356,15 @@ internal static class BackendUpdateManager
 
     internal static void ApplyStagedFullBackend(string coreRoot, string stagedPythonRoot, string targetVersion)
     {
-        RecoverPending(coreRoot);
         var pythonRoot = PythonRoot(coreRoot);
-        EnsureBackendNotRunning(pythonRoot);
         var stagedRoot = Path.GetFullPath(stagedPythonRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         if (!File.Exists(Path.Combine(stagedRoot, "python", "python.exe"))
             || !File.Exists(Path.Combine(stagedRoot, "backend", "rve-backend.py")))
             throw new InvalidOperationException("完整后端包目录结构无效");
         ProbePython(Path.Combine(stagedRoot, "python", "python.exe"));
+        BackendActivity.EnsureIdle(coreRoot, DownloadCancellation.Token);
+        DownloadCancellation.Check();
+        Console.WriteLine("BACKEND_INSTALL_START|安装完整后端");
 
         var stateRoot = StateRoot(coreRoot);
         Directory.CreateDirectory(stateRoot);
@@ -477,28 +482,6 @@ internal static class BackendUpdateManager
         }
         if (process.ExitCode != 0)
             throw new InvalidOperationException("后端 Python 健康检查失败，退出码：" + process.ExitCode);
-    }
-
-    private static void EnsureBackendNotRunning(string pythonRoot)
-    {
-        var normalizedRoot = Path.GetFullPath(pythonRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        foreach (var name in new[] { "python", "pythonw" })
-        {
-            foreach (var process in Process.GetProcessesByName(name))
-            {
-                using (process)
-                {
-                    try
-                    {
-                        var executable = process.MainModule?.FileName;
-                        if (executable is not null && Path.GetFullPath(executable).StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidOperationException("后端仍在运行，请先停止全部视频任务后再更新");
-                    }
-                    catch (InvalidOperationException) { throw; }
-                    catch { /* 无权读取其他进程路径时忽略，不能据此误判正在使用本后端。 */ }
-                }
-            }
-        }
     }
 
     private static void RollbackFromJournal(string coreRoot, string pendingPath)

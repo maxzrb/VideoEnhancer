@@ -20,6 +20,18 @@ Namespace videoenhancer
         Friend Shared ReadOnly Property UpdateRoot As String =
             Path.Combine(ApplicationRoot, ".update")
 
+        Friend Shared Function OpenBackendUse(coreRoot As String) As FileStream
+            ' 与 CLI 共用同一安装目录下的后端使用锁。
+            Dim folder = Path.Combine(coreRoot, ".videoenhancer-backend-update")
+            Directory.CreateDirectory(folder)
+            Try
+                Return New FileStream(Path.Combine(folder, "activity.lock"), FileMode.OpenOrCreate,
+                                      FileAccess.Read, FileShare.Read)
+            Catch ex As IOException When (ex.HResult And &HFFFF) = 32 OrElse (ex.HResult And &HFFFF) = 33
+                Throw New IOException("此安装正在更新后端。请等待更新结束后重试任务。", ex)
+            End Try
+        End Function
+
         Friend Shared Function CreateWorkFilePath(purpose As String, extension As String) As String
             Directory.CreateDirectory(WorkRoot)
             Dim safePurpose = If(String.IsNullOrWhiteSpace(purpose), "task", Path.GetFileName(purpose))

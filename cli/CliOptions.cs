@@ -76,6 +76,7 @@ internal sealed class CliOptions
         public string DeleteDownloadModel = "";
         public bool BackendStatus;
         public bool UpdateBackend;
+        public string StopBackendProcess = "";
         public bool ForceBackendFull;
         public string ApplyBackendPatch = "";
         public string BackendChannel = "";

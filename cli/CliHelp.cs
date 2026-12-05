@@ -107,6 +107,7 @@ internal static class CliHelp
         writer.WriteLine("  --backend-status [--json]  检查后端版本、可用增量补丁和预计下载大小");
         writer.WriteLine("  --update-backend  按最小补丁链事务更新后端；失败或中断时自动回滚");
         writer.WriteLine("  --force-backend-full  配合 --update-backend，跳过增量补丁并下载完整修复包");
+        writer.WriteLine("  --stop-backend-process <PID:启动时间标识>  配合 --update-backend，结束已确认的后端占用进程");
         writer.WriteLine("  --apply-backend-patch <文件>  离线应用后端增量补丁");
         writer.WriteLine("  --backend-channel <URL或文件>  指定更新通道；也可设置 VIDEOENHANCER_BACKEND_CHANNEL");
         writer.WriteLine("  --download-url <链接> --download-output <文件>  使用独立安装的 aria2-next 下载任意直链");

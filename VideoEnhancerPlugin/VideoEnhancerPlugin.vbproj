@@ -8,7 +8,7 @@
     <OutputType>Library</OutputType>
     <AssemblyName>videoenhancer</AssemblyName>
     <RootNamespace />
-    <Version>1.3.19</Version>
+    <Version>1.3.20</Version>
     <IsPublishable>false</IsPublishable>
   </PropertyGroup>
 

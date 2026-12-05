@@ -377,7 +377,46 @@ try {
     $backtrackMarker = Get-Content -Raw -Encoding UTF8 (Join-Path $backtrackPython '.videoenhancer-backend.json') | ConvertFrom-Json
     Assert-True ($backtrackMarker.version -eq 'backtrack-3') '自动回退后版本标记错误'
 
-    Write-Output 'BACKEND_UPDATER_TESTS_PASS|8'
+    # 场景 9：读锁允许同实例的任务并行，更新必须等待任务结束。
+    $activity = Join-Path $testRoot 'activity'
+    $activityCore = Join-Path $activity 'core'
+    $activityPython = Join-Path $activityCore 'python'
+    New-BackendTree $activityPython 'old' -WithDeletedFile
+    Write-TestText (Join-Path $activityPython 'backend/src/utils/PixelFormat.py') "FRAME_PROTOCOL = 'rgb48-v1'"
+    foreach ($scriptFile in @('rve-ordered-backend.py', 'rve-segmented-backend.py',
+                              'rve-image-backend.py', 'rve_output_scale.py', 'convert_tensorrt.py')) {
+        Write-TestText (Join-Path $activityPython "backend/$scriptFile") ''
+    }
+    Use-CoreRoot $activityCore
+    $lockPath = Join-Path $activityCore '.videoenhancer-backend-update\activity.lock'
+    Write-TestText $lockPath ''
+    $reader = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    try {
+        $exitCode = Invoke-VideoEnhancer @('--list-user-models', '--json')
+        Assert-True ($exitCode -eq 0) '同一安装应允许多个读取后端的任务'
+        $busy = & $script:activeExe --update-backend --backend-channel $channelPath 2>&1
+        Assert-True ($LASTEXITCODE -ne 0) '有后端任务时不能开始更新'
+        $busyText = $busy -join "`n"
+        Assert-True ($busyText.Contains('BACKEND_BUSY|') -and -not $busyText.Contains('BACKEND_FULL_REQUIRED|')) '占用应报告可重试，不能误报补丁冲突'
+        Assert-True (-not $busyText.Contains('BACKEND_PATCH_START|')) '占用应在下载补丁前发现'
+    }
+    finally { $reader.Dispose() }
+
+    # 场景 10：更新持锁期间拒绝新任务，解除占用后原增量正常重试。
+    $writer = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $busy = & $script:activeExe --list-user-models --json 2>&1
+        Assert-True ($LASTEXITCODE -ne 0 -and ($busy -join "`n").Contains('BACKEND_BUSY|')) '更新期间不能启动后端任务'
+        $busy = & $script:activeExe --update-backend --force-backend-full --backend-channel $fullChannelPath 2>&1
+        Assert-True ($LASTEXITCODE -ne 0 -and ($busy -join "`n").Contains('BACKEND_BUSY|')) '更新期间不能开始第二次完整更新'
+        $exitCode = Invoke-VideoEnhancer @('--version')
+        Assert-True ($exitCode -eq 0) '版本查询不应等待后端锁'
+    }
+    finally { $writer.Dispose() }
+    $exitCode = Invoke-VideoEnhancer @('--update-backend', '--backend-channel', $channelPath)
+    Assert-True ($exitCode -eq 0) '释放后端锁后应能重试原增量'
+
+    Write-Output 'BACKEND_UPDATER_TESTS_PASS|10'
 }
 finally {
     $resolvedTestRoot = [System.IO.Path]::GetFullPath($testRoot)

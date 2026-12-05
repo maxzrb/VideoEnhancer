@@ -194,8 +194,16 @@ Namespace videoenhancer
             SetConverterStatus("正在读取权重结构并识别模型架构…", False)
 
             Dim isOnnx = String.Equals(Path.GetExtension(_convertInputPath), ".onnx", StringComparison.OrdinalIgnoreCase)
-            Dim inspection = If(isOnnx, New Tuple(Of Boolean, String, String)(False, "", ""),
+            Dim inspection As Tuple(Of Boolean, String, String)
+            Try
+                inspection = If(isOnnx, New Tuple(Of Boolean, String, String)(False, "", ""),
                                 Await Task.Run(Function() InspectConverterModel(_convertInputPath)))
+            Catch ex As IOException
+                If String.Equals(_convertInputPath, Path.GetFullPath(modelPath), StringComparison.OrdinalIgnoreCase) Then
+                    SetConverterStatus(ex.Message, True)
+                End If
+                Return
+            End Try
             If Not String.Equals(_convertInputPath, Path.GetFullPath(modelPath), StringComparison.OrdinalIgnoreCase) Then Return
             If inspection.Item1 Then
                 _convertIsInterpolation = True
@@ -236,13 +244,6 @@ Namespace videoenhancer
             Dim converter = Path.Combine(coreRoot, "python", "backend", "convert_tensorrt.py")
             Dim outputDir = GetPersonalizedTensorRtDirectory()
             Dim rifePrepare = Path.Combine(coreRoot, "python", "backend", "prepare_rife_tensorrt.py")
-            If Not File.Exists(pythonExe) OrElse
-               (Not _convertIsInterpolation AndAlso Not File.Exists(converter)) OrElse
-               (_convertIsInterpolation AndAlso Not File.Exists(rifePrepare)) Then
-                SetConverterStatus("找不到便携 Python 或所需的 TensorRT 构建脚本，请检查 videoenhancer.exe 同目录下的 python。", True)
-                Return
-            End If
-
             If Not _convertIsInterpolation Then Directory.CreateDirectory(outputDir)
             _conversionRunning = True
             _btnConvert.Enabled = False
@@ -266,12 +267,18 @@ Namespace videoenhancer
                                End Sub
                 Dim result = Await Task.Run(
                     Function()
-                        If _convertIsInterpolation Then
-                            Return RunRifeTensorRtPrepare(pythonExe, rifePrepare, _convertInputPath, 1920, 1080, progress)
-                        End If
-                        Dim inputMultiple = If(String.Equals(Path.GetExtension(_convertInputPath), ".onnx", StringComparison.OrdinalIgnoreCase),
-                                               ReadConverterInputMultiple(_config.ExePath, _convertInputPath), 1)
-                        Return RunTensorRtConversion(pythonExe, converter, _convertInputPath, outputDir, progress, inputMultiple)
+                        Using backendUse = PortableRuntime.OpenBackendUse(coreRoot)
+                            If Not File.Exists(pythonExe) OrElse
+                               Not File.Exists(If(_convertIsInterpolation, rifePrepare, converter)) Then
+                                Return New Tuple(Of Integer, String)(1, "找不到便携 Python 或所需的 TensorRT 构建脚本，请检查 videoenhancer.exe 同目录下的 python。")
+                            End If
+                            If _convertIsInterpolation Then
+                                Return RunRifeTensorRtPrepare(pythonExe, rifePrepare, _convertInputPath, 1920, 1080, progress)
+                            End If
+                            Dim inputMultiple = If(String.Equals(Path.GetExtension(_convertInputPath), ".onnx", StringComparison.OrdinalIgnoreCase),
+                                                   ReadConverterInputMultiple(_config.ExePath, _convertInputPath), 1)
+                            Return RunTensorRtConversion(pythonExe, converter, _convertInputPath, outputDir, progress, inputMultiple)
+                        End Using
                     End Function)
                 If result.Item1 = 0 Then
                     Dim enginePath = LastEnginePath(result.Item2)
@@ -413,6 +420,12 @@ Namespace videoenhancer
 
         Private Function InspectConverterModel(modelPath As String) As Tuple(Of Boolean, String, String)
             Dim coreRoot = ResolveCoreRoot()
+            Using backendUse = PortableRuntime.OpenBackendUse(coreRoot)
+                Return ReadConverterModel(coreRoot, modelPath)
+            End Using
+        End Function
+
+        Private Shared Function ReadConverterModel(coreRoot As String, modelPath As String) As Tuple(Of Boolean, String, String)
             Dim pythonExe = Path.Combine(coreRoot, "python", "python", "python.exe")
             Dim inspector = Path.Combine(coreRoot, "python", "backend", "inspect_interpolation_models.py")
             If Not File.Exists(pythonExe) OrElse Not File.Exists(inspector) Then

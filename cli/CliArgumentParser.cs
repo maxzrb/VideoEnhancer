@@ -104,6 +104,9 @@ internal static class CliArgumentParser
                 case "--update-backend":
                     o.UpdateBackend = true;
                     break;
+                case "--stop-backend-process":
+                    o.StopBackendProcess = TakeValue(args, ref i, name, inlineValue);
+                    break;
                 case "--force-backend-full":
                     o.ForceBackendFull = true;
                     break;

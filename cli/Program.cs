@@ -855,6 +855,10 @@ internal static class Program
         {
             return Run(args);
         }
+        catch (BackendBusyException ex)
+        {
+            return ReportBackendBusy(ex);
+        }
         catch (Exception ex)
         {
             if (args.Any(arg => arg.StartsWith("--download", StringComparison.Ordinal) ||
@@ -1025,25 +1029,25 @@ internal static class Program
             return CreateModelDownloadManager().ListRemoteModels(o.Json);
         }
 
-        BackendUpdateManager.RecoverPending(CoreRoot);
-
-        if (o.BackendStatus)
-        {
-            return RunBackendStatus(o.BackendChannel, o.Json);
-        }
-
         if (o.UpdateBackend)
         {
-            return RunBackendUpdate(o.BackendChannel, o.ForceBackendFull);
+            return RunBackendUpdate(o.BackendChannel, o.ForceBackendFull, o.StopBackendProcess);
         }
+        if (!string.IsNullOrEmpty(o.StopBackendProcess))
+            return Fail("--stop-backend-process 需要配合 --update-backend");
 
         if (!string.IsNullOrWhiteSpace(o.ApplyBackendPatch))
         {
             return ApplyBackendPatchArchive(Path.GetFullPath(o.ApplyBackendPatch));
         }
 
+        BackendUpdateManager.RecoverPending(CoreRoot);
+        if (o.BackendStatus)
+        {
+            return RunBackendStatus(o.BackendChannel, o.Json);
+        }
+
         MigrateLegacyFfmpegLayout();
-        EnsureInterpolationSupportScripts();
 
         if (o.CleanDownloadArchives)
         {
@@ -1075,6 +1079,9 @@ internal static class Program
                 : Path.GetFullPath(o.ExtractOutput);
             return ExtractArchive(archive, output);
         }
+
+        using var backendUse = BackendActivity.Open(CoreRoot, updating: false);
+        EnsureInterpolationSupportScripts();
 
         if (!string.IsNullOrWhiteSpace(o.InspectUpscaleModel))
         {
@@ -1569,19 +1576,24 @@ internal static class Program
         }
     }
 
-    private static int RunBackendUpdate(string configuredSource, bool forceFull)
+    private static int RunBackendUpdate(string configuredSource, bool forceFull, string stopProcess)
     {
         try
         {
             Console.WriteLine("DOWNLOAD_STAGE|连接更新服务");
             DownloadCancellation.Check();
             var channel = LoadBackendChannel(configuredSource, out var source);
+            using var update = BackendActivity.Open(CoreRoot, updating: true);
+            if (!string.IsNullOrEmpty(stopProcess))
+                BackendActivity.StopConfirmedPython(CoreRoot, stopProcess);
+            BackendUpdateManager.RecoverPending(CoreRoot, updateLockHeld: true);
             var status = BackendUpdateManager.GetStatus(CoreRoot, channel);
             if (status.State == "current" && !forceFull)
             {
                 Console.WriteLine("BACKEND_CURRENT|" + status.LatestVersion);
                 return 0;
             }
+            BackendActivity.EnsureIdle(CoreRoot, DownloadCancellation.Token);
             if (forceFull || status.Mode == "full")
             {
                 Console.WriteLine($"BACKEND_FULL_START|{status.LatestVersion}|{status.Full.Size}");
@@ -1590,6 +1602,10 @@ internal static class Program
             }
 
             return RunBackendPatchRoute(source, status, channel);
+        }
+        catch (IOException ex) when (ex is BackendBusyException || BackendActivity.IsSharingViolation(ex))
+        {
+            return ReportBackendBusy(ex);
         }
         catch (Exception ex)
         {
@@ -1714,8 +1730,31 @@ internal static class Program
 
     private static void ReportBackendPatchFailure(Exception ex)
     {
-        Console.Error.WriteLine("BACKEND_FULL_REQUIRED|增量补丁不适用于当前本地文件，可改用完整修复包");
+        if (ex is BackendBusyException || ex is IOException io && BackendActivity.IsSharingViolation(io))
+        {
+            ReportBackendBusy(ex);
+            return;
+        }
+        if (ex is OperationCanceledException && DownloadCancellation.Token.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("DOWNLOAD_CANCELLED|已取消");
+            return;
+        }
+        if (IsPatchPreconditionFailure(ex))
+            Console.Error.WriteLine("BACKEND_FULL_REQUIRED|增量补丁不适用于当前本地文件，可改用完整修复包");
         Console.Error.WriteLine("[错误] 应用后端补丁失败：" + ex.Message);
+    }
+
+    private static int ReportBackendBusy(Exception error)
+    {
+        var message = error is BackendBusyException
+            ? error.Message
+            : "后端文件正被其他进程占用。请关闭占用程序后重试。";
+        Console.Error.WriteLine("BACKEND_BUSY|" + message);
+        if (error is BackendBusyException { Process: { } process })
+            Console.Error.WriteLine($"BACKEND_BUSY_PROCESS|{process.Token}|{process.Name}");
+        Console.Error.WriteLine("[错误] " + message);
+        return 1;
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyCollection<string>> CollectFutureTargetHashes(
@@ -1811,7 +1850,10 @@ internal static class Program
 
     private static int ApplyBackendPatchArchive(string archive)
     {
+        using var update = BackendActivity.Open(CoreRoot, updating: true);
+        BackendUpdateManager.RecoverPending(CoreRoot, updateLockHeld: true);
         if (!File.Exists(archive)) return Fail("后端补丁不存在：" + archive, 1);
+        BackendActivity.EnsureIdle(CoreRoot, DownloadCancellation.Token);
         var extractRoot = Path.Combine(
             BackendUpdateManager.StateRoot(CoreRoot),
             "extract-" + Guid.NewGuid().ToString("N"));
@@ -1820,15 +1862,13 @@ internal static class Program
             var code = ExtractArchive(archive, extractRoot);
             if (code != 0) return code;
             DownloadCancellation.Check();
-            Console.WriteLine("BACKEND_INSTALL_START|应用补丁");
             var version = BackendUpdateManager.ApplyExtractedPatch(CoreRoot, extractRoot);
             Console.WriteLine("BACKEND_PATCH_COMPLETE|" + version);
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine("BACKEND_FULL_REQUIRED|增量补丁不适用于当前本地文件，可改用完整修复包");
-            Console.Error.WriteLine("[错误] 应用后端补丁失败：" + ex.Message);
+            ReportBackendPatchFailure(ex);
             return 1;
         }
         finally
@@ -1850,7 +1890,6 @@ internal static class Program
                 ? Path.Combine(extractRoot, "python")
                 : extractRoot;
             DownloadCancellation.Check();
-            Console.WriteLine("BACKEND_INSTALL_START|检查并安装后端");
             BackendUpdateManager.ApplyStagedFullBackend(CoreRoot, stagedPython, targetVersion);
             Console.WriteLine("BACKEND_UPDATE_COMPLETE|" + targetVersion);
             return 0;
@@ -1858,6 +1897,8 @@ internal static class Program
         catch (Exception ex)
         {
             DownloadCancellation.Log("完整后端安装 " + archive, ex);
+            if (ex is BackendBusyException || ex is IOException io && BackendActivity.IsSharingViolation(io))
+                return ReportBackendBusy(ex);
             Console.Error.WriteLine(ex is OperationCanceledException
                 ? "DOWNLOAD_CANCELLED|已取消"
                 : "[错误] 完整后端安装失败：" + ex.Message);
@@ -3739,14 +3780,41 @@ internal static class Program
     }
 
     /// <summary>枚举指定进程的 ffmpeg.exe 子进程（后端渲染管道）。</summary>
-    private static List<int> GetFfmpegChildPids(int parentPid)
+    private static List<int> GetFfmpegChildPids(int parentPid) =>
+        EnumerateProcesses().Where(entry => entry.th32ParentProcessID == parentPid &&
+            string.Equals(entry.szExeFile, "ffmpeg.exe", StringComparison.OrdinalIgnoreCase))
+            .Select(entry => (int)entry.th32ProcessID).ToList();
+
+    internal static bool HasActiveBackendOwner(string coreRoot, BackendProcess process)
     {
-        var result = new List<int>();
+        var entries = EnumerateProcesses().ToDictionary(entry => entry.th32ProcessID);
+        if (!entries.TryGetValue((uint)process.Id, out var entry)) return true;
+        if (entries.Values.Any(child => child.th32ParentProcessID == process.Id &&
+            string.Equals(child.szExeFile, "ffmpeg.exe", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        // 保护旧版本 CLI 和宿主直接启动的任务。新任务还会持有后端使用锁。
+        var hostRoot = Path.GetFullPath(Path.Combine(coreRoot, "..", ".."));
+        var visited = new HashSet<uint>();
+        while (visited.Add(entry.th32ParentProcessID) &&
+            entries.TryGetValue(entry.th32ParentProcessID, out entry))
+        {
+            var name = entry.szExeFile.ToLowerInvariant();
+            if (name is not ("videoenhancer.exe" or "ffmpegfreeui.exe" or "ffmpegfreeui.x64.exe")) continue;
+            var owner = BackendActivity.ReadProcess((int)entry.th32ProcessID);
+            if (owner is null) return true;
+            if (owner.Started > process.Started) break;
+            var expected = Path.Combine(name == "videoenhancer.exe" ? coreRoot : hostRoot, name);
+            if (owner.Path.Equals(expected, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    private static IEnumerable<PROCESSENTRY32> EnumerateProcesses()
+    {
         var snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1))
-        {
-            return result;
-        }
+            yield break;
         try
         {
             var entry = new PROCESSENTRY32 { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32>() };
@@ -3754,11 +3822,7 @@ internal static class Program
             {
                 do
                 {
-                    if (entry.th32ParentProcessID == parentPid &&
-                        string.Equals(entry.szExeFile, "ffmpeg.exe", StringComparison.OrdinalIgnoreCase))
-                    {
-                        result.Add((int)entry.th32ProcessID);
-                    }
+                    yield return entry;
                 } while (Process32Next(snapshot, ref entry));
             }
         }
@@ -3766,7 +3830,6 @@ internal static class Program
         {
             CloseHandle(snapshot);
         }
-        return result;
     }
 
     private static bool IsProcessAlive(int pid)

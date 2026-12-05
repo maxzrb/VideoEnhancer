@@ -1,13 +1,13 @@
 # Project Status
 
-Last updated: 2026-12-05 13:00
+Last updated: 2026-12-05 13:15
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
 
-- 2026-12-05 13:00 按用户授权准备发布 VideoEnhancer 1.3.20 后端占用修复，沿用独立后端 `2026.12.04.1`，待逐文件审计及正式包验收。
+- 2026-12-05 13:15 VideoEnhancer 1.3.20 已正式发布，GitHub Latest、ModelScope 镜像和 Models 备用 EXE 通过下载哈希核验。公开独立后端沿用 `2026.12.04.1`，通道读取和当前补丁回读通过。
 
 - 2026-12-05 12:59 用后端占用修复候选重新验证线上两段增量、官方完整包安装和本体自更新。两条后端路径均到达 `2026.12.04.1`，改动文件或完整目录哈希通过，重复更新返回已是最新版。
 
@@ -1619,3 +1619,11 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 ### 2026-12-05 13:00 准备发布 1.3.20
 
 - 用户授权提交并发布后端占用修复。本体两处版本同步提升为 1.3.20。独立后端沿用 2026.12.04.1，使用上一版正式候选目录和完整安装隔离目录做逐文件审计。
+
+### 2026-12-05 13:15 正式发布 1.3.20
+
+- [GitHub Release](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.3.20)为正式 Latest，[ModelScope 本体镜像](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Releases)已同步。发行提交 `9395c43c4fc55676efc514bb94293d5813ecebca`，注释标签 `v1.3.20`。本体两处版本一致。
+- GitHub 五项、ModelScope 四项与 Models 备用 EXE 均实际下载并逐项校验字节数和 SHA-256。GitHub 大文件分段回读。GitHub 版本检查失败回退到实际 ModelScope 清单，ModelScope 包失败回退由本机服务返回已从 GitHub 下载并校验的同一 EXE。
+- 后端两份独立目录逐文件审计一致，沿用 `2026.12.04.1`。[线上通道](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Models/resolve/master/Backend/channel.json)字节一致，完整包和五段增量元数据回读通过，现行末段增量实际下载校验通过。
+- 正式 EXE 从 `2026.11.09.2` 在线应用两段增量到 `2026.12.04.1`，13 个文件哈希一致，重复更新返回已是最新版。安装器、自更新与回滚、Burn 清理、后端更新器 10 项、发布门禁 5 项和第三方打包 110 项通过。隔离目录使用 1.3.19 与 1.3.20 正式资产完成自更新，EXE/DLL 匹配，配置、模型和后端测试文件保留。占用、强制结束边界及 RTX 3060 Laptop 并发渲染沿用同一修复代码的前轮证据。
+- 发布产物、命令日志和校验报告在 `tmp/release-1.3.20/`。验收后提交并推送记录。

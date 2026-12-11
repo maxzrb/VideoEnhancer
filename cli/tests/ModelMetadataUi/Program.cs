@@ -67,6 +67,11 @@ partial class Program
             RunHostRuntimeChecks(assembly);
             return;
         }
+        if (mode == "--shell")
+        {
+            RunShellMenuChecks(assembly);
+            return;
+        }
         if (mode == "--appearance")
         {
             RunAppearanceChecks(assembly);
@@ -123,7 +128,7 @@ partial class Program
               "8x边界同步配置与图片页");
         Set(videoCombo, "SelectedIndex", 3);
         Check((int)Get(config, "OutputScale") == 3 && (int)Get(imageCombo, "SelectedIndex") == 3, "视频与图片倍率同步保存");
-        Check(((string)Get(Field(panel, "_outputScaleHint"), "Text")).Contains("原生推理后缩放至 3x"), "缩放提示准确");
+        Check(((string)Get(Field(panel, "_outputScaleHint"), "Text")) == "原生 4x → 输出 3x", "缩放提示准确");
         Set(videoCombo, "SelectedIndex", 2);
         Call(panel, "SetCatalogSelection", model2x, false, true);
         Check((string)Get(Field(panel, "_outputScaleHint"), "Text") == "原生 2x", "切换2x模型立即清除额外缩放提示");
@@ -136,7 +141,7 @@ partial class Program
         Check((int)Get(config, "OutputScale") == 0 &&
               (string)Get(Field(panel, "_outputScaleHint"), "Text") == "原生 4x", "切回4x模型恢复原生输出");
         Set(videoCombo, "SelectedIndex", 2);
-        var expectedHint = "原生 4x；原生推理后缩放至 2x";
+        var expectedHint = "原生 4x → 输出 2x";
         Check((string)Get(Field(panel, "_outputScaleHint"), "Text") == expectedHint &&
               (string)Get(Field(panel, "_imageOutputScaleHint"), "Text") == expectedHint,
               "重设输出倍率立即同步工作台和图片提示");
@@ -147,13 +152,13 @@ partial class Program
         foreach (var scale in new[] { 2, 3 })
         {
             Set(videoCombo, "SelectedIndex", scale);
-            expectedHint = $"原生 4x；GPU 引擎内输出 {scale}x";
+            expectedHint = $"原生 4x → 输出 {scale}x";
             Check((string)Get(Field(panel, "_outputScaleHint"), "Text") == expectedHint &&
                   (string)Get(Field(panel, "_imageOutputScaleHint"), "Text") == expectedHint,
                   $"TensorRT {scale}x图内输出提示同步两页");
         }
         Set(videoCombo, "SelectedIndex", 6);
-        Check(((string)Get(Field(panel, "_outputScaleHint"), "Text")).Contains("原生推理后缩放至 6x"),
+        Check(((string)Get(Field(panel, "_outputScaleHint"), "Text")) == "原生 4x → 输出 6x",
               "TensorRT超过4x仍提示原生推理后缩放");
         Set(config, "Backend", "rtxvsr");
         Call(panel, "UpdateAdvancedControlState");

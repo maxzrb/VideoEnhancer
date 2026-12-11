@@ -20,7 +20,13 @@ def main() -> int:
     parser.add_argument("--gpu-id", type=int, default=0)
     parser.add_argument("--static-shape", action="store_true")
     parser.add_argument("--optimization-level", type=int, choices=range(0, 6), default=5)
+    parser.add_argument("--cache-dir", help="统一 RIFE Engine 缓存目录")
     args = parser.parse_args()
+
+    expected_cache_dir = os.path.abspath(args.cache_dir) if args.cache_dir else None
+    if expected_cache_dir:
+        os.makedirs(expected_cache_dir, exist_ok=True)
+        os.environ["VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR"] = expected_cache_dir
 
     from inspect_interpolation_models import inspect_model
     info = inspect_model(args.model)
@@ -46,6 +52,11 @@ def main() -> int:
     )
     cache_dir = interpolation.trt_cache_dir
     del interpolation
+    if expected_cache_dir and os.path.normcase(os.path.abspath(cache_dir)) != os.path.normcase(expected_cache_dir):
+        raise RuntimeError(
+            f"RIFE Engine 缓存重定向未生效：期望 {expected_cache_dir}，实际 {cache_dir}；"
+            "请更新后端 InterpolateRIFE.py"
+        )
     emit_progress(100, "RIFE flow/encode Engine 已就绪")
     print("VIDEOENHANCER_TRT_READY|" + json.dumps({
         "model": os.path.abspath(args.model), "architecture": info["architecture"],

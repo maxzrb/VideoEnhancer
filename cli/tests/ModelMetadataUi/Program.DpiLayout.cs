@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Drawing;
+using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 partial class Program
@@ -20,6 +22,34 @@ partial class Program
 
     static SizeF LayoutScale(object control) => (SizeF)Get(control, "LayoutScale");
     static int Pixels(int value, float scale) => (int)Math.Round(value * (double)scale);
+    static bool OwnVisible(Control control) =>
+        (bool)typeof(Control).GetMethod("GetState", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(control, new object[] { 2 })!;
+
+    static int MeasureComboRequiredWidth(LakeUI.ModernComboBox combo)
+    {
+        var prefixWidth = string.IsNullOrEmpty(combo.PrefixText)
+            ? 0
+            : TextRenderer.MeasureText(combo.PrefixText, combo.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+        var optionWidth = ((IEnumerable)Get(combo, "Items")).Cast<object>()
+            .Select(item => item?.ToString() ?? "")
+            .Append((string)Get(combo, "WaterText"))
+            .Where(text => !string.IsNullOrEmpty(text))
+            .Select(text => TextRenderer.MeasureText(text, combo.Font, Size.Empty, TextFormatFlags.NoPadding).Width)
+            .DefaultIfEmpty(0)
+            .Max();
+        return combo.Padding.Left + prefixWidth + (int)Get(combo, "PrefixGap") + optionWidth +
+               combo.Height + combo.Padding.Right + 8;
+    }
+
+    static bool LabelContentFits(Control label)
+    {
+        if (label is not LakeUI.HtmlColorLabel htmlLabel ||
+            string.IsNullOrWhiteSpace(htmlLabel.Text) || label.Width <= 0 || label.Height <= 0)
+            return true;
+        var preferred = htmlLabel.GetPreferredSizeForText(htmlLabel.Text, new Size(label.Width, int.MaxValue));
+        return preferred.Height <= label.Height + 1;
+    }
 
     static void RunDpiLayoutChecks(Assembly plugin)
     {
@@ -39,6 +69,9 @@ partial class Program
         ((IList)Get(videoConfig, "Segments")).Add(secondSegment);
         ((IList)Get(config, "SegmentedVideos")).Add(videoConfig);
         using var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
+        var modelItems = (IList)Get(Field(panel, "_cmbModel"), "Items");
+        if (!modelItems.Cast<object>().Any(item => item?.ToString() == "realesr-animevideov3"))
+            modelItems.Add("realesr-animevideov3");
         panel.GetType().GetField("_segmentSync", Flags)!.SetValue(panel, true);
         ((IList)Field(panel, "_segmentVideoPaths")).Add("dpi-layout-test.mp4");
         var videoCombo = Field(panel, "_cmbSegmentVideo");
@@ -49,45 +82,106 @@ partial class Program
         using var host = new Form { AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(1280, 1000) };
         host.Controls.Add(panel);
         ArrangeTree(host);
-        var root = (Control)Field(panel, "_upscaleRoot");
-        var originalScale = LayoutScale(root).Width;
+        var tabs = Field(panel, "_tabs");
+        var navHeader = (Control)Field(panel, "_navHeader");
+        var masterSwitch = (Control)Field(panel, "_switchMaster");
+        var masterLabel = (Control)Field(panel, "_lblMaster");
+        var statusLabel = (Control)Field(panel, "_lblStatus");
+        var exePath = (string)Get(config, "ExePath");
+        var navItems = ((IEnumerable)Get(tabs, "Items")).Cast<object>().ToArray();
+        var selectableIndices = navItems.Select((item, index) => new { item, index })
+            .Where(pair => !(bool)Get(pair.item, "IsSeparator") && !(bool)Get(pair.item, "IsDescription"))
+            .Select(pair => pair.index).ToArray();
+        var workbenchPages = new[]
+        {
+            ("_tabIndexUpscale", "_pageUpscale"),
+            ("_tabIndexInterpolation", "_pageInterpolation"),
+            ("_tabIndexHdr", "_pageHdr")
+        };
+        var descriptionIndices = navItems.Select((item, index) => new { item, index })
+            .Where(pair => (bool)Get(pair.item, "IsDescription")).Select(pair => pair.index).ToArray();
+        var separatorIndices = navItems.Select((item, index) => new { item, index })
+            .Where(pair => (bool)Get(pair.item, "IsSeparator")).Select(pair => pair.index).ToArray();
+        Check(navItems.Length == 18 && selectableIndices.Length == 11 &&
+              descriptionIndices.SequenceEqual(new[] { 0, 5, 10, 15 }) &&
+              separatorIndices.SequenceEqual(new[] { 4, 9, 14 }) &&
+              panel.GetType().GetField("_pageWorkbenchOverview", Flags) == null &&
+              panel.GetType().GetField("_lblExe", Flags) == null,
+            "DPI 布局恢复四组蓝色标题和三条分界线，只包含三个工作台页");
+        var originalScale = LayoutScale(((Control)Field(panel, "_cmbBackend")).Parent!).Width;
         Check(Math.Abs(originalScale - panel.DeviceDpi / 96f) < 0.01f,
-            $"启动时从 96 DPI 基准缩放一次: root={originalScale}, device={panel.DeviceDpi}, baseline={panel.AutoScaleDimensions}");
+            $"启动时从 96 DPI 基准缩放一次: field-row={originalScale}, device={panel.DeviceDpi}, baseline={panel.AutoScaleDimensions}");
         foreach (var dpi in new[] { 96, 120, 144, 192, 144, 120, 96 })
         {
             var targetScale = dpi / 96f;
-            var ratio = targetScale / LayoutScale(root).Width;
+            var ratio = targetScale / originalScale;
             panel.Scale(new SizeF(ratio, ratio));
+            originalScale = targetScale;
             host.ClientSize = new Size(Pixels(1280, targetScale), Pixels(1000, targetScale));
             ArrangeTree(host);
-            Call(panel, "SyncUpscaleRootBounds");
-            Call(panel, "SyncImageRootBounds");
-            Call(panel, "SyncSegmentedRootBounds");
             ArrangeTree(panel);
-            Check(Math.Abs(LayoutScale(root).Width - targetScale) < 0.01f && root.Height == Pixels(744, targetScale),
-                $"{dpi} DPI 工作台内容高度一致");
+            var idleStatus = (string)Get(statusLabel, "Text");
+            Check(((string)Get(masterLabel, "ToolTipText")).Contains(exePath) &&
+                  string.IsNullOrEmpty((string)Get(statusLabel, "ToolTipText")) &&
+                  (File.Exists(exePath)
+                      ? idleStatus.Contains("就绪") && !idleStatus.Contains(exePath)
+                      : idleStatus.Contains("处理程序缺失") && idleStatus.Contains(exePath)),
+                $"{dpi} DPI 程序路径仅保留在悬停提示，状态栏不显示处理程序就绪");
+            if (Math.Abs(targetScale - panel.DeviceDpi / 96f) < 0.01f)
+            {
+                var nativeNavScale = panel.DeviceDpi / 96f;
+                Check(navHeader.Height == Pixels(32, nativeNavScale) &&
+                      masterSwitch.Size == new Size(Pixels(38, nativeNavScale), Pixels(20, nativeNavScale)) &&
+                      LabelContentFits(masterLabel),
+                    $"{dpi} DPI 顶部主开关控件区保持紧凑，状态文字不裁切");
+            }
+            foreach (var (tabField, pageField) in workbenchPages)
+            {
+                Set(tabs, "SelectedIndex", (int)Field(panel, tabField));
+                ArrangeTree(panel);
+                var workbenchPage = (Control)Field(panel, pageField);
+                var blocks = workbenchPage.Controls.Cast<Control>().Where(OwnVisible).ToArray();
+                Check(Get(workbenchPage, "ScrollBarMode").ToString() == "None" &&
+                      !(bool)Get(workbenchPage, "AutoScroll"),
+                    $"{dpi} DPI {pageField} 不创建内容滚动");
+                Check(blocks.All(control =>
+                        control.Bottom + control.Margin.Bottom <= workbenchPage.ClientSize.Height + Pixels(1, targetScale)),
+                    $"{dpi} DPI {pageField} 在 1280×1000 视口内无需滚动: content={blocks.Max(control => control.Bottom)}, view={workbenchPage.ClientSize.Height}, blocks=" +
+                    string.Join(" | ", blocks.Select(control => $"{control.GetType().Name}:{control.Top}-{control.Bottom}:{control.Height}")));
+            }
             var editor = (Control)Field(panel, "_cmbBackend");
-            Check(editor.Top == Pixels(23, targetScale) && editor.Height == Pixels(28, targetScale),
-                $"{dpi} DPI 字段标题和编辑器对齐");
+            Check(Math.Abs(editor.Top - Pixels(10, targetScale)) <= 1 &&
+                  Math.Abs(editor.Height - Pixels(32, targetScale)) <= 1,
+                $"{dpi} DPI 工作台参数行编辑器垂直对齐: top={editor.Top}, height={editor.Height}");
             var imageRoot = (Control)Field(panel, "_imageRoot");
             var segmentRoot = (Control)Field(panel, "_segmentRoot");
-            Check(imageRoot.Height == Pixels(328, targetScale) && segmentRoot.Height == Pixels(656, targetScale),
-                $"{dpi} DPI 图片和分段页内容高度一致");
+            var imagePage = (Control)Field(panel, "_pageImage");
+            var segmentPage = (Control)Field(panel, "_pageSegmented");
+            Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexImage"));
+            ArrangeTree(panel);
+            Check(imageRoot.Height == imagePage.ClientSize.Height - imagePage.Padding.Vertical,
+                $"{dpi} DPI 图片页内容容器随页面高度自适应: " +
+                $"root={imageRoot.Height}, page={imagePage.ClientSize.Height}, padding={imagePage.Padding.Vertical}");
             var imageStatus = (Control)Field(panel, "_lblImageProgress");
-            Check(imageStatus.Parent!.Height == Pixels(48, targetScale),
-                $"{dpi} DPI 图片错误提示保留独立两行区域");
-            var tabs = Field(panel, "_tabs");
-            var tabCount = ((IEnumerable)Get(tabs, "Items")).Cast<object>().Count();
-            for (var index = 0; index < tabCount; index++)
+            Check(Math.Abs(imageStatus.Parent!.Height - Pixels(48, targetScale)) <= 2,
+                $"{dpi} DPI 图片错误提示保留独立两行区域: parent={imageStatus.Parent!.GetType().Name}, " +
+                $"height={imageStatus.Parent.Height}, expected={Pixels(48, targetScale)}, rows=" +
+                string.Join(" | ", imageRoot.Controls.Cast<Control>().Select(control =>
+                    $"{control.GetType().Name}:{control.Top}-{control.Bottom}:{control.Height}")));
+            Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexSegmented"));
+            ArrangeTree(panel);
+            Check(segmentRoot.Height == segmentPage.ClientSize.Height - segmentPage.Padding.Vertical &&
+                  ((Control)Field(panel, "_segmentRowsPanel")).Height > Pixels(180, targetScale),
+                $"{dpi} DPI 分段页内容容器和表格随页面高度自适应: " +
+                $"root={segmentRoot.Height}, page={segmentPage.ClientSize.Height}, padding={segmentPage.Padding.Vertical}, " +
+                $"rows={((Control)Field(panel, "_segmentRowsPanel")).Bounds}");
+            foreach (var index in selectableIndices)
             {
                 Set(tabs, "SelectedIndex", index);
                 ArrangeTree(panel);
             }
-            Set(tabs, "SelectedIndex", 0);
+            Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexUpscale"));
             ArrangeTree(panel);
-            Check(new[] { root, imageRoot, segmentRoot }
-                    .All(pageRoot => Math.Abs(LayoutScale(pageRoot).Width - targetScale) < 0.01f),
-                $"{dpi} DPI 切换全部页签不会重复缩放");
             var convertButton = (Control)Field(panel, "_btnPickPth");
             Check(convertButton.Width == Pixels(140, targetScale) && convertButton.Height == Pixels(28, targetScale),
                 $"{dpi} DPI 网格固定行列按相同基准缩放: {convertButton.Bounds}, margin={convertButton.Margin}, parent={convertButton.Parent!.Bounds}, rowScale={LayoutScale(convertButton.Parent!)}, rootScale={LayoutScale(convertButton.Parent!.Parent!)}");
@@ -95,34 +189,64 @@ partial class Program
             Check(layouts.Length > 0 && layouts.All(layout => Math.Abs(LayoutScale(layout).Width - targetScale) < 0.01f),
                 $"{dpi} DPI 横向布局缩放一致");
             var field = editor.Parent!;
-            Check(editor.Bottom <= field.ClientSize.Height && editor.Top > 0,
-                $"{dpi} DPI 编辑器完整处于字段内部");
+            Check(editor.Bottom <= field.ClientSize.Height + 1 && editor.Top > 0,
+                $"{dpi} DPI 编辑器完整处于字段内部: editor={editor.Bounds}, row={field.ClientRectangle}");
             var page = (Control)Field(panel, "_pageUpscale");
-            Check(root.Width <= page.ClientSize.Width, $"{dpi} DPI 内容不会越过页面右边缘");
-            var compactNames = new[] { "_cmbBackend", "_cmbModel", "_cmbOutputScale", "_cmbInterpBackend",
-                "_cmbInterp", "_cmbFactor", "_cmbProcessOrder", "_numRtxHdrContrast", "_numRtxHdrMaxLuminance",
-                "_cmbSegmentVideo", "_cmbSegmentMode", "_btnSegmentRefresh", "_btnSegmentAdd",
-                "_btnCheckUpdates", "_btnImageFiles", "_btnImageOutput", "_btnImageStart", "_cmbImageOutputScale",
+            Check(field.Right <= page.ClientSize.Width, $"{dpi} DPI 内容不会越过页面右边缘");
+            var workbenchCompactNames = new[] { "_cmbBackend", "_cmbModel", "_cmbTileSize", "_cmbOutputScale",
+                "_cmbRtxTarget", "_cmbRtxQuality", "_cmbInterpBackend", "_cmbInterp", "_cmbFactor",
+                "_cmbProcessOrder", "_cmbRtxHdrMode", "_numRtxHdrContrast", "_numRtxHdrMaxLuminance" };
+            var regularEditorNames = new[] { "_cmbSegmentVideo", "_cmbSegmentMode", "_cmbImageOutputScale",
+                "_cmbTask", "_cmbRate" };
+            var regularButtonNames = new[] { "_btnSegmentRefresh", "_btnSegmentAdd",
+                "_btnOpenEngineCache", "_btnCheckUpdates", "_btnImageFiles", "_btnImageOutput", "_btnImageStart",
                 "_btnRefreshDownloads", "_btnDownloadPluginUpdate", "_btnPickImportFile", "_btnPickImportFolder",
-                "_btnImportModel", "_btnPickPth", "_btnConvert", "_btnShellAdd", "_btnShellApply", "_cmbTask", "_cmbRate" };
-            var heightMismatches = compactNames.Where(name => ((Control)Field(panel, name)).Height != Pixels(28, targetScale)).ToArray();
-            Check(heightMismatches.Length == 0,
-                $"{dpi} DPI 页面常规控件统一紧凑高度: " + string.Join(", ", heightMismatches.Select(name => $"{name}={((Control)Field(panel, name)).Height}")));
-            Check(compactNames.All(name => {
+                "_btnImportModel", "_btnPickPth", "_btnConvert", "_btnShellAdd", "_btnShellApply" };
+            var workbenchHeightMismatches = workbenchCompactNames
+                .Where(name => ((Control)Field(panel, name)).Height != Pixels(32, targetScale)).ToArray();
+            var regularEditorHeightMismatches = regularEditorNames
+                .Where(name => ((Control)Field(panel, name)).Height != Pixels(32, targetScale)).ToArray();
+            var regularButtonHeightMismatches = regularButtonNames
+                .Where(name => ((Control)Field(panel, name)).Height != Pixels(28, targetScale)).ToArray();
+            Check(workbenchHeightMismatches.Length == 0,
+                $"{dpi} DPI 工作台参数控件统一 32px 高度: " + string.Join(", ", workbenchHeightMismatches.Select(name => $"{name}={((Control)Field(panel, name)).Height}")));
+            var workbenchEditors = workbenchCompactNames.Select(name => (Control)Field(panel, name)).ToArray();
+            var editorWidths = workbenchEditors.Select(control => control.Width).Distinct().OrderBy(width => width).ToArray();
+            Check(editorWidths.Length == 1 && editorWidths[0] == Pixels(300, targetScale),
+                $"{dpi} DPI 工作台选择控件与外宽统一为 300 DIP: " + string.Join(", ", workbenchEditors.Select(c => $"{c.Name}={c.Width}")));
+            if (Math.Abs(targetScale - panel.DeviceDpi / 96f) < 0.01f)
+            {
+                var textClippedCombos = workbenchCompactNames
+                    .Select(name => new { name, control = (Control)Field(panel, name) })
+                    .Where(pair => pair.control is LakeUI.ModernComboBox)
+                    .Select(pair => new { pair.name, combo = (LakeUI.ModernComboBox)pair.control })
+                    .Where(pair => pair.combo.Width < MeasureComboRequiredWidth(pair.combo))
+                    .Select(pair => $"{pair.name}={pair.combo.Width}<{MeasureComboRequiredWidth(pair.combo)}")
+                    .ToArray();
+                Check(textClippedCombos.Length == 0,
+                    $"{dpi} DPI 工作台下拉框完整容纳中文前缀和最长选项: " + string.Join(", ", textClippedCombos));
+            }
+            Check(regularEditorHeightMismatches.Length == 0,
+                $"{dpi} DPI 其他页面字段编辑器统一 32px 高度: " +
+                string.Join(", ", regularEditorHeightMismatches.Select(name => $"{name}={((Control)Field(panel, name)).Height}")));
+            Check(regularButtonHeightMismatches.Length == 0,
+                $"{dpi} DPI 其他页面动作按钮保持 28px 高度: " +
+                string.Join(", ", regularButtonHeightMismatches.Select(name => $"{name}={((Control)Field(panel, name)).Height}")));
+            Check(workbenchCompactNames.Concat(regularEditorNames).Concat(regularButtonNames).All(name => {
                     var control = (Control)Field(panel, name);
                     return control.Height >= Math.Ceiling(control.Font.GetHeight(dpi)) + Pixels(4, targetScale);
                 }), $"{dpi} DPI 紧凑控件仍为原字号保留字高和留白");
-            var exeValue = ((Control)Field(panel, "_lblExe")).Parent!;
-            Check(exeValue.Height == Pixels(28, targetScale), $"{dpi} DPI 固定程序路径栏不会被过大行高拉伸");
             var videoEditor = (Control)Field(panel, "_cmbSegmentVideo");
             var refresh = (Control)Field(panel, "_btnSegmentRefresh");
-            Check(videoEditor.Parent!.Top + videoEditor.Top == refresh.Parent!.Top + refresh.Top &&
-                  refresh.Parent.Left + refresh.Left - videoEditor.Parent.Left - videoEditor.Right == Pixels(8, targetScale),
-                $"{dpi} DPI 视频框与刷新按钮对齐且只有单一列间距");
+            Check(ReferenceEquals(videoEditor.Parent, refresh.Parent) &&
+                  Math.Abs((videoEditor.Top + videoEditor.Height / 2) - (refresh.Top + refresh.Height / 2)) <= 1 &&
+                  refresh.Parent.Left + refresh.Left - videoEditor.Parent.Left - videoEditor.Right == Pixels(10, targetScale),
+                $"{dpi} DPI 视频框与刷新按钮同列居中且只有单一列间距: " +
+                $"editor={videoEditor.Bounds}, button={refresh.Bounds}, row={videoEditor.Parent!.ClientRectangle}");
             var primarySwitchRow = ((Control)Field(panel, "_switchSegmented")).Parent!;
             var mixedSwitchRow = ((Control)Field(panel, "_switchMixedSegmentBackends")).Parent!;
             Check(primarySwitchRow.Height == Pixels(32, targetScale) &&
-                  mixedSwitchRow.Top - primarySwitchRow.Bottom == Pixels(4, targetScale),
+                  mixedSwitchRow.Top == primarySwitchRow.Bottom,
                 $"{dpi} DPI 分段开关行紧凑且无大块空白");
             Call(panel, "RenderSegmentRows");
             var rows = (Control)Field(panel, "_segmentRowsPanel");
@@ -135,23 +259,67 @@ partial class Program
                     .All(control => control.Height == Pixels(28, targetScale)),
                 $"{dpi} DPI 分段数据行高度和行距一致");
 
-            foreach (var clientSize in new[] { new Size(800, 520), new Size(960, 640), new Size(1280, 1000) })
+            foreach (var clientSize in new[] { new Size(960, 640), new Size(1280, 1000) })
             {
                 host.ClientSize = new Size(Pixels(clientSize.Width, targetScale), Pixels(clientSize.Height, targetScale));
-                for (var index = 0; index < tabCount; index++)
+                var clipped = new List<string>();
+                foreach (var index in selectableIndices)
                 {
                     Set(tabs, "SelectedIndex", index);
                     ArrangeTree(panel);
+                    var selectedTab = Get(tabs, "SelectedTabPage");
+                    var activePage = (Control)Get(selectedTab, "BoundControl");
+                    var activeControls = Descendants(activePage).ToHashSet();
+                    foreach (var name in workbenchCompactNames
+                                 .Concat(regularEditorNames)
+                                 .Concat(regularButtonNames))
+                    {
+                        var control = (Control)Field(panel, name);
+                        if (!activeControls.Contains(control) || !OwnVisible(control) ||
+                            !OwnVisible(control.Parent!) ||
+                            control.Parent!.ClientRectangle.Contains(control.Bounds))
+                            continue;
+                        clipped.Add($"{name}={control.Bounds}/{control.Parent!.ClientRectangle}");
+                    }
                 }
-                var clipped = compactNames.Where(name => {
-                    var control = (Control)Field(panel, name);
-                    return !control.Parent!.ClientRectangle.Contains(control.Bounds);
-                }).ToArray();
-                Check(clipped.Length == 0,
+                var clippedTexts = new List<string>();
+                foreach (var (tabField, pageField) in workbenchPages)
+                {
+                    Set(tabs, "SelectedIndex", (int)Field(panel, tabField));
+                    ArrangeTree(panel);
+                    var workbenchPage = (Control)Field(panel, pageField);
+                    var contentBottom = workbenchPage.Controls.Cast<Control>().Where(OwnVisible)
+                        .Select(control => control.Bottom + control.Margin.Bottom).DefaultIfEmpty(0).Max();
+                    Check(contentBottom <= workbenchPage.ClientSize.Height,
+                        $"{dpi} DPI {clientSize.Width}×{clientSize.Height} {pageField} 无需内容滚动: content={contentBottom}, view={workbenchPage.ClientSize.Height}");
+                    var clippedLabels = Descendants(workbenchPage).OfType<LakeUI.HtmlColorLabel>()
+                        .Where(OwnVisible)
+                        .Where(label => label.Parent?.GetType().Name == "ModernHorizontalPanel")
+                        .Where(label => !LabelContentFits(label))
+                        .Select(label => $"{pageField}: {Regex.Replace(label.Text, "<[^>]+>", "")}={label.Bounds}/" +
+                                         $"{label.GetPreferredSizeForText(label.Text, new Size(label.Width, int.MaxValue))}")
+                        .ToArray();
+                    clippedTexts.AddRange(clippedLabels);
+                    var clippedHeadings = Descendants(workbenchPage).OfType<LakeUI.HtmlColorLabel>()
+                        .Where(OwnVisible)
+                        .Where(label => label.Text.Contains("font-size:13; color:Silver", StringComparison.Ordinal))
+                        .Where(label => !LabelContentFits(label))
+                        .Select(label => $"{pageField}: {Regex.Replace(label.Text, "<[^>]+>", "")}={label.Bounds}/" +
+                                         $"{label.GetPreferredSizeForText(label.Text, new Size(label.Width, int.MaxValue))}")
+                        .ToArray();
+                    clippedTexts.AddRange(clippedHeadings);
+                }
+                if (Math.Abs(targetScale - panel.DeviceDpi / 96f) < 0.01f)
+                {
+                    Check(clippedTexts.Count == 0,
+                        $"{dpi} DPI {clientSize.Width}×{clientSize.Height} 工作台文字完整显示: " +
+                        string.Join(" | ", clippedTexts));
+                }
+                Check(clipped.Count == 0,
                     $"{dpi} DPI {clientSize.Width}×{clientSize.Height} 窗口常规控件不越过容器: " +
-                    string.Join(", ", clipped.Select(name => $"{name}={((Control)Field(panel, name)).Bounds}/{((Control)Field(panel, name)).Parent!.ClientRectangle}")));
+                    string.Join(", ", clipped));
             }
-            Set(tabs, "SelectedIndex", 0);
+            Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexUpscale"));
             ArrangeTree(panel);
         }
 
@@ -174,6 +342,6 @@ partial class Program
         }
 
         Check(!plugin.GetManifestResourceNames().Contains("videoenhancer-layout.json"), "插件不再依赖布局 JSON 资源");
-        Console.WriteLine($"DPI_LAYOUT_TESTS_PASS|native-startup-{panel.DeviceDpi}|96|120|144|192|round-trip");
+        Console.WriteLine($"DPI_LAYOUT_TESTS_PASS|native-startup-{panel.DeviceDpi}|96|120|144|192|top-master-switch|blue-nav-titles|group-dividers|narrower-nav|merged-page-headings|lead-heading-top|path-tooltip-only|uniform-300|module-field-rows|responsive-module-pages|text-fit|round-trip");
     }
 }

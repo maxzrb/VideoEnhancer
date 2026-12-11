@@ -22,7 +22,6 @@ Namespace videoenhancer
         Private ReadOnly _cmbTask As New WheelLockedComboBox()         ' 多任务选择
         Private ReadOnly _lblTask As New HtmlColorLabel()
         Private ReadOnly _cmbRate As New WheelLockedComboBox()
-        Private ReadOnly _lblPreviewTitle As New HtmlColorLabel()
         Private ReadOnly _lblPreviewStatus As New HtmlColorLabel()
         Private ReadOnly _lblPreviewNote As New HtmlColorLabel()
         Private ReadOnly _lblRate As New HtmlColorLabel()
@@ -38,7 +37,8 @@ Namespace videoenhancer
         Private Sub BuildOfficialPreviewPage()
             _pagePreview.Dock = DockStyle.Fill
             _pagePreview.BackColor = Color.Transparent
-            _pagePreview.Padding = New Padding(0, 4, 0, 0)
+            _pagePreview.Padding = New Padding(LakeParameterFormStandard.PagePadding,
+                LakeParameterFormStandard.PageTopInset, LakeParameterFormStandard.PagePadding, 0)
 
             Dim root As New ModernGridPanel With {
                 .Dock = DockStyle.Fill,
@@ -48,18 +48,13 @@ Namespace videoenhancer
                 .Margin = Padding.Empty,
                 .Padding = Padding.Empty
             }
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.PageLeadHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             root.RowStyles.Add(New RowStyle(SizeType.Absolute, 44.0F))
             root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
 
-            _lblPreviewTitle.Text = "<span style=""font-size:13; color:Silver"">实时预览</span>   队列画面监看"
-            _lblPreviewTitle.AutoSize = False
-            _lblPreviewTitle.Dock = DockStyle.Fill
-            _lblPreviewTitle.Margin = Padding.Empty
-            _lblPreviewTitle.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            root.AddAt(_lblPreviewTitle, 0, 0)
+            root.AddAt(CreateOfficialSectionHeading("实时预览", "队列画面监看"), 0, 0)
 
             _lblPreviewStatus.Text = "<font color=#888888>等待编码队列任务…</font>"
             _lblPreviewStatus.AutoSize = False
@@ -69,18 +64,9 @@ Namespace videoenhancer
             _lblPreviewStatus.LineSpacing = 2
             _lblPreviewStatus.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
 
-            Dim taskRow As New ModernGridPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 3,
-                .RowCount = 1,
-                .BackColor = Color.Transparent,
-                .Margin = Padding.Empty,
-                .Padding = Padding.Empty
-            }
-            taskRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 88.0F))
-            taskRow.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            taskRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 240.0F))
-            taskRow.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+            Dim taskRow = CreateModuleRow(
+                88.0F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F,
+                CSng(LakeParameterFormStandard.ColumnGap), 240.0F)
             _lblTask.Text = "<font color=#C0C0C0>预览任务</font>"
             _lblTask.AutoSize = False
             _lblTask.Dock = DockStyle.Fill
@@ -89,14 +75,14 @@ Namespace videoenhancer
             _cmbTask.WaterText = "选择要预览的任务…"
             ConfigureCombo(_cmbTask)
             _cmbTask.Dock = DockStyle.Fill
-            _cmbTask.Margin = New Padding(0, 4, 0, 4)
+            _cmbTask.Margin = Padding.Empty
             AddHandler _cmbTask.SelectedIndexChanged, AddressOf OnTaskSelected
             Dim taskHint = CreateOfficialCaption("可查看处理中或已经完成的帧")
             taskHint.TextAlign = ContentAlignment.MiddleLeft
-            taskHint.Margin = New Padding(UiColumnGap, 0, 0, 0)
-            taskRow.AddAt(_lblTask, 0, 0)
-            taskRow.AddAt(_cmbTask, 1, 0)
-            taskRow.AddAt(taskHint, 2, 0)
+            taskHint.Margin = Padding.Empty
+            taskRow.AddColumn(_lblTask, 0)
+            taskRow.AddColumn(_cmbTask, 2)
+            taskRow.AddColumn(taskHint, 4)
             root.AddAt(taskRow, 0, 1)
             root.AddAt(_lblPreviewStatus, 0, 2)
 
@@ -104,33 +90,23 @@ Namespace videoenhancer
                 .Dock = DockStyle.Fill,
                 .Margin = New Padding(0, 4, 0, 4),
                 .Padding = New Padding(1),
-                .BackColor = Color.Transparent,
-                .BackColor1 = Color.FromArgb(16, 16, 18),
+                .BackColor = Color.Black,
+                .BackColor1 = Color.Black,
                 .BorderColor = Color.FromArgb(55, 55, 55),
                 .BorderSize = 1,
-                .BorderRadius = 0
+                .BorderRadius = 0,
+                .TransparentRenderMode = ModernPanel.TransparentRenderModeEnum.Normal
             }
             _picPreview.Dock = DockStyle.Fill
-            _picPreview.BackColor = Color.FromArgb(16, 16, 18)
+            _picPreview.BackColor = Color.Black
             _picPreview.ShowSelection = False
-            _picPreview.BackColor1 = Color.Transparent
+            _picPreview.BackColor1 = Color.Black
             _picPreview.BorderSize = 0
-            _picPreview.BackgroundSource = ModernPanel1
+            _picPreview.BackgroundSource = Nothing
             previewSurface.Controls.Add(_picPreview)
             root.AddAt(previewSurface, 0, 3)
 
-            Dim footer As New ModernGridPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 3,
-                .RowCount = 1,
-                .BackColor = Color.Transparent,
-                .Margin = Padding.Empty,
-                .Padding = Padding.Empty
-            }
-            footer.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 80.0F))
-            footer.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 140.0F))
-            footer.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+            Dim footer = CreateModuleRow(-1.0F, 80.0F, 140.0F)
             _lblPreviewNote.Text = "<font color=#888888>预览会跟随任务进度；慢速处理时短暂停顿属于正常现象。</font>"
             _lblPreviewNote.AutoSize = False
             _lblPreviewNote.Dock = DockStyle.Fill
@@ -150,11 +126,11 @@ Namespace videoenhancer
             _cmbRate.Items.Add("关键帧模式")
             _cmbRate.SelectedIndex = 1
             _cmbRate.Dock = DockStyle.Fill
-            _cmbRate.Margin = New Padding(UiColumnGap, 4, 0, 4)
+            _cmbRate.Margin = Padding.Empty
             AddHandler _cmbRate.SelectedIndexChanged, AddressOf OnRateSelected
-            footer.AddAt(_lblPreviewNote, 0, 0)
-            footer.AddAt(_lblRate, 1, 0)
-            footer.AddAt(_cmbRate, 2, 0)
+            footer.AddColumn(_lblPreviewNote, 0)
+            footer.AddColumn(_lblRate, 1)
+            footer.AddColumn(_cmbRate, 2)
             root.AddAt(footer, 0, 4)
             _pagePreview.Controls.Add(root)
         End Sub
@@ -174,7 +150,7 @@ Namespace videoenhancer
                 ' 先切到 3FUI 主界面的「视频超分」页（左侧导航），再切到内部「实时预览」选项卡
                 ActivatePluginPage()
                 If _tabs IsNot Nothing Then
-                    _tabs.SelectedIndex = 1
+                    _tabs.SelectedIndex = _tabIndexPreview
                 End If
                 TrySelectPendingTask()
             Catch
@@ -318,22 +294,32 @@ Namespace videoenhancer
 
         Private Sub OnTabChanged(sender As Object, e As EventArgs)
             If _engine IsNot Nothing Then
-                _engine.PreviewVisible = (_tabs.SelectedIndex = 1)
+                _engine.PreviewVisible = (_tabs.SelectedIndex = _tabIndexPreview)
             End If
             If _tabs.SelectedIndex = _tabIndexTutorial Then
                 EnsureMarkdownPage(_pageTutorial)
             End If
             ' 切换页面时清除底部状态提示
             ClearStatus()
-            _btnCleanArchives.Visible = (_tabs.SelectedIndex = _tabIndexDownloader)
-            If _tabs.SelectedIndex = _tabIndexDownloader Then
+            Dim showArchiveCleanup = (_tabs.SelectedIndex = _tabIndexDownloader)
+            If _statusCleanupColumn IsNot Nothing Then
+                Dim targetWidth = If(showArchiveCleanup, 132.0F, 0.0F)
+                If Math.Abs(_statusCleanupColumn.Width - targetWidth) > 0.01F Then
+                    _statusCleanupColumn.Width = targetWidth
+                    If _statusSection IsNot Nothing AndAlso Not _statusSection.IsDisposed Then
+                        _statusSection.PerformLayout()
+                    End If
+                End If
+            End If
+            _btnCleanArchives.Visible = showArchiveCleanup
+            If showArchiveCleanup Then
                 LoadDownloadModels(False)
             End If
             If _tabs.SelectedIndex = _tabIndexImporter Then
                 LoadUserModels()
             End If
             If _tabs.SelectedIndex = _tabIndexSegmented Then ActivateSegmentedPage()
-            If _tabs.SelectedIndex = _tabIndexShell Then LoadShellModels()
+            If _tabs.SelectedIndex = _tabIndexShell Then RefreshShellWorkbenchSummary()
         End Sub
 
         Private Sub OnStatusClearTick(sender As Object, e As EventArgs)
@@ -346,7 +332,8 @@ Namespace videoenhancer
             Catch
             End Try
             If _uiReady Then
-                _lblStatus.Text = "<font color=#B8B8B8>就绪</font>"
+                _statusHasTransientMessage = False
+                SetIdleStatus()
             End If
         End Sub
 

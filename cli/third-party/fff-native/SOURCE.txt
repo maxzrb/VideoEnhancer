@@ -1,21 +1,23 @@
-FFF.Native API 11 独立运行组件
+FFF.Native API 20 独立运行组件
 ============================
 
 项目：https://github.com/Lake1059/FFF_Project
-版本：2026.8.19；源码提交：c43614ca5c77f40cb3cb2b2254a54bd4fea2e614
+版本：2026.12.9；源码提交：51e9d11cc81a02aeaa0c386ed2410289ccfb28f0
 官方发布容器：
-https://github.com/Lake1059/FFF_Project/releases/download/2026.8.19/FFF.Player.exe
-容器 SHA256：D948C48FC31C28FA17E485D4565F1A1F283037A11F2925476DACAD59A4219906
+https://github.com/Lake1059/FFF_Project/releases/download/2026.12.9/FFF.Player.exe
+容器 SHA256：3B14C14804B89B65F7851A90A5E6077336855E98083DB6F27792EB545DF5F30C
 
 release/acquire-fff-native.ps1 在构建前下载并校验官方容器，只读取 .NET bundle
-中的十个原生 DLL，不执行/分发 FFF.Player.exe，不提取 LakeUI 和 FFmpeg。
+中的十六个原生 DLL，不执行/分发 FFF.Player.exe，不提取 LakeUI 和 FFmpeg。
 各 DLL 的精确 SHA256 及源码归档校验值见同目录 runtime.json。本项目未修改这些 DLL。
-运行 DLL 位于 bin/fff-native-11，ZIP/安装器直接安装，不在插件源码中内嵌或运行时解压。
+运行 DLL 位于 bin/fff-native-20，ZIP/安装器直接安装，不在插件源码中内嵌或运行时解压。
 
 FFF.Native：MIT（上游 LICENSE.txt 模板版权占位符按原文保留；作者 Lake1059）。
 libass 0.17.4：ISC；Brotli 1.2.0：MIT；bzip2 1.0.8：bzip2-1.0.6；
 FreeType 2.14.3：本次分发选择 FTL；FriBidi 1.0.16：LGPL-2.1-or-later；
 HarfBuzz 14.2.0：MIT-Modern-Variant；libpng 1.6.58：libpng-2.0；zlib 1.3.2：Zlib。
+LibRaw 0.22.3：LGPL-2.1-only 或 CDDL-1.0；libbluray、libudfread、libxml2
+及其传递依赖按上游 THIRD-PARTY-NOTICES.md 列明的许可分发。
 许可全文按库分别保存。Portions of this software are copyright © 2026
 The FreeType Project (www.freetype.org). All rights reserved.
 

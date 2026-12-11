@@ -30,21 +30,23 @@ EXE 通过独立进程调用该组件。同版完整源码归档作为独立构�
 完整声明与源码说明：licenses/7zip/License.txt、SOURCE.txt。
 对应源码：独立 VideoEnhancer-<version>-source.zip 内 third-party/7zip/。
 
-FFF.Native API 11（FFF_Project 2026.8.19）及动态依赖
+FFF.Native API 20（FFF_Project 2026.12.9）及动态依赖
 -------------------------------------------------
 
-用途：预览的 D3D11 原生播放内核，安装在 bin/fff-native-11。
+用途：预览的 D3D11 原生播放内核，安装在 bin/fff-native-20。
 项目：https://github.com/Lake1059/FFF_Project
-FFF.Native：MIT；libass：ISC；Brotli：MIT；bzip2：bzip2-1.0.6；
+FFF.Native：MIT；LibRaw：LGPL-2.1-only 或 CDDL-1.0；libass：ISC；
+Brotli：MIT；bzip2：bzip2-1.0.6；
 FreeType：FTL；FriBidi：LGPL-2.1-or-later；HarfBuzz：MIT-Modern-Variant；
-libpng：libpng-2.0；zlib：Zlib。
+libpng：libpng-2.0；zlib：Zlib；libbluray、libudfread、libxml2 及传递依赖按
+licenses/fff-native/ 中的上游全文分发。
 各库许可证、版本/哈希与来源：licenses/fff-native/，对应源码在独立源码包 third-party/fff-native/。
 Portions of this software are copyright © 2026 The FreeType Project
 (www.freetype.org). All rights reserved.
 使用独立 DLL，用户可以修改/替换 LGPL 库以及为调试修改进行逆向工程。
 不提取或分发官方播放器的 LakeUI/FFmpeg；FFmpeg 共享库由用户独立取得。
 
-LakeUI 5.201.0（宿主提供）
+LakeUI 5.508.0（宿主提供）
 -------------------------
 
 项目：https://github.com/Lake1059/LakeUI

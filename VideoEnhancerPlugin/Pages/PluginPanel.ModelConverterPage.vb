@@ -32,7 +32,8 @@ Namespace videoenhancer
         Private Sub BuildOfficialConverterPage()
             _pageConverter.Dock = DockStyle.Fill
             _pageConverter.BackColor = Color.Transparent
-            _pageConverter.Padding = New Padding(0, 4, 0, 0)
+            _pageConverter.Padding = New Padding(LakeParameterFormStandard.PagePadding,
+                LakeParameterFormStandard.PageTopInset, LakeParameterFormStandard.PagePadding, 0)
             _pageConverter.AllowDrop = True
             AddHandler _pageConverter.DragEnter, AddressOf OnConverterDragEnter
             AddHandler _pageConverter.DragDrop, AddressOf OnConverterDragDrop
@@ -46,63 +47,43 @@ Namespace videoenhancer
                 .Padding = Padding.Empty,
                 .AllowDrop = True
             }
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.PageLeadHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(UiRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             AddHandler root.DragEnter, AddressOf OnConverterDragEnter
             AddHandler root.DragDrop, AddressOf OnConverterDragDrop
             root.AddAt(CreateOfficialSectionHeading(
-                "模型转换", "超分权重与 RIFE 补帧权重使用各自的 TensorRT 构建流程"), 0, 0)
+                "模型转换", "超分与 RIFE 补帧分别构建 TensorRT"), 0, 0)
 
-            Dim inputRow As New ModernGridPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 3,
-                .RowCount = 1,
-                .BackColor = Color.Transparent,
-                .Margin = Padding.Empty,
-                .Padding = Padding.Empty,
-                .AllowDrop = True
-            }
-            inputRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 140.0F))
-            inputRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, CSng(UiColumnGap)))
-            inputRow.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            inputRow.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            _btnPickPth.Text = "选择或拖入权重"
-            _btnPickPth.Dock = DockStyle.Fill
-            _btnPickPth.Margin = New Padding(0, 4, 0, 4)
-            ConfigureSecondaryButton(_btnPickPth)
+            Dim inputRow = CreateModuleRow(
+                140.0F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
+            inputRow.AllowDrop = True
+            ConfigureActionButton(_btnPickPth, "选择或拖入权重", False, 140)
+            _btnPickPth.Dock = DockStyle.None
+            _btnPickPth.Anchor = AnchorStyles.None
+            _btnPickPth.Margin = Padding.Empty
             AddHandler _btnPickPth.Click, AddressOf OnPickPthClick
             _lblConvertInput.Text = "<font color=#888888>支持 .pth / .pt / .pkl / .onnx</font>"
             _lblConvertInput.AutoSize = False
             _lblConvertInput.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            inputRow.AddAt(_btnPickPth, 0, 0)
-            inputRow.AddAt(CreateOfficialValueBox(_lblConvertInput), 2, 0)
+            inputRow.AddColumn(_btnPickPth, 0)
+            inputRow.AddColumn(CreateWorkbenchValueBox(_lblConvertInput), 2)
             AddHandler inputRow.DragEnter, AddressOf OnConverterDragEnter
             AddHandler inputRow.DragDrop, AddressOf OnConverterDragDrop
             root.AddAt(inputRow, 0, 1)
 
-            Dim outputRow As New ModernGridPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 3,
-                .RowCount = 1,
-                .BackColor = Color.Transparent,
-                .Margin = Padding.Empty,
-                .Padding = Padding.Empty
-            }
-            outputRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 140.0F))
-            outputRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, CSng(UiColumnGap)))
-            outputRow.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            outputRow.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+            Dim outputRow = CreateModuleRow(
+                140.0F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
             Dim outputCaption = CreateOfficialCaption("输出目录")
             outputCaption.TextAlign = ContentAlignment.MiddleLeft
-            outputCaption.Padding = New Padding(8, 0, 0, 0)
+            outputCaption.Padding = New Padding(10, 0, 0, 0)
             _lblConvertOutput.Text = "<font color=#888888>选择模型后自动确定</font>"
             _lblConvertOutput.AutoSize = False
             _lblConvertOutput.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            outputRow.AddAt(outputCaption, 0, 0)
-            outputRow.AddAt(CreateOfficialValueBox(_lblConvertOutput), 2, 0)
+            outputRow.AddColumn(outputCaption, 0)
+            outputRow.AddColumn(CreateWorkbenchValueBox(_lblConvertOutput), 2)
             root.AddAt(outputRow, 0, 2)
 
             Dim information As New HtmlColorLabel With {
@@ -116,36 +97,27 @@ Namespace videoenhancer
                 .LineSpacing = 7,
                 .TextAlign = HtmlColorLabel.TextAlignEnum.TopLeft,
                 .Text = "<font color=#DCDCDC><b>PyTorch / ONNX → TensorRT Engine</b></font><br/>" &
-                        "<font color=#888888>超分 .pth/.onnx 归档到 TensorRT-Personalized；RIFE 使用 flow/encode 专用流程。</font><br/>" &
+                        "<font color=#888888>超分 Engine 输出到 Engine-Cache\TensorRT-Personalized；RIFE 使用 flow/encode 专用流程。</font><br/>" &
                         "<font color=#888888>转换完全在本机进行，不会上传模型；复杂模型可能需要数分钟。</font><br/>" &
                         "<font color=#888888>Engine 与显卡、TensorRT 和 CUDA 版本绑定，换设备后建议重新转换。</font>"
             }
             root.AddAt(information, 0, 3)
 
-            Dim actionRow As New ModernGridPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 2,
-                .RowCount = 1,
-                .BackColor = Color.Transparent,
-                .Margin = Padding.Empty,
-                .Padding = Padding.Empty
-            }
-            actionRow.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 148.0F))
-            actionRow.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            actionRow.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            _btnConvert.Text = "开始离线转换"
-            _btnConvert.Dock = DockStyle.Fill
-            _btnConvert.Margin = New Padding(0, 4, 0, 4)
+            Dim actionRow = CreateModuleRow(
+                148.0F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
+            ConfigureActionButton(_btnConvert, "开始离线转换", True, 148)
+            _btnConvert.Dock = DockStyle.None
+            _btnConvert.Anchor = AnchorStyles.None
+            _btnConvert.Margin = Padding.Empty
             _btnConvert.Enabled = False
-            ConfigurePrimaryButton(_btnConvert)
             AddHandler _btnConvert.Click, AddressOf OnConvertModelClick
             _lblConvertStatus.Text = "<font color=#888888>等待选择模型…</font>"
             _lblConvertStatus.AutoSize = False
             _lblConvertStatus.Dock = DockStyle.Fill
-            _lblConvertStatus.Margin = New Padding(16, 0, 0, 0)
+            _lblConvertStatus.Margin = Padding.Empty
             _lblConvertStatus.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            actionRow.AddAt(_btnConvert, 0, 0)
-            actionRow.AddAt(_lblConvertStatus, 1, 0)
+            actionRow.AddColumn(_btnConvert, 0)
+            actionRow.AddColumn(_lblConvertStatus, 2)
             root.AddAt(actionRow, 0, 4)
             _pageConverter.Controls.Add(root)
         End Sub
@@ -371,7 +343,7 @@ Namespace videoenhancer
         End Function
 
         Private Function GetPersonalizedTensorRtDirectory() As String
-            Return Path.Combine(ResolveCoreRoot(), "models", "TensorRT-Personalized")
+            Return Path.Combine(ResolveCoreRoot(), "models", "Engine-Cache", "TensorRT-Personalized")
         End Function
 
         Private Sub SetConverterStatus(text As String, isError As Boolean)

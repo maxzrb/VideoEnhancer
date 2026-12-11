@@ -30,6 +30,6 @@ THIRD-PARTY-NOTICES.txt，许可证与来源信息位于 licenses 目录。
 模型与后端（Python 环境等）体积较大，不在本包内；
 装好插件后在模型下载页按需获取。
 
-预览组件由本包独立安装到 bin\fff-native-11。仅运行 EXE 更新会保留已有 DLL；缺少组件时请用完整 ZIP 或安装器修复。FFF.Native/动态依赖的许可证在 licenses\fff-native，对应源码在同版本独立源码包，LakeUI 赞助授权说明在 licenses\LakeUI，Python RVE 集成的 AGPL 许可在 licenses\RVE。自有 C#/VB 代码 MIT 范围见 LICENSE-SCOPE.md。
+预览组件由本包独立安装到 bin\fff-native-20（FFF.Native API 20，FFF_Project 2026.12.9）。仅运行 EXE 更新会保留已有 DLL；缺少组件时请用完整 ZIP 或安装器修复。FFF.Native/动态依赖的许可证在 licenses\fff-native，对应源码在同版本独立源码包，LakeUI 5.508 赞助授权说明在 licenses\LakeUI，Python RVE 集成的 AGPL 许可在 licenses\RVE。自有 C#/VB 代码 MIT 范围见 LICENSE-SCOPE.md。
 
 源码与二进制分开打包：VideoEnhancer-Source.zip 含项目源码及第三方对应源码，安装器与手动安装 ZIP 仅含运行文件、许可证和来源说明。

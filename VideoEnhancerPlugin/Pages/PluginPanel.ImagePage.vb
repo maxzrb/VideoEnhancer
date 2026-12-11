@@ -44,46 +44,44 @@ Namespace videoenhancer
         Private _imageCompleteReceived As Boolean
         Private _imageErrorDetails As String = ""
         Private _imageErrorLogPath As String = ""
-        Private Const ImageContentHeight As Integer = 328
         ' ────────────────────────── 图片超分页 ──────────────────────────
 
         Private Sub BuildOfficialImagePage()
-            _pageImage.Dock = DockStyle.Fill
-            _pageImage.LayoutMode = ModernPanel.LayoutModeEnum.Absolute
-            Dim root As New DpiLayoutPanel With {
-                .Dock = DockStyle.None,
-                .Anchor = AnchorStyles.Top Or AnchorStyles.Left,
-                .AutoSize = False,
-                .MinimumSize = New Size(0, ImageContentHeight),
-                .Height = ImageContentHeight,
+            ConfigureWorkbenchPage(_pageImage)
+            Dim root As New ModernGridPanel With {
+                .Dock = DockStyle.Fill,
+                .ColumnCount = 1,
+                .RowCount = 8,
                 .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent,
-                .LayoutMode = ModernPanel.LayoutModeEnum.Absolute,
-                .ScrollBarMode = ModernPanel.ScrollMode.None,
-                .BorderSize = 0,
                 .Margin = Padding.Empty,
                 .Padding = Padding.Empty
             }
             _imageRoot = root
-            AddHandler _pageImage.ClientSizeChanged, Sub(sender, e) SyncImageRootBounds()
-            AddHandler _pageImage.SizeChanged, Sub(sender, e) SyncImageRootBounds()
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.PageLeadHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 48.0F))
+            root.AddAt(CreateOfficialSectionHeading(
+                "图片超分", "沿用超分工作台模型，可拖入文件或文件夹"),
+                0, 0)
 
-            AddWorkbenchRow(root, CreateOfficialSectionHeading(
-                "图片超分", "沿用超分工作台的超分引擎与模型，可选择文件、文件夹或直接拖入"), 8, 32)
-
-            Dim imageInputRow As New ModernHorizontalPanel(
-                112.0F, CSng(UiColumnGap), 132.0F, CSng(UiColumnGap), 96.0F, CSng(UiColumnGap), -1.0F) With {
-                .AllowDrop = True
-            }
-            ConfigureImageButton(_btnImageFiles, "选择图片", 112)
-            ConfigureImageButton(_btnImageFolder, "选择文件夹", 132)
-            ConfigureImageButton(_btnImageClear, "移除所有", 96)
-            _btnImageFiles.Dock = DockStyle.Fill
-            _btnImageFolder.Dock = DockStyle.Fill
-            _btnImageFiles.Margin = New Padding(0, 4, 0, 4)
-            _btnImageFolder.Margin = New Padding(0, 4, 0, 4)
-            _btnImageClear.Dock = DockStyle.Fill
-            _btnImageClear.Margin = New Padding(0, 4, 0, 4)
+            Dim filesWidth = ConfigureImageButton(_btnImageFiles, "选择图片", 112)
+            Dim folderWidth = ConfigureImageButton(_btnImageFolder, "选择文件夹", 132)
+            Dim clearWidth = ConfigureImageButton(_btnImageClear, "移除所有", 96)
+            Dim imageInputRow = CreateModuleRow(
+                CSng(filesWidth), CSng(LakeParameterFormStandard.ColumnGap),
+                CSng(folderWidth), CSng(LakeParameterFormStandard.ColumnGap),
+                CSng(clearWidth), CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
+            imageInputRow.AllowDrop = True
+            For Each button In New ModernButton() {_btnImageFiles, _btnImageFolder, _btnImageClear}
+                button.Dock = DockStyle.None
+                button.Anchor = AnchorStyles.None
+                button.Margin = Padding.Empty
+            Next
             AddHandler _btnImageFiles.Click, AddressOf OnPickImageFiles
             AddHandler _btnImageFolder.Click, AddressOf OnPickImageFolder
             AddHandler _btnImageClear.Click, AddressOf OnClearImages
@@ -93,80 +91,85 @@ Namespace videoenhancer
             imageInputRow.AddColumn(_btnImageFiles, 0)
             imageInputRow.AddColumn(_btnImageFolder, 2)
             imageInputRow.AddColumn(_btnImageClear, 4)
-            imageInputRow.AddColumn(CreateOfficialValueBox(_lblImageInputs), 6)
+            imageInputRow.AddColumn(CreateWorkbenchValueBox(_lblImageInputs), 6)
             AddHandler imageInputRow.DragEnter, AddressOf OnImageDragEnter
             AddHandler imageInputRow.DragDrop, AddressOf OnImageDragDrop
-            AddWorkbenchRow(root, imageInputRow, 44, UiRowHeight)
+            root.AddAt(imageInputRow, 0, 1)
 
-            Dim imageOutputRow As New ModernHorizontalPanel(132.0F, CSng(UiColumnGap), -1.0F)
-            ConfigureImageButton(_btnImageOutput, "选择输出目录", 132)
-            _btnImageOutput.Dock = DockStyle.Fill
-            _btnImageOutput.Margin = New Padding(0, 4, 0, 4)
+            Dim outputWidth = ConfigureImageButton(_btnImageOutput, "选择输出目录", 132)
+            Dim imageOutputRow = CreateModuleRow(
+                CSng(outputWidth), CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
+            _btnImageOutput.Dock = DockStyle.None
+            _btnImageOutput.Anchor = AnchorStyles.None
+            _btnImageOutput.Margin = Padding.Empty
             AddHandler _btnImageOutput.Click, AddressOf OnPickImageOutput
             ConfigureOfficialTextBox(_txtImageOutput, "留空即输出到源目录")
+            _txtImageOutput.Margin = Padding.Empty
             Dim initialOutput = If(_config.ImageOutputOriginal, "", _config.ImageOutput)
             _txtImageOutput.Text = initialOutput
             _config.ImageOutput = initialOutput
             _config.ImageOutputOriginal = String.IsNullOrWhiteSpace(initialOutput)
             AddHandler _txtImageOutput.TextChanged, AddressOf OnImageOutputTextChanged
             imageOutputRow.AddColumn(_btnImageOutput, 0)
-            imageOutputRow.AddColumn(_txtImageOutput, 2)
-            AddWorkbenchRow(root, imageOutputRow, 84, UiRowHeight)
+            imageOutputRow.AddColumn(CreateWorkbenchValueBox(_txtImageOutput), 2)
+            root.AddAt(imageOutputRow, 0, 2)
 
-            Dim imageOptionsRow As New ModernHorizontalPanel(
-                72.0F, 170.0F, 16.0F, 72.0F, 170.0F, -1.0F, 12.0F, 132.0F)
+            Dim imageOptionsRow = CreateModuleRow(0.5F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
 
-            Dim suffixLabel = CreateOfficialCaption("命名方式")
-            suffixLabel.TextAlign = ContentAlignment.MiddleLeft
             _cmbImageSuffix.Items.Add("处理时间戳")
             _cmbImageSuffix.Items.Add("模型名称")
             _cmbImageSuffix.SelectedIndex = If(String.Equals(_config.ImageSuffix, "model", StringComparison.OrdinalIgnoreCase), 1, 0)
             _cmbImageSuffix.WaterText = "选择命名方式…"
-            ConfigureCombo(_cmbImageSuffix)
+            ConfigureWorkbenchCombo(_cmbImageSuffix, "命名方式", LakeParameterTone.Transform)
             _cmbImageSuffix.Editable = False
             _cmbImageSuffix.Dock = DockStyle.Fill
-            _cmbImageSuffix.Margin = New Padding(0, 4, 0, 4)
+            _cmbImageSuffix.Margin = Padding.Empty
             AddHandler _cmbImageSuffix.SelectedIndexChanged, AddressOf OnImageSuffixChanged
 
-            Dim formatLabel = CreateOfficialCaption("输出格式")
-            formatLabel.TextAlign = ContentAlignment.MiddleLeft
             _cmbImageFormat.Items.Add("无损 PNG")
             _cmbImageFormat.Items.Add("保留 PNG / TIFF")
             _cmbImageFormat.SelectedIndex = If(_config.ImagePng, 0, 1)
             _cmbImageFormat.WaterText = "选择输出格式…"
-            ConfigureCombo(_cmbImageFormat)
+            ConfigureWorkbenchCombo(_cmbImageFormat, "输出格式", LakeParameterTone.Transform)
             _cmbImageFormat.Editable = False
             _cmbImageFormat.Dock = DockStyle.Fill
-            _cmbImageFormat.Margin = New Padding(0, 4, 0, 4)
+            _cmbImageFormat.Margin = Padding.Empty
             AddHandler _cmbImageFormat.SelectedIndexChanged, AddressOf OnImageFormatChanged
 
-            _btnImageStart.Text = "开始增强"
-            _btnImageStart.Dock = DockStyle.Fill
-            _btnImageStart.Margin = New Padding(0, 4, 0, 4)
-            ConfigurePrimaryButton(_btnImageStart)
+            Dim startWidth = ConfigureActionButton(_btnImageStart, "开始增强", True, 96)
             AddHandler _btnImageStart.Click, AddressOf OnStartImageProcessing
 
-            imageOptionsRow.AddColumn(suffixLabel, 0)
-            imageOptionsRow.AddColumn(_cmbImageSuffix, 1)
-            imageOptionsRow.AddColumn(formatLabel, 3)
-            imageOptionsRow.AddColumn(_cmbImageFormat, 4)
-            imageOptionsRow.AddColumn(_btnImageStart, 7)
-            AddWorkbenchRow(root, imageOptionsRow, 128, UiRowHeight)
+            imageOptionsRow.AddColumn(_cmbImageSuffix, 0)
+            imageOptionsRow.AddColumn(_cmbImageFormat, 2)
+            root.AddAt(imageOptionsRow, 0, 3)
 
             ConfigureOutputScaleCombo(_cmbImageOutputScale)
-            Dim scaleField = CreateOfficialField("输出倍率", _cmbImageOutputScale)
+            ConfigureWorkbenchComboStyle(
+                _cmbImageOutputScale, "输出倍率",
+                LakeParameterFormStandard.ToneColor(LakeParameterTone.Transform))
+            _cmbImageOutputScale.Margin = Padding.Empty
             _imageOutputScaleHint = CreateOfficialCaption("原生推理倍率", UiTextMuted)
             _imageOutputScaleHint.TextAlign = ContentAlignment.MiddleLeft
-            _imageOutputScaleHint.Padding = New Padding(0, UiFieldEditorTop, 0, 5)
-            AddWorkbenchControl(root, scaleField, 172, UiFieldHeight, 0.0F, 0.28F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, _imageOutputScaleHint, 172, UiFieldHeight, 0.28F, 1.0F)
+            _imageOutputScaleHint.Padding = New Padding(10, 0, 0, 0)
+            _imageOutputScaleHint.Margin = Padding.Empty
+            _btnImageStart.Dock = DockStyle.None
+            _btnImageStart.Anchor = AnchorStyles.None
+            _btnImageStart.Margin = Padding.Empty
+            Dim scaleRow = CreateModuleRow(
+                CSng(LakeParameterFormStandard.EditorWidth),
+                CSng(LakeParameterFormStandard.ColumnGap), -1.0F,
+                CSng(LakeParameterFormStandard.ColumnGap), CSng(startWidth))
+            scaleRow.AddColumn(_cmbImageOutputScale, 0)
+            scaleRow.AddColumn(_imageOutputScaleHint, 2)
+            scaleRow.AddColumn(_btnImageStart, 4)
+            root.AddAt(scaleRow, 0, 4)
             SyncOutputScaleControls()
 
-            Dim progressRow As New ModernHorizontalPanel(-1.0F)
+            Dim progressRow = CreateModuleRow(-1.0F)
             _imageProgress.Minimum = 0
             _imageProgress.Maximum = 1000
             _imageProgress.Dock = DockStyle.Fill
-            _imageProgress.Margin = New Padding(0, 10, 0, 10)
+            _imageProgress.Margin = New Padding(0, 7, 0, 7)
             _imageProgress.TrackColor = Color.FromArgb(40, 220, 220, 220)
             _imageProgress.FillColor = UiAccent
             _imageProgress.FillGradientColor = Color.FromArgb(120, 204, 255)
@@ -181,39 +184,30 @@ Namespace videoenhancer
             _lblImageProgress.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
             _lblImageProgress.Text = "<font color=#888888>等待开始</font>"
             progressRow.AddColumn(_imageProgress, 0)
-            AddWorkbenchRow(root, progressRow, 232, 28)
-            Dim statusRow As New ModernHorizontalPanel(-1.0F, 12.0F, 128.0F)
+            root.AddAt(progressRow, 0, 5)
+            Dim statusRow As New ModernHorizontalPanel(
+                -1.0F, 12.0F, CSng(ConfigureActionButton(_btnImageErrorDetails, "查看错误详情", False, 128))) With {
+                .Dock = DockStyle.Top,
+                .Margin = Padding.Empty,
+                .Padding = Padding.Empty,
+                .ContentTop = 8
+            }
             statusRow.AddColumn(_lblImageProgress, 0)
-            ConfigureSecondaryButton(_btnImageErrorDetails)
-            _btnImageErrorDetails.Text = "查看错误详情"
-            _btnImageErrorDetails.Dock = DockStyle.Fill
+            _btnImageErrorDetails.Dock = DockStyle.None
+            _btnImageErrorDetails.Anchor = AnchorStyles.None
+            _btnImageErrorDetails.Margin = Padding.Empty
             _btnImageErrorDetails.Enabled = False
             AddHandler _btnImageErrorDetails.Click, AddressOf OnImageErrorDetails
             statusRow.AddColumn(_btnImageErrorDetails, 2)
-            AddWorkbenchRow(root, statusRow, 264, 48)
+            root.AddAt(statusRow, 0, 7)
             _pageImage.Controls.Add(root)
             BindScrollableGpuBackgroundSources(root, ModernPanel1)
-            SyncImageRootBounds()
         End Sub
 
-        Private Sub SyncImageRootBounds()
-            Dim root = _imageRoot
-            If root Is Nothing OrElse root.IsDisposed OrElse
-               _pageImage Is Nothing OrElse _pageImage.IsDisposed Then Return
-            Dim width = Math.Max(0, _pageImage.ClientSize.Width - root.ScaleX(_pageImage.ScrollBarWidth + 2))
-            Dim contentHeight = root.ScaleY(ImageContentHeight)
-            Dim rootLeft = If(_pageImage.HorizontalScrollOffset > 0, root.Left, 0)
-            Dim rootTop = If(_pageImage.VerticalScrollOffset > 0, root.Top, 0)
-            If root.Left <> rootLeft OrElse root.Top <> rootTop OrElse root.Width <> width OrElse root.Height <> contentHeight Then
-                root.SetBounds(rootLeft, rootTop, width, contentHeight)
-            End If
-        End Sub
-
-        Private Shared Sub ConfigureImageButton(button As ModernButton, text As String, width As Integer)
-            button.Text = text
-            button.Size = New Size(width, 36)
-            ConfigureSecondaryButton(button)
-        End Sub
+        Private Shared Function ConfigureImageButton(button As ModernButton, text As String,
+                                                     width As Integer) As Integer
+            Return ConfigureActionButton(button, text, False, width, 28)
+        End Function
 
         Private Sub OnPickImageFiles(sender As Object, e As EventArgs)
             Using dialog As New OpenFileDialog With {

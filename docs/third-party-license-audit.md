@@ -7,7 +7,7 @@
 | 组件 | 版本/来源 | 许可与处理 |
 | --- | --- | --- |
 | LakeUI | [5.110.0](https://www.nuget.org/packages/LakeUI/5.110.0)；[上游收费标准](https://github.com/Lake1059/LakeUI#收费标准) | 用户已确认取得本项目赞助许可；不修改上游 GPL，不公开私密凭据，不转授其他发布者。NuGet 仅编译，运行由 3FUI 提供，包内没有 LakeUI.dll。 |
-| FFF.Native | [FFF_Project 2026.8.19](https://github.com/Lake1059/FFF_Project/releases/tag/2026.8.19)，提交 `c43614ca5c77f40cb3cb2b2254a54bd4fea2e614` | MIT；官方容器与十个 DLL 的 SHA256 锁定在 `cli/third-party/fff-native/runtime.json`。仅解析容器，不启动或分发播放器及其 LakeUI/FFmpeg。真实 DLL API 为 11；2026.8.20 发布二进制实际为 API 12，故未采用。 |
+| FFF.Native | [FFF_Project 2026.12.9](https://github.com/Lake1059/FFF_Project/releases/tag/2026.12.9)，提交 `51e9d11cc81a02aeaa0c386ed2410289ccfb28f0` | MIT；API 20，快照结构版本 23、固定 608 字节。官方容器与十六个 DLL 的 SHA256 锁定在 `cli/third-party/fff-native/runtime.json`。仅解析容器，不启动或分发播放器及其 LakeUI/FFmpeg。 |
 | FFF 字幕/字体动态依赖 | vcpkg 基线 `e03dc9b29710050cd1018bc5674688108658d327`；FriBidi 1.0.16 | libass 0.17.4 ISC、Brotli 1.2.0 MIT、bzip2 1.0.8 bzip2-1.0.6、FreeType 2.14.3 选择 FTL、HarfBuzz 14.2.0 MIT、libpng 1.6.58 libpng-2.0、zlib 1.3.2 Zlib；FriBidi LGPL-2.1-or-later。保留各全文与 FreeType 署名，独立 DLL 可替换，不禁止调试 LGPL 修改所需的逆向工程。 |
 | aria2-next | [v2.8.3](https://github.com/AnInsomniacy/aria2-next/releases/tag/v2.8.3)，提交 `f58a2d9463b3b549ca19039b055df1448e1b8c46` | GPL-2.0-or-later，未修改官方二进制，独立进程调用。保留 GPL、AUTHORS、SOURCE、静态依赖声明。源码包含 FFmpeg、GPAC、OpenSSL、libtorrent、Boost、curl 等 `third_party` 目录及构建脚本。 |
 | 7za | [7-Zip 26.03](https://github.com/ip7z/7zip/releases/tag/26.03) Extra x64 | LGPL-2.1-or-later 与 BSD 部分；保留官方 License.txt 和精确源码 SHA256。所有归档预检/解压/7z 创建统一调用独立 7za，完整移除 SharpCompress。 |
@@ -37,7 +37,7 @@
 
 下载回归同时修复两项实际发现：新版 aria2 续传 SQLite 状态转入插件缓存；HTTP/HTTPS 分支限制无关 BitTorrent 公网监听并关闭 DHT/发现/端口映射，避免监听阻塞拖住进程退出。不修改官方 GPL 二进制。
 
-验收脚本：`release/test-native-archives.ps1`（40 项，包括路径越界、链接、重解析点、加密、CRC 与取消），`test-third-party-package.ps1`（110 项含实际 API 11、安装一致性与源码分离），`test-download-integration.ps1`（8 项协议场景）。既有安装/自更新/回滚、后端更新 6 项和发布门禁 5 项通过。未完成宿主 GPU 播放与所有模型的实际运行测试，不将 DLL 加载验收扩大为完整预览验收。
+验收脚本：`release/test-native-archives.ps1`（40 项，包括路径越界、链接、重解析点、加密、CRC 与取消），`test-third-party-package.ps1` 含实际 API 20、安装一致性与源码分离检查，`test-download-integration.ps1`（8 项协议场景）。既有安装/自更新/回滚、后端更新 6 项和发布门禁 5 项通过。未完成宿主 GPU 播放与所有模型的实际运行测试，不将 DLL 加载验收扩大为完整预览验收。
 
 ## 2026-10-06：1.3.13 源码附件发布约定
 

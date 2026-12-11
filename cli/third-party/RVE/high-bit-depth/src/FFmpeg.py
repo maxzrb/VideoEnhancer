@@ -146,11 +146,21 @@ class InformationWriteOut:
         if self.sharedMemoryID is not None:
             log(f"Shared memory name: {self.shm.name}")
         i = 0
+        pause_started = None
         while not self.stop:
-            
-            if self.framesRendered > 0:
+            # 首帧和预览都可能尚未到达，暂停信号必须独立采样。
+            self.isPaused = bool(self.pausedManager.pause_manager())
+            now = time.monotonic()
+            if self.isPaused:
+                if pause_started is None:
+                    pause_started = now
+            elif pause_started is not None:
+                self.startTime += now - pause_started
+                pause_started = None
+
+            if not self.isPaused and self.framesRendered > 0:
                 # print out data to stdout
-                elapsed = time.monotonic() - self.startTime
+                elapsed = now - self.startTime
                 fps = round(self.framesRendered / elapsed) if elapsed > 0 else 0
                 eta = self.calculateETA(framesRendered=self.framesRendered)
                 message = f"FPS: {fps} Current Frame: {self.framesRendered} ETA: {eta}"
@@ -180,5 +190,4 @@ class InformationWriteOut:
                             self.shm.buf[:self.sharedMemoryChunkSize] = bytes(frame)
                         except Exception:
                             pass
-                self.isPaused = self.pausedManager.pause_manager()
             time.sleep(0.5) # setting this to a higher value will reduce the cpu usage, and increase fps

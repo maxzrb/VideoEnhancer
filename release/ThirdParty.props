@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <!-- 固定 API 11 兼容版本；共享缓存仅包含构建时获取的独立运行组件。 -->
-    <FffNativeVersion>2026.8.19</FffNativeVersion>
+    <!-- 每次发行锁定最新 FFF.Native API；共享缓存仅包含构建时获取的独立运行组件。 -->
+    <FffNativeVersion>2026.12.9</FffNativeVersion>
     <FffNativeCacheDirectory>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\VideoEnhancerPlugin\obj\third-party\fff-native\$(FffNativeVersion)'))</FffNativeCacheDirectory>
     <FffNativeAcquireScript>$(MSBuildThisFileDirectory)acquire-fff-native.ps1</FffNativeAcquireScript>
   </PropertyGroup>

@@ -306,6 +306,8 @@ Namespace videoenhancer
     Friend Class ModernHorizontalPanel
         Inherits DpiLayoutPanel
 
+        Public Property ContentTop As Integer = 0
+
         Private ReadOnly _columns As Single()
         Private ReadOnly _columnByControl As New Dictionary(Of Control, Integer)()
 
@@ -335,6 +337,7 @@ Namespace videoenhancer
             If _columns Is Nothing OrElse _columns.Length = 0 OrElse
                _columnByControl Is Nothing OrElse _columnByControl.Count = 0 Then Return
             Dim availableWidth = Math.Max(0, DisplayRectangle.Width)
+            If availableWidth = 0 Then Return
             Dim fixedWidth As Single = 0
             Dim totalWeight As Single = 0
             For Each column In _columns
@@ -361,18 +364,106 @@ Namespace videoenhancer
                 Next
                 Dim margin = pair.Key.Margin
                 Dim width = Math.Max(0, widths(index) - margin.Horizontal)
-                Dim height = Math.Max(0, DisplayRectangle.Height - margin.Vertical)
+                Dim scaledContentTop = CInt(Math.Round(ContentTop * LayoutScale.Height))
+                Dim contentHeight = Math.Max(0, DisplayRectangle.Height - scaledContentTop)
+                Dim height = Math.Max(0, contentHeight - margin.Vertical)
                 If pair.Key.Anchor = AnchorStyles.None Then
                     width = Math.Min(width, Math.Max(0, pair.Key.Width))
                     height = Math.Min(height, Math.Max(0, pair.Key.Height))
                     pair.Key.SetBounds(left + margin.Left + Math.Max(0, (widths(index) - width - margin.Horizontal) \ 2),
-                                       DisplayRectangle.Top + margin.Top + Math.Max(0, (DisplayRectangle.Height - height - margin.Vertical) \ 2),
+                                       DisplayRectangle.Top + scaledContentTop + margin.Top +
+                                           Math.Max(0, (contentHeight - height - margin.Vertical) \ 2),
                                        width, height)
                 Else
-                    pair.Key.SetBounds(left + margin.Left, DisplayRectangle.Top + margin.Top, width, height)
+                    pair.Key.SetBounds(left + margin.Left, DisplayRectangle.Top + scaledContentTop + margin.Top,
+                                       width, height)
                 End If
             Next
         End Sub
+    End Class
+
+    ''' <summary>参数名的语义色，避免在页面代码里散落颜色常量。</summary>
+    Friend Enum LakeParameterTone
+        Inference
+        Transform
+        Temporal
+        Hdr
+    End Enum
+
+    ''' <summary>
+    ''' 3FUI 参数面板的 LakeUI 布局基准。页面留白、字段行高、顶部留白、
+    ''' 分组标题间距和控件间隙直接沿用其 96 DPI 设计值；控件宽度按中文前缀
+    ''' 与最长的可见选项测量，不再照搬适合短英文参数的 180 DIP。
+    ''' </summary>
+    Friend NotInheritable Class LakeParameterFormStandard
+        Friend Const PagePadding As Integer = 20
+        ' 3FUI 各模块页首标题统一从内容顶端 8 DIP 开始，保持紧凑单行。
+        Friend Const PageTopInset As Integer = 8
+        Friend Const PageLeadHeight As Integer = 32
+        Friend Const ButtonMinWidth As Integer = 84
+        Friend Const ButtonTextPadding As Integer = 24
+        Friend Const ControlHeight As Integer = 32
+        Friend Const FieldRowHeight As Integer = 42
+        Friend Const FieldTop As Integer = 10
+        Friend Const ColumnGap As Integer = 10
+        Friend Const SectionTopPadding As Integer = 20
+        Friend Const SectionHeight As Integer = 52
+        ' 3FUI 在透明窗口样式下把内容根面板内边距收到 10 DIP。
+        Friend Const NavigationInset As Integer = 10
+        ' 顶部主开关状态使用 9 pt 文字；32 DIP 可容纳真实 HTML 行高，同时保持单行密度。
+        Friend Const NavigationHeaderHeight As Integer = 32
+        ' 前缀、间隔、文本、左右内边距和下拉箭头合计后向上取整到 4 DIP。
+        Friend Const EditorWidth As Integer = 300
+
+        Private Sub New()
+        End Sub
+
+        Friend Shared Function ToneColor(tone As LakeParameterTone) As Color
+            Select Case tone
+                Case LakeParameterTone.Inference : Return Color.Orange
+                Case LakeParameterTone.Transform : Return Color.YellowGreen
+                Case LakeParameterTone.Temporal : Return Color.MediumPurple
+                Case LakeParameterTone.Hdr : Return Color.Violet
+                Case Else : Return Color.Silver
+            End Select
+        End Function
+
+        ''' <summary>
+        ''' 计算下拉框至少需要的外宽。LakeUI 的非编辑下拉框把约一个控件高度
+        ''' 留给箭头，以及前缀文本、PrefixGap、左右 Padding 和文字安全余量。
+        ''' </summary>
+        Friend Shared Function MeasureSelectionWidth(prefix As String,
+                                                     optionTexts As IEnumerable(Of String),
+                                                     font As Font) As Integer
+            Dim prefixWidth = If(String.IsNullOrEmpty(prefix), 0,
+                TextRenderer.MeasureText(prefix, font, Size.Empty, TextFormatFlags.NoPadding).Width)
+            Dim optionWidth = 0
+            If optionTexts IsNot Nothing Then
+                For Each optionText In optionTexts
+                    If String.IsNullOrEmpty(optionText) Then Continue For
+                    optionWidth = Math.Max(optionWidth,
+                        TextRenderer.MeasureText(optionText, font, Size.Empty, TextFormatFlags.NoPadding).Width)
+                Next
+            End If
+            Dim required = 10 + prefixWidth + 10 + optionWidth + ControlHeight + 10 + 8
+            Return ((required + 3) \ 4) * 4
+        End Function
+
+        ''' <summary>按 96 DPI 设计字号测量按钮文字，返回含左右留白的 DIP 宽度。</summary>
+        Friend Shared Function MeasureButtonWidth(text As String, font As Font,
+                                                  Optional minimumWidth As Integer = ButtonMinWidth) As Integer
+            If String.IsNullOrEmpty(text) OrElse font Is Nothing Then Return minimumWidth
+            Dim designFont As Font = Nothing
+            Try
+                Dim pixelSize = font.SizeInPoints * 96.0F / 72.0F
+                designFont = New Font(font.FontFamily, pixelSize, font.Style, GraphicsUnit.Pixel)
+                Dim textWidth = TextRenderer.MeasureText(text, designFont, Size.Empty,
+                    TextFormatFlags.NoPadding Or TextFormatFlags.SingleLine).Width
+                Return Math.Max(minimumWidth, textWidth + ButtonTextPadding)
+            Finally
+                If designFont IsNot Nothing Then designFont.Dispose()
+            End Try
+        End Function
     End Class
 
 End Namespace

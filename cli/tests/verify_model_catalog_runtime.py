@@ -116,7 +116,7 @@ def main():
             metadata = probe(next(output.glob("*.png")))
             assert (metadata["width"], metadata["height"]) == (192, 128), metadata
             record(output.name)
-        engines = list((runtime / "models/TensorRT-Cache").rglob("*__scale-2*.engine"))
+        engines = list((runtime / "models/Engine-Cache/TensorRT-Auto").rglob("*__scale-2*.engine"))
         assert engines, "缺少实际输出倍率为 2x 的 TRT Engine"
         record("fix-trt-cache-output-scale-2")
         print(f"Verified {len(results)} scale fix scenarios", flush=True)
@@ -196,7 +196,7 @@ def main():
             assert (metadata["width"], metadata["height"]) == (96 * effective, 64 * effective), metadata
             record(directory.name)
     # 缓存按实际输出倍率隔离；低目标倍率应生成图内缩放的 Engine。
-    engines = list((runtime / "models/TensorRT-Cache").rglob("*.engine"))
+    engines = list((runtime / "models/Engine-Cache/TensorRT-Auto").rglob("*.engine"))
     assert engines and all(any(f"__scale-{scale}" in item.name for scale in (2, 3, 4)) for item in engines), [item.name for item in engines]
     record("tensorrt-cache-output-scale-isolated")
     video_case("ncnn-compiled-2x-to-3x", "ncnn", "Param-Bin/RealESRGAN-AnimeVideoV3-2x", 3, 2)

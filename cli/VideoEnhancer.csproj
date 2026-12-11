@@ -7,7 +7,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>videoenhancer</AssemblyName>
     <RootNamespace>VideoEnhancer</RootNamespace>
-    <Version>1.3.20</Version>
+    <Version>1.4.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -230,7 +230,7 @@
     <RemoveDir Directories="$(InstallerPayloadStage)" />
     <ItemGroup>
       <_IndependentComponent Include="$(FffNativeCacheDirectory)\runtime\*.dll">
-        <PackagePath>bin\fff-native-11\</PackagePath>
+        <PackagePath>bin\fff-native-20\</PackagePath>
       </_IndependentComponent>
       <_IndependentComponent Include="$(FffNativeCacheDirectory)\licenses\*">
         <PackagePath>licenses\fff-native\</PackagePath>

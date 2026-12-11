@@ -5,7 +5,7 @@ Imports System.Runtime.InteropServices
 Namespace videoenhancer
 
     ''' <summary>
-    ''' FFF.Player / 3FP API 11 的轻量预览桥。只暴露对比窗口需要的打开、播放、暂停、
+    ''' FFF.Player / 3FP API 20 的轻量预览桥。只暴露对比窗口需要的打开、播放、暂停、
     ''' 精确拖动与快照；渲染仍完全由最新版 FFF.Native 的 D3D11 内核完成。
     ''' </summary>
     Friend NotInheritable Class FffPreviewSession
@@ -36,6 +36,16 @@ Namespace videoenhancer
             Public EventCallback As IntPtr
             Public EventContext As IntPtr
             Public VideoScalingQuality As UInteger
+            Public ForceHdrOutput As UInteger
+            Public PreferredAdapterIndex As Integer
+            Public SdrScRgbMode As UInteger
+            Public AdaptiveDownscaleBeforeUpload As UInteger
+            Public AdaptiveDownscaleDropPercent As UInteger
+            Public AdaptiveDecoderThreads As UInteger
+            Public MinSoftwareDecoderThreads As UInteger
+            Public MaxSoftwareDecoderThreads As UInteger
+            Public DecoderGrowDropPercent As UInteger
+            Public DecoderShrinkDropPercent As UInteger
         End Structure
 
         <StructLayout(LayoutKind.Sequential)>
@@ -98,6 +108,8 @@ Namespace videoenhancer
             Public DisplayPeakNits As UInteger
             Public DisplayFullFramePeakNits As UInteger
             Public EffectiveTargetPeakNits As UInteger
+            <MarshalAs(UnmanagedType.ByValArray, SizeConst:=272)>
+            Public Tail As Byte()
         End Structure
 
         Friend Structure Snapshot
@@ -107,7 +119,8 @@ Namespace videoenhancer
             Public VideoSize As Drawing.Size
         End Structure
 
-        Private Const ApiVersion As UInteger = 11UI
+        Private Const ApiVersion As UInteger = 20UI
+        Private Const SnapshotVersion As UInteger = 23UI
         Private Shared ReadOnly NativeApi As NativeApiTable = NativeApiTable.Load()
         Private _handle As IntPtr
         Private _disposed As Boolean
@@ -116,10 +129,11 @@ Namespace videoenhancer
             If outputWindow = IntPtr.Zero Then Throw New ArgumentException("预览输出窗口尚未创建。", NameOf(outputWindow))
             Dim actualVersion = NativeApi.GetApiVersion()
             If actualVersion <> ApiVersion Then
-                Throw New InvalidOperationException("FFF.Native API 版本不兼容：需要 11，实际 " & actualVersion.ToString() & "。")
+                Throw New InvalidOperationException("FFF.Native API 版本不兼容：需要 20，实际 " & actualVersion.ToString() & "。")
             End If
             ' 对比窗口只需要小尺寸预览；Balanced 可显著降低 2160p 四路缩放开销。
             ' 最终生成仍由 ffmpeg 使用用户选择的 lanczos/bicubic 算法，不影响输出质量。
+            ' PreferredAdapterIndex 使用 -1，保留原生按输出窗口显示器选择 DXGI 适配器的默认策略。
             Dim config As New NativeConfiguration With {
                 .Size = CUInt(Marshal.SizeOf(Of NativeConfiguration)()),
                 .Version = ApiVersion,
@@ -132,7 +146,17 @@ Namespace videoenhancer
                 .AudioEndpointUtf8 = IntPtr.Zero,
                 .EventCallback = IntPtr.Zero,
                 .EventContext = IntPtr.Zero,
-                .VideoScalingQuality = 0UI
+                .VideoScalingQuality = 0UI,
+                .ForceHdrOutput = 0UI,
+                .PreferredAdapterIndex = -1,
+                .SdrScRgbMode = 1UI,
+                .AdaptiveDownscaleBeforeUpload = 0UI,
+                .AdaptiveDownscaleDropPercent = 20UI,
+                .AdaptiveDecoderThreads = 0UI,
+                .MinSoftwareDecoderThreads = 4UI,
+                .MaxSoftwareDecoderThreads = 32UI,
+                .DecoderGrowDropPercent = 10UI,
+                .DecoderShrinkDropPercent = 2UI
             }
             CheckResult(NativeApi.Create(config, _handle), "创建 FFF.Player 预览会话")
         End Sub
@@ -175,10 +199,11 @@ Namespace videoenhancer
         End Sub
 
         Friend Function ReadSnapshot() As Snapshot
-            ' API 11 保持快照结构版本 8；原生端会拒绝把播放器 API 版本写到这里。
+            ' API 20 的快照结构固定为 608 字节；尾部字段当前预览桥不读取。
             Dim nativeValue As New NativeSnapshot With {
                 .Size = CUInt(Marshal.SizeOf(Of NativeSnapshot)()),
-                .Version = 8UI}
+                .Version = SnapshotVersion,
+                .Tail = New Byte(271) {}}
             CheckResult(NativeApi.GetSnapshot(Handle, nativeValue), "读取播放状态")
             Return New Snapshot With {
                 .State = CType(nativeValue.State, SessionState),

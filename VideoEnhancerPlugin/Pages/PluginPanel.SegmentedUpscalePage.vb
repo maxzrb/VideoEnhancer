@@ -82,7 +82,6 @@ Namespace videoenhancer
         End Function
 
         ' 分段表头与数据行共用同一组宽度，避免高 DPI 下标题换行或输入值被裁切。
-        Private Const SegmentContentHeight As Integer = 656
         Private Const SegmentBoundaryColumnWidth As Single = 128.0F
         Private Const SegmentTargetSizeColumnWidth As Single = 96.0F
         Private Const SegmentActionColumnWidth As Single = 72.0F
@@ -101,62 +100,51 @@ Namespace videoenhancer
         End Function
 
         Private Sub BuildOfficialSegmentedPage()
-            _pageSegmented.Dock = DockStyle.Fill
-            _pageSegmented.LayoutMode = ModernPanel.LayoutModeEnum.Absolute
-            Dim root As New DpiLayoutPanel With {
-                .Dock = DockStyle.None,
-                .Anchor = AnchorStyles.Top Or AnchorStyles.Left,
-                .AutoSize = False,
-                .MinimumSize = New Size(0, SegmentContentHeight),
-                .Height = SegmentContentHeight,
+            ConfigureWorkbenchPage(_pageSegmented)
+            Dim root As New ModernGridPanel With {
+                .Dock = DockStyle.Fill,
+                .ColumnCount = 1,
+                .RowCount = 8,
                 .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent,
-                .LayoutMode = ModernPanel.LayoutModeEnum.Absolute,
-                .BorderSize = 0
+                .Margin = Padding.Empty,
+                .Padding = Padding.Empty
             }
             _segmentRoot = root
-            AddHandler _pageSegmented.ClientSizeChanged, Sub(sender, e) SyncSegmentedRootBounds()
-            AddHandler _pageSegmented.SizeChanged, Sub(sender, e) SyncSegmentedRootBounds()
-            AddWorkbenchRow(root, CreateOfficialSectionHeading(
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.PageLeadHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 32.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 32.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 28.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
+            root.AddAt(CreateOfficialSectionHeading(
                 "分段超分设置",
-                "按秒分段并吸附关键帧；固定倍率模型优先决定尺寸，FFmpeg / Anime4K 自动跟随；自定义处理可设置宽高。"), 8, 40)
+                "从 3FUI「准备文件」页选择视频并按秒分段"), 0, 0)
 
-            _cmbSegmentVideo.WaterText = "切换到本页后读取 3FUI 添加文件列表…"
-            ConfigureCombo(_cmbSegmentVideo)
+            _cmbSegmentVideo.WaterText = "从 3FUI「准备文件」页读取…"
+            ConfigureWorkbenchCombo(_cmbSegmentVideo, "准备文件", LakeParameterTone.Inference)
             AddHandler _cmbSegmentVideo.SelectedIndexChanged, AddressOf OnSegmentVideoSelected
-            Dim videoField = CreateOfficialField("视频", _cmbSegmentVideo, 0)
-            ConfigureSecondaryButton(_btnSegmentRefresh)
-            _btnSegmentRefresh.Text = "刷新视频列表"
+            _cmbSegmentVideo.Margin = Padding.Empty
+            Dim refreshWidth = ConfigureActionButton(_btnSegmentRefresh, "刷新准备文件", False, 132)
             _btnSegmentRefresh.Dock = DockStyle.None
-            _btnSegmentRefresh.Anchor = AnchorStyles.Left Or AnchorStyles.Right Or AnchorStyles.Bottom
+            _btnSegmentRefresh.Anchor = AnchorStyles.None
             _btnSegmentRefresh.Margin = Padding.Empty
             AddHandler _btnSegmentRefresh.Click, Sub(sender, e) RefreshSegmentedVideos()
-            Dim refreshField As New DpiLayoutPanel With {
-                .Margin = Padding.Empty,
-                .Padding = Padding.Empty,
-                .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent,
-                .BorderSize = 0
-            }
-            refreshField.Controls.Add(_btnSegmentRefresh)
-            Dim arrangeRefresh =
-                Sub()
-                    ' 共用字段标题占位和控件高度，避免刷新按钮与视频框之间叠加额外边距。
-                    _btnSegmentRefresh.SetBounds(0, refreshField.ScaleY(UiFieldEditorTop), refreshField.ClientSize.Width,
-                        refreshField.ScaleY(UiControlHeight))
-                End Sub
-            AddHandler refreshField.Layout, Sub(sender, e) arrangeRefresh()
-            arrangeRefresh()
-            Dim videoRow As New ModernHorizontalPanel(-1.0F, CSng(UiColumnGap), 132.0F)
-            videoRow.AddColumn(videoField, 0)
-            videoRow.AddColumn(refreshField, 2)
-            AddWorkbenchRow(root, videoRow, 52, UiFieldHeight)
+            Dim videoRow = CreateModuleRow(
+                -1.0F, CSng(LakeParameterFormStandard.ColumnGap), CSng(refreshWidth))
+            videoRow.AddColumn(_cmbSegmentVideo, 0)
+            videoRow.AddColumn(_btnSegmentRefresh, 2)
+            root.AddAt(videoRow, 0, 1)
 
-            ConfigureCombo(_cmbSegmentMode)
+            ConfigureWorkbenchCombo(_cmbSegmentMode, "计数模式", LakeParameterTone.Transform)
             _cmbSegmentMode.Items.Add("按秒（默认，断点自动吸附关键帧）")
             _cmbSegmentMode.Items.Add("精确帧（兼容旧模式）")
             AddHandler _cmbSegmentMode.SelectedIndexChanged, AddressOf OnSegmentModeChanged
-            AddWorkbenchControl(root, CreateOfficialField("分段计数模式", _cmbSegmentMode), 112, UiFieldHeight, 0.0F, 1.0F)
+            _cmbSegmentMode.Margin = Padding.Empty
+            Dim modeRow = CreateModuleRow(-1.0F)
+            modeRow.AddColumn(_cmbSegmentMode, 0)
+            root.AddAt(modeRow, 0, 2)
 
             ConfigureDpiSwitch(_switchSegmented)
             AddHandler _switchSegmented.CheckedChanged, AddressOf OnSegmentedSwitchChanged
@@ -167,25 +155,30 @@ Namespace videoenhancer
             switchCaption.TextAlign = ContentAlignment.MiddleLeft
             Dim switchCaptionWidth = Math.Max(80,
                 MeasureTextWidth96(switchCaption.Text, switchCaption.Font) + UiColumnGap)
+            ConfigureActionButton(_btnSegmentAdd, "＋ 添加断点", True, 120)
+            Dim segmentAddWidth = _btnSegmentAdd.Width
             Dim switchRow As New ModernHorizontalPanel(
-                CSng(switchCaptionWidth), CSng(UiColumnGap), 40.0F, CSng(UiColumnGap), -1.0F, CSng(UiColumnGap), 132.0F)
+                CSng(switchCaptionWidth), CSng(LakeParameterFormStandard.ColumnGap), 40.0F,
+                CSng(LakeParameterFormStandard.ColumnGap), -1.0F,
+                CSng(LakeParameterFormStandard.ColumnGap), CSng(segmentAddWidth)) With {
+                .Dock = DockStyle.Top,
+                .Margin = Padding.Empty,
+                .Padding = Padding.Empty
+            }
             _switchSegmented.Dock = DockStyle.None
             _switchSegmented.Anchor = AnchorStyles.None
             _switchSegmented.Margin = Padding.Empty
             _lblSegmentedSwitch.Dock = DockStyle.Fill
             _lblSegmentedSwitch.Margin = Padding.Empty
-            ConfigurePrimaryButton(_btnSegmentAdd)
-            _btnSegmentAdd.Text = "＋ 添加断点"
             _btnSegmentAdd.Dock = DockStyle.None
             _btnSegmentAdd.Anchor = AnchorStyles.None
-            _btnSegmentAdd.Size = New Size(120, UiControlHeight)
             _btnSegmentAdd.Margin = Padding.Empty
             AddHandler _btnSegmentAdd.Click, AddressOf OnAddSegment
             switchRow.AddColumn(switchCaption, 0)
             switchRow.AddColumn(_switchSegmented, 2)
             switchRow.AddColumn(_lblSegmentedSwitch, 4)
             switchRow.AddColumn(_btnSegmentAdd, 6)
-            AddWorkbenchRow(root, switchRow, 176, 32)
+            root.AddAt(switchRow, 0, 3)
 
             ConfigureDpiSwitch(_switchMixedSegmentBackends)
             AddHandler _switchMixedSegmentBackends.CheckedChanged, AddressOf OnMixedSegmentBackendsChanged
@@ -197,7 +190,12 @@ Namespace videoenhancer
             Dim mixedBackendCaptionWidth = Math.Max(156,
                 MeasureTextWidth96(mixedBackendCaption.Text, mixedBackendCaption.Font) + UiColumnGap)
             Dim mixedBackendRow As New ModernHorizontalPanel(
-                CSng(mixedBackendCaptionWidth), CSng(UiColumnGap), 40.0F, CSng(UiColumnGap), -1.0F)
+                CSng(mixedBackendCaptionWidth), CSng(LakeParameterFormStandard.ColumnGap), 40.0F,
+                CSng(LakeParameterFormStandard.ColumnGap), -1.0F) With {
+                .Dock = DockStyle.Top,
+                .Margin = Padding.Empty,
+                .Padding = Padding.Empty
+            }
             _switchMixedSegmentBackends.Dock = DockStyle.None
             _switchMixedSegmentBackends.Anchor = AnchorStyles.None
             _switchMixedSegmentBackends.Margin = Padding.Empty
@@ -206,7 +204,7 @@ Namespace videoenhancer
             mixedBackendRow.AddColumn(mixedBackendCaption, 0)
             mixedBackendRow.AddColumn(_switchMixedSegmentBackends, 2)
             mixedBackendRow.AddColumn(_lblMixedSegmentBackends, 4)
-            AddWorkbenchRow(root, mixedBackendRow, 212, 32)
+            root.AddAt(mixedBackendRow, 0, 4)
 
             Dim header = CreateSegmentGridPanel()
             For Each caption In New String() {"入点（秒/帧）", "出点（秒/帧）", "处理方式", "目标宽", "目标高", "操作"}
@@ -215,7 +213,8 @@ Namespace videoenhancer
                 label.TextAlign = ContentAlignment.MiddleLeft
                 header.AddColumn(label, header.Controls.Count * 2)
             Next
-            AddWorkbenchRow(root, header, 252, 28)
+            header.Dock = DockStyle.None
+            root.AddAt(header, 0, 5)
 
             _segmentRowsPanel.BackColor = Color.Transparent
             _segmentRowsPanel.BackColor1 = Color.Transparent
@@ -224,29 +223,18 @@ Namespace videoenhancer
             _segmentRowsPanel.BorderRadius = 6
             _segmentRowsPanel.LayoutMode = ModernPanel.LayoutModeEnum.Absolute
             _segmentRowsPanel.AutoScroll = True
-            AddWorkbenchRow(root, _segmentRowsPanel, 280, 300)
+            _segmentRowsPanel.Margin = New Padding(0, 6, 0, 6)
+            root.AddAt(_segmentRowsPanel, 0, 6)
             AddHandler _segmentRowsPanel.ClientSizeChanged, AddressOf OnSegmentRowsPanelResized
 
             _lblSegmentStatus.AutoSize = False
             _lblSegmentStatus.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
             _lblSegmentStatus.Text = "<font color=#888888>切换到本页后会读取视频时长、尺寸和关键帧。</font>"
-            AddWorkbenchRow(root, CreateOfficialValueBox(_lblSegmentStatus), 588, 56)
+            Dim statusBox = CreateOfficialValueBox(_lblSegmentStatus)
+            statusBox.Margin = Padding.Empty
+            root.AddAt(statusBox, 0, 7)
             _pageSegmented.Controls.Add(root)
             EnsureBuiltinSegmentChoices()
-            SyncSegmentedRootBounds()
-        End Sub
-
-        Private Sub SyncSegmentedRootBounds()
-            Dim root = _segmentRoot
-            If root Is Nothing OrElse root.IsDisposed OrElse
-               _pageSegmented Is Nothing OrElse _pageSegmented.IsDisposed Then Return
-            Dim width = Math.Max(0, _pageSegmented.ClientSize.Width - root.ScaleX(_pageSegmented.ScrollBarWidth + 2))
-            Dim contentHeight = root.ScaleY(SegmentContentHeight)
-            Dim rootLeft = If(_pageSegmented.HorizontalScrollOffset > 0, root.Left, 0)
-            Dim rootTop = If(_pageSegmented.VerticalScrollOffset > 0, root.Top, 0)
-            If root.Left <> rootLeft OrElse root.Top <> rootTop OrElse root.Width <> width OrElse root.Height <> contentHeight Then
-                root.SetBounds(rootLeft, rootTop, width, contentHeight)
-            End If
         End Sub
 
         Private Sub ActivateSegmentedPage()
@@ -335,7 +323,7 @@ Namespace videoenhancer
             If _segmentVideosLoading Then Return
             _segmentVideosLoading = True
             _btnSegmentRefresh.Enabled = False
-            _lblSegmentStatus.Text = "<font color=#B8B8B8>正在读取视频时长、尺寸和关键帧…</font>"
+            _lblSegmentStatus.Text = "<font color=#B8B8B8>正在读取 3FUI「准备文件」中的视频…</font>"
             Try
                 Dim paths = QueueHook.GetCurrentPrepareFilePaths().
                     Where(Function(path) Not String.IsNullOrWhiteSpace(path) AndAlso File.Exists(path)).
@@ -374,7 +362,7 @@ Namespace videoenhancer
                 If probed.Count = 0 Then
                     _lblSegmentStatus.Text = If(String.IsNullOrWhiteSpace(ffprobe),
                         "<font color=#E07878>未找到 ffprobe，无法读取分段视频信息。</font>",
-                        "<font color=#E07878>添加文件列表中没有可读取的视频。</font>")
+                        "<font color=#E07878>3FUI「准备文件」页没有可读取的视频。</font>")
                 End If
             Catch ex As Exception
                 _segmentSync = False

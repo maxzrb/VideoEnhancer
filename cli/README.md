@@ -14,8 +14,9 @@
 
 ## 构建（单文件）
 
-要求：.NET 10 SDK；解决方案打包还需要 PowerShell 7。插件编译依赖由 NuGet 还原，
-无需外部宿主 DLL。实际运行插件的宿主仍须提供 LakeUI 5.110 或更新的 5.x。
+要求：CLI 使用 .NET 10 SDK，完整解决方案还需要 .NET 11 SDK；打包还需要 PowerShell 7。
+插件编译依赖由 NuGet 还原，无需外部宿主 DLL。实际运行插件的宿主须提供
+LakeUI 5.501 或更新的 5.x。
 只发布未改名的 CLI 单文件时，直接发布 CLI 项目；该命令不构建或嵌入插件：
 
 ```powershell
@@ -58,7 +59,7 @@ videoenhancer.exe -i <输入视频> -no-upscale -backend cuda -interp-model <CUD
 - `-backend <ncnn|cuda|tensorrt|onnx|flashvsr>`：推理后端。`ncnn`（默认，Vulkan）；`cuda`（PyTorch）——
   放大模型使用 `models` 及子目录下的 `.pth/.pt/.pkl/.ckpt/.safetensors` 文件（如 `PTH/AnimeJaNai-V2-2x-Compact-36K`），
   补帧模型使用 `models\Frame-Interpolation` 下的 `.pth/.pt/.pkl` 文件；超分与补帧可独立使用。
-  `tensorrt` 的超分只选择 PTH 源模型，任务启动时按当前 GPU、输入宽高、输出倍率、分块、精度及转换器版本自动生成或复用 `models\TensorRT-Cache` 中的 Engine；不再使用远端预置 `.engine`。补帧只选择 RIFE 权重并自动生成 flow/encode Engine，权重或运行时变化会使用新缓存，加载失败会删除成对缓存后自动重建。NCNN 使用递归发现的 `.param/.bin` 模型文件夹。放大模型列表统一以相对 `models` 的路径显示。
+  `tensorrt` 的超分只选择 PTH 源模型，任务启动时按当前 GPU、输入宽高、输出倍率、分块、精度及转换器版本自动生成或复用 `models\Engine-Cache\TensorRT-Auto` 中的 Engine；不再使用远端预置 `.engine`。补帧只选择 RIFE 权重并自动生成 flow/encode Engine，统一写入 `models\Engine-Cache\RIFE\<模型>`，权重或运行时变化会使用新缓存，加载失败会删除成对缓存后自动重建。NCNN 使用递归发现的 `.param/.bin` 模型文件夹。放大模型列表统一以相对 `models` 的路径显示。
 - `-no-upscale`：不放大（仅补帧模式，需配合 `-interp-model`）。
 - `--inspect-interp-model <权重>`：读取 `.pth/.pt/.pkl` 内部结构并输出架构及 CUDA/TensorRT 能力 JSON，不用文件扩展名或目录名猜测。
 - `--inspect-upscale-model <权重>`：安全读取 PTH/PT/CKPT/safetensors 或 ONNX，输出架构、用途、倍率、输入尺寸和后端能力。

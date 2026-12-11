@@ -19,12 +19,22 @@ partial class Program
                 foreach (var descendant in Descendants(child)) yield return descendant;
             }
         }
-        var precisionLabels = Descendants(panel).Where(control => control.Text == "半精度推理").ToArray();
-        Check(precisionLabels.Length == 2 && precisionLabels.All(label =>
+        var tabs = Field(panel, "_tabs");
+        var precisionLabels = new List<Control>();
+        foreach (var tabField in new[] { "_tabIndexUpscale", "_tabIndexInterpolation" })
+        {
+            Set(tabs, "SelectedIndex", (int)Field(panel, tabField));
+            ArrangeTree(panel);
+            precisionLabels.AddRange(Descendants(panel).Where(control => control.Text == "半精度推理"));
+        }
+        precisionLabels = precisionLabels.Distinct().ToList();
+        Check(precisionLabels.Count == 2 && precisionLabels.All(label =>
                   Get(label, "InfoIconPosition").ToString() == "End" &&
                   ((string)Get(label, "ToolTipText")).Contains("组合任务") &&
                   ((string)Get(label, "ToolTipText")).Contains("固定精度 ONNX")),
               "PR17两处半精度标签均带原生图标及精度说明");
+        Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexImage"));
+        ArrangeTree(panel);
         Check(!(bool)Get(config, "UpscaleHalfPrecision") && !(bool)Get(config, "InterpHalfPrecision"),
               "新配置默认使用 FP32");
         var buildPrecision = (ProcessStartInfo)Call(panel, "CreateImageStartInfo", @"Z:\");
@@ -91,7 +101,6 @@ partial class Program
         {
             panel.Size = new System.Drawing.Size(width, 600);
             ArrangeTree(panel);
-            Call(panel, "SyncImageRootBounds");
             ArrangeTree(panel);
             var progress = (Control)Field(panel, "_imageProgress");
             var label = (Control)Field(panel, "_lblImageProgress");

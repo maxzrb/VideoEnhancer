@@ -132,12 +132,13 @@ class ImageUpscaler:
             model = next(self.model_path.glob("*.param")).with_suffix("") if self.model_path.is_dir() else self.model_path.with_suffix("")
             if not self.use_rve_ncnn:
                 return NCNNImageUpscaler(model, self.scale)
+            import ncnn
             from src.ncnn.UpscaleNCNN import UpscaleNCNN
             return UpscaleNCNN(
                 modelPath=str(model),
                 num_threads=1,
                 scale=self.scale,
-                gpuid=0,
+                gpuid=ncnn.get_default_gpu_index(),
                 width=self.width,
                 height=self.height,
                 tilesize=self.tile_size,

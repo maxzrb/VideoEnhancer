@@ -93,7 +93,7 @@ internal static class Program
     private static string UserInterpolationDir => Path.Combine(ModelsDir, "User", "Interpolation");
     private static string UserRestorationDir => Path.Combine(ModelsDir, "User", "Restoration");
     private static string LegacyRifeDir => Path.Combine(ModelsDir, "RIFE");
-    private static string TensorRTCacheDir => Path.Combine(ModelsDir, "TensorRT-Cache");
+    private static string TensorRTCacheDir => EngineCacheLayout.TensorRtAuto(ModelsDir);
     private static string SceneDetectModel => FindNcnnModelFolder("EfficientNet-SceneDetect")
         ?? Path.Combine(ModelsDir, "EfficientNet-SceneDetect");
     private static string DefaultModel => Path.Combine(ModelsDir, "RealESRGAN-AnimeVideoV3-2x");
@@ -341,7 +341,7 @@ internal static class Program
         string input, string outputFile, string model, string customEncoder, string originalFfmpegSettings,
         bool overwrite, string? scale,
         string pauseShm, StopWatcher? stopWatcher, string? interpModel, string? interpFactor,
-        string upscaleBackend, string interpBackend, string processOrder, bool hdrMode, bool dynamicOpticalFlow,
+        string upscaleBackend, string interpBackend, string processOrder, string? hdrTransfer, bool dynamicOpticalFlow,
         double sceneThreshold, int tileSize, string requestedUpscalePrecision, string requestedInterpPrecision,
         bool rtxVsr, bool rtxHdr, string rtxTarget, int rtxQuality,
         int rtxHdrContrast, int rtxHdrSaturation, int rtxHdrMiddleGray, int rtxHdrMaxLuminance)
@@ -353,6 +353,7 @@ internal static class Program
         var gracefulStopMarker = outputFile + ".videoenhancer-stop-ok";
         try { if (File.Exists(gracefulStopMarker)) File.Delete(gracefulStopMarker); } catch { }
 
+        var hdrMode = hdrTransfer is not null;
         var rveInput = input;
         string? intermediate = null;
         var outputTouched = false;
@@ -365,9 +366,9 @@ internal static class Program
             // sidecar 只支持 D3D11VA 硬解，FFV1 没有硬件解码器会在解码首包直接失败；
             // 中间文件改用数学无损 HEVC Main10：RVE 输出的 RGB 中间帧落为 10-bit 4:2:0，
             // 相对最终 NVENC Main10 编码没有额外精度损失，且任意 RTX 机器都能硬解。
-            // HDR 输入时通过 x265 VUI 写入 BT.2020/PQ 标记，sidecar 才能按 HDR 咬合色彩空间。
+            // 保留源传递函数，避免把 HLG 中间片标成 PQ。
             var x265Params = hdrMode
-                ? "lossless=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc"
+                ? $"lossless=1:colorprim=bt2020:transfer={hdrTransfer}:colormatrix=bt2020nc"
                 : "lossless=1";
             var losslessEncoder = "-c:v libx265 -preset ultrafast -x265-params " + x265Params
                 + " -pix_fmt yuv420p10le -c:a copy -c:s copy";
@@ -429,7 +430,7 @@ internal static class Program
                 PipeOptions.Asynchronous, 4 * 1024 * 1024, 4 * 1024 * 1024);
             using var ffmpeg = StartRtxHostEncoder(
                 input, outputFile, customEncoder, overwrite, rawPixelFormat,
-                outputWidth, outputHeight, frameRate, rtxHdr,
+                outputWidth, outputHeight, frameRate, rtxHdr ? "smpte2084" : hdrTransfer,
                 audioStreamIndices, subtitleStreamIndices);
             Console.WriteLine("[RTX Video] 最终编码：3FUI FFmpeg（" + ffmpeg.StartInfo.FileName + "）");
             var ffmpegErrorTask = ffmpeg.StandardError.ReadToEndAsync();
@@ -574,7 +575,7 @@ internal static class Program
 
     private static Process StartRtxHostEncoder(
         string sourceInput, string outputFile, string customEncoder, bool overwrite,
-        string rawPixelFormat, int width, int height, string frameRate, bool hdr,
+        string rawPixelFormat, int width, int height, string frameRate, string? hdrTransfer,
         IReadOnlyList<int>? audioStreamIndices, IReadOnlyList<int>? subtitleStreamIndices)
     {
         var start = new ProcessStartInfo
@@ -591,16 +592,28 @@ internal static class Program
             "-hide_banner", "-loglevel", "warning", "-nostats", "-nostdin",
             "-f", "rawvideo", "-pixel_format", rawPixelFormat,
             "-video_size", width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture),
-            "-framerate", frameRate, "-i", "pipe:0", "-i", sourceInput,
+            "-framerate", frameRate,
+        }) start.ArgumentList.Add(value);
+        // NVENC 会从输入帧读取原色与传递函数，仅设置输出标签时可能写入 unknown。
+        if (hdrTransfer is not null)
+        {
+            start.ArgumentList.Add("-color_primaries");
+            start.ArgumentList.Add("bt2020");
+            start.ArgumentList.Add("-color_trc");
+            start.ArgumentList.Add(hdrTransfer);
+        }
+        foreach (var value in new[]
+        {
+            "-i", "pipe:0", "-i", sourceInput,
             "-map", "0:v:0",
         }) start.ArgumentList.Add(value);
         AddRtxHostMaps(start.ArgumentList, "a", audioStreamIndices);
         AddRtxHostMaps(start.ArgumentList, "s", subtitleStreamIndices);
-        if (hdr)
+        if (hdrTransfer is not null)
         {
             foreach (var value in new[]
             {
-                "-color_primaries", "bt2020", "-color_trc", "smpte2084",
+                "-color_primaries", "bt2020", "-color_trc", hdrTransfer,
                 "-colorspace", "bt2020nc", "-color_range", "tv",
             }) start.ArgumentList.Add(value);
         }
@@ -738,12 +751,9 @@ internal static class Program
 
         private readonly string? _pauseShm;
         private readonly object _sync = new();
-        private DateTime _firstLine;
+        private readonly Stopwatch _active = new();
         private long _firstFrame;
-        private bool _hasFirstLine;
-        private DateTime _lastPauseSample = DateTime.UtcNow;
-        private TimeSpan _paused = TimeSpan.Zero;
-        private bool _wasPaused;
+        private bool _paused;
         private long _totalFrames;
         private bool _hasTotal;
 
@@ -759,18 +769,15 @@ internal static class Program
             {
                 return;
             }
-            var now = DateTime.UtcNow;
-            var delta = now - _lastPauseSample;
-            _lastPauseSample = now;
             var paused = ReadShmByte(_pauseShm) == 1;
-            if (_wasPaused || paused)
+            lock (_sync)
             {
-                lock (_sync)
-                {
-                    _paused += delta;
-                }
+                _paused = paused;
+                if (paused)
+                    _active.Stop();
+                else if (_firstFrame > 0)
+                    _active.Start();
             }
-            _wasPaused = paused;
         }
 
         /// <summary>重写进度行；非进度行原样返回。</summary>
@@ -796,17 +803,16 @@ internal static class Program
                 return line;
             }
 
-            var now = DateTime.UtcNow;
-            if (!_hasFirstLine)
-            {
-                _firstLine = now;
-                _firstFrame = frame;
-                _hasFirstLine = true;
-            }
             TimeSpan active;
             lock (_sync)
             {
-                active = now - _firstLine - _paused;
+                // 只累计首条有效进度之后的运行时间，准备模型时的暂停不参与计时。
+                if (_firstFrame == 0)
+                {
+                    _firstFrame = frame;
+                    if (!_paused) _active.Start();
+                }
+                active = _active.Elapsed;
             }
             var measuredFrames = frame - _firstFrame;
             if (active <= TimeSpan.Zero || measuredFrames <= 0)
@@ -1394,7 +1400,8 @@ internal static class Program
         }
 
         // 6. 自动识别 PQ/HLG；HDR 组合阶段必须保留 16-bit RGB 数据。
-        var hdrMode = DetectHdrMode(input);
+        var hdrTransfer = DetectHdrTransfer(input);
+        var hdrMode = hdrTransfer is not null;
         if (o.RtxHdr && hdrMode)
         {
             return Fail("输入已经是 PQ/HLG HDR，不能再次应用 RTX HDR 映射；请关闭 RTX HDR");
@@ -1427,7 +1434,7 @@ internal static class Program
         {
             return RunVideoWithRtx(input, outputFile, model, customEncoder, o.FfmpegSettings, overwrite, scale,
                 o.PauseShm, stopWatcher, interpModel, interpFactor, o.Backend, o.InterpBackend,
-                o.ProcessOrder, hdrMode, o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision,
+                o.ProcessOrder, hdrTransfer, o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision,
                 o.InterpPrecision, o.Backend == "rtxvsr" && useUpscale, o.RtxHdr, o.RtxTarget, rtxQuality,
                 rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance);
         }
@@ -1996,10 +2003,12 @@ internal static class Program
     {
         var backendDirectory = Path.Combine(CoreRoot, "python", "backend");
         if (!Directory.Exists(backendDirectory)) return;
+        EngineCacheLayout.Ensure(ModelsDir);
         // 沿用 PR17 的脚本所有权约定；CLI 只更新自己管理的核心和入口。
         if (BackendProvidesHighBitDepthScripts() && !RveHighBitDepthSupport.IsManaged(backendDirectory))
         {
             RveHighBitDepthSupport.ValidateExternal(backendDirectory);
+            EnsureRifeEngineCacheCompatibility();
             return;
         }
         try
@@ -2020,6 +2029,7 @@ internal static class Program
             EnsurePytorchUpscaleCompatibility();
             EnsureOnnxModelCompatibility();
             EnsureImagePrecisionCompatibility();
+            EnsureRifeEngineCacheCompatibility();
         }
         catch (Exception ex)
         {
@@ -2210,6 +2220,42 @@ internal static class Program
         var replacement = "precision=os.environ.get(\"VIDEOENHANCER_UPSCALE_PRECISION\", \"auto\"),";
         File.WriteAllText(ImageBackendScript, text.Replace(oldValue, replacement, StringComparison.Ordinal),
             new UTF8Encoding(hasUtf8Bom));
+    }
+
+    /// <summary>
+    /// RVE 默认把 RIFE Engine 写在权重旁。仅把该缓存目录重定向到统一的
+    /// models\Engine-Cache\RIFE，不改变权重加载和 Engine 命名规则。
+    /// </summary>
+    private static void EnsureRifeEngineCacheCompatibility()
+    {
+        var path = Path.Combine(CoreRoot, "python", "backend", "src", "pytorch", "InterpolateRIFE.py");
+        if (!File.Exists(path)) return;
+
+        var bytes = File.ReadAllBytes(path);
+        var hasUtf8Bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
+        var text = Encoding.UTF8.GetString(bytes, hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0,
+            bytes.Length - (hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0));
+        const string marker = "VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR";
+        if (text.Contains(marker, StringComparison.Ordinal)) return;
+
+        var cachePattern = new Regex(
+            @"(?m)^(?<indent>[ \t]*)self\.trt_cache_dir\s*=\s*os\.path\.dirname\(\s*modelPath\s*\)[^\r\n]*",
+            RegexOptions.CultureInvariant);
+        var handlerPattern = new Regex(
+            @"model_parent_path\s*=\s*os\.path\.dirname\(\s*self\.interpolateModel\s*\)",
+            RegexOptions.CultureInvariant);
+        if (!cachePattern.IsMatch(text) || !handlerPattern.IsMatch(text))
+        {
+            throw new InvalidOperationException(
+                "RIFE 后端结构不支持统一引擎缓存，请更新后端组件：" + path);
+        }
+
+        text = cachePattern.Replace(text, match =>
+            match.Groups["indent"].Value +
+            "self.trt_cache_dir = os.environ.get(\"VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR\") " +
+            "or os.path.dirname(modelPath)", 1);
+        text = handlerPattern.Replace(text, "model_parent_path=self.trt_cache_dir", 1);
+        File.WriteAllText(path, text, new UTF8Encoding(hasUtf8Bom));
     }
 
     /// <summary>修补当前 RVE 2.4 ONNX 加载器的倍率解析与动态输入尺寸兼容性。</summary>
@@ -3020,11 +3066,6 @@ internal static class Program
             args.Add("--device");
             args.Add("cuda");
         }
-        else
-        {
-            args.Add("--ncnn_gpu_id");
-            args.Add("0");
-        }
 
         if (hdrMode)
         {
@@ -3606,11 +3647,15 @@ internal static class Program
         PortablePaths.ConfigureChildProcess(start);
         start.Environment["PYTHONUTF8"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
+        var cacheDirectory = EngineCacheLayout.PrepareRife(model, ModelsDir);
+        start.Environment["VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR"] = cacheDirectory;
+        Console.WriteLine("[TensorRT] RIFE Engine 缓存：" + cacheDirectory);
         foreach (var arg in new[]
         {
             RifeTensorRTPrepareScript, model,
             "--width", width.ToString(CultureInfo.InvariantCulture),
-            "--height", height.ToString(CultureInfo.InvariantCulture)
+            "--height", height.ToString(CultureInfo.InvariantCulture),
+            "--cache-dir", cacheDirectory
         }) start.ArgumentList.Add(arg);
         if (staticShape) start.ArgumentList.Add("--static-shape");
 
@@ -4997,20 +5042,29 @@ internal static class Program
     }
 
     /// <summary>根据视频流颜色传递函数识别 PQ/HLG HDR。</summary>
-    private static bool DetectHdrMode(string input)
+    private static string? DetectHdrTransfer(string input)
     {
-        try
+        var result = RunProcessCapture(FfprobeExe, new[]
         {
-            var result = RunProcessCapture(FfmpegExe, new[] { "-hide_banner", "-i", input }, 30);
-            var detail = result.Output + "\n" + result.Error;
-            return Regex.IsMatch(detail, @"smpte2084|arib-std-b67|\bhlg\b|\bpq\b",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        }
-        catch
+            "-v", "error", "-select_streams", "V:0", "-show_entries", "stream=color_transfer",
+            "-of", "default=noprint_wrappers=1:nokey=1", input,
+        }, 30);
+        if (result.Ok)
         {
-            // 无法读取元数据时保持 SDR 路径，避免误把普通视频当成 HDR。
-            return false;
+            var transfer = result.Output.Trim();
+            return transfer is "smpte2084" or "arib-std-b67" ? transfer : null;
         }
+
+        // 只有 FFmpeg 的便携环境也能识别 HDR，只读取首条非封面视频流的颜色字段。
+        var fallback = RunProcessCapture(FfmpegExe, new[] { "-hide_banner", "-i", input }, 30);
+        foreach (var line in fallback.Error.Split('\n'))
+        {
+            if (!Regex.IsMatch(line, @"^\s*Stream #\d+:\d+[^:]*: Video:") ||
+                line.Contains("(attached pic)", StringComparison.OrdinalIgnoreCase)) continue;
+            var match = Regex.Match(line, @"\b(smpte2084|arib-std-b67)\b");
+            return match.Success ? match.Value : null;
+        }
+        return null;
     }
 
     /// <summary>用 ffmpeg -i 探测输入视频分辨率（失败返回 0x0）。</summary>
@@ -5358,6 +5412,7 @@ internal static class Program
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         // 先超后补的同后端包装器需要导入核心后端目录中的 src 包。
+        psi.Environment["VIDEOENHANCER_FFPROBE"] = FfprobeExe;
         psi.Environment["VIDEOENHANCER_BACKEND_DIR"] = Path.GetDirectoryName(BackendScript)!;
         psi.Environment["VIDEOENHANCER_OUTPUT_SCALE"] = !string.IsNullOrEmpty(model)
             ? _jobOutputScale.ToString(CultureInfo.InvariantCulture) : "0";
@@ -5367,6 +5422,12 @@ internal static class Program
             psi.Environment["VIDEOENHANCER_INTERP_PRECISION"] = interpPrecision;
         if (processOrder is not null)
             psi.Environment["VIDEOENHANCER_PROCESS_ORDER"] = processOrder;
+        if (backend == "tensorrt" && interpModel is not null)
+        {
+            var rifeCacheDirectory = EngineCacheLayout.PrepareRife(interpModel, ModelsDir);
+            psi.Environment["VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR"] = rifeCacheDirectory;
+            Console.WriteLine("[TensorRT] RIFE Engine 缓存：" + rifeCacheDirectory);
+        }
         if (ModelCapabilityCatalog.TryGet(model, ModelsDir, out var capability))
         {
             psi.Environment["VIDEOENHANCER_UPSCALE_INPUT_MULTIPLE"] =
@@ -5592,7 +5653,7 @@ internal static class Program
         if (IsTensorRTEngineFile(modelPath))
         {
             // 预置或用户选择的 Engine 不再作为任务入口：始终回到同名源模型，
-            // 按当前设备/尺寸/配置生成 models\TensorRT-Cache 下的专用 Engine。
+            // 按当前设备/尺寸/配置生成 models\Engine-Cache\TensorRT-Auto 下的专用 Engine。
             var baseName = Path.GetFileNameWithoutExtension(modelPath);
             var cacheMarker = baseName.IndexOf("__gpu-", StringComparison.OrdinalIgnoreCase);
             if (cacheMarker > 0) baseName = baseName[..cacheMarker];
@@ -5958,7 +6019,7 @@ internal static class Program
     private static int ListBackendsWithEngineValidation()
     {
         var result = RunProcessCapture(PythonExe,
-            new[] { BackendScript, "--list_backends", "--engine_dir", ModelsDir }, 600);
+            new[] { BackendScript, "--list_backends", "--engine_dir", EngineCacheLayout.Root(ModelsDir) }, 600);
         if (!string.IsNullOrWhiteSpace(result.Output)) Console.Write(result.Output);
         if (!string.IsNullOrWhiteSpace(result.Error)) Console.Error.Write(result.Error);
         return result.Ok ? 0 : 3;
@@ -6487,8 +6548,9 @@ internal static class Program
 
     private static List<string> DiscoverTensorRTEngineModels()
     {
-        if (!Directory.Exists(ModelsDir)) return new List<string>();
-        return Directory.GetFiles(ModelsDir, "*.engine", SearchOption.AllDirectories)
+        var cacheRoot = EngineCacheLayout.Root(ModelsDir);
+        if (!Directory.Exists(cacheRoot)) return new List<string>();
+        return Directory.GetFiles(cacheRoot, "*.engine", SearchOption.AllDirectories)
             .OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 

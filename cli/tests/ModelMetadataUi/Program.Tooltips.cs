@@ -23,6 +23,12 @@ partial class Program
     static void RunTooltipChecks(Assembly plugin)
     {
         var lake = Assembly.Load("LakeUI");
+        if (LakeUI.GlobalOptions.ActiveBackend is null &&
+            LakeUI.GlobalOptions.RequestedBackend is null)
+        {
+            LakeUI.GlobalOptions.SetRenderBackendAsync(LakeUI.RenderBackend.Direct3D11)
+                .GetAwaiter().GetResult();
+        }
         var menuType = lake.GetType("LakeUI.ModernContextMenu")!;
         var itemType = menuType.GetNestedType("ModernMenuItem")!;
         var controllerType = plugin.GetType("videoenhancer.PluginPanel")!.GetNestedType("ModelMenuToolTipController", Flags)!;

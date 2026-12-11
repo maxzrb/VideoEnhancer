@@ -303,6 +303,13 @@ class FFmpegWrite(Buffer):
                 if pre_in_set is not None:
                     command += pre_in_set.split()
 
+            # 原始 RGB48 帧没有容器元数据。NVENC 还会读取输入帧上的原色和传递函数。
+            hdr_tags = []
+            if self.hdr_mode and self.color_transfer in ("smpte2084", "arib-std-b67"):
+                hdr_tags = ["-color_trc", self.color_transfer]
+                if self.color_primaries:
+                    hdr_tags += ["-color_primaries", self.color_primaries]
+            command += hdr_tags
             command += [
                 "-framerate",
                 f"{self.outputFPS}",
@@ -350,8 +357,12 @@ class FFmpegWrite(Buffer):
 
                 
 
-            if self.custom_encoder is not None:
+            # 宿主显式编码选项排在默认标签之后。
+            command += hdr_tags
+            if hdr_tags and self.color_space and self.color_space != "rgb":
+                command += ["-colorspace", self.color_space]
 
+            if self.custom_encoder is not None:
                 for i in split_encoder_args(self.custom_encoder):
                     command.append(i)
             else:
@@ -382,7 +393,8 @@ class FFmpegWrite(Buffer):
                     if self.video_encoder.getPresetTag() == "libx265" or self.video_encoder.getPresetTag() == "x265_nvenc":
                         command += [
                             "-x265-params",
-                                "hdr-opt=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc",
+                                ("hdr-opt=1:" if self.color_transfer != "arib-std-b67" else "")
+                                + f"colorprim=bt2020:transfer={self.color_transfer or 'smpte2084'}:colormatrix=bt2020nc",
                         ]
                     elif self.video_encoder.getPresetTag() == "prores":
                         command += [

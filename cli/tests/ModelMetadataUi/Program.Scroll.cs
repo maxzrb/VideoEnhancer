@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Drawing;
 using System.Reflection;
 using System.Windows.Forms;
@@ -6,107 +7,151 @@ partial class Program
 {
     static void RunScrollChecks(Assembly plugin)
     {
-        // 直接驱动真实控件的滚轮和动画步进，不显示窗口、不改变桌面 DPI、不启动业务任务。
+        // 工作台按页承载全部参数，不进入 LakeUI 或插件自绘滚动链路。
+        var nativeConfig = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
+        using (var nativePanel = (UserControl)Activator.CreateInstance(
+                   plugin.GetType("videoenhancer.PluginPanel")!, nativeConfig, true)!)
+        using (var nativeHost = new Form { AutoScaleMode = AutoScaleMode.None })
+        {
+            var nativeScale = nativePanel.DeviceDpi / 96f;
+            nativeHost.ClientSize = new Size(Pixels(800, nativeScale), Pixels(520, nativeScale));
+            nativeHost.Controls.Add(nativePanel);
+            ArrangeTree(nativeHost);
+            var nativeTabs = Field(nativePanel, "_tabs");
+            Call(nativeTabs, "确保布局缓存");
+            Check(!(bool)Field(nativeTabs, "_布局有滚动条"),
+                $"本机 {nativePanel.DeviceDpi} DPI 左侧纵向导航在 800×520 DIP 视口内无需滚动: " +
+                $"total={Field(nativeTabs, "_布局总高度")}, viewport={Field(nativeTabs, "_布局视口高度")}, " +
+                $"tab={((Control)nativeTabs).Height}, description={Get(nativeTabs, "DescriptionItemHeight")}");
+            Check((int)Get(nativeTabs, "DescriptionItemHeight") == 18 &&
+                  (int)Get(nativeTabs, "TabItemHeight") == 28,
+                $"本机 {nativePanel.DeviceDpi} DPI 最小视口自动压缩蓝色分组标题高度");
+            foreach (var (tabField, pageField) in new[]
+                     {
+                         ("_tabIndexUpscale", "_pageUpscale"),
+                         ("_tabIndexInterpolation", "_pageInterpolation"),
+                         ("_tabIndexHdr", "_pageHdr")
+                     })
+            {
+                Set(nativeTabs, "SelectedIndex", (int)Field(nativePanel, tabField));
+                ArrangeTree(nativeHost);
+                var page = (Control)Field(nativePanel, pageField);
+                var lead = page.Controls.Cast<Control>().Where(OwnVisible)
+                    .OrderBy(control => control.Top).First();
+                var contentBottom = page.Controls.Cast<Control>().Where(OwnVisible)
+                    .Select(control => control.Bottom + control.Margin.Bottom).DefaultIfEmpty(0).Max();
+                Check(contentBottom <= page.ClientSize.Height,
+                    $"本机 {nativePanel.DeviceDpi} DPI {pageField} 在 800×520 DIP 视口内完整显示: " +
+                    $"content={contentBottom}, view={page.ClientSize.Height}");
+                Check(lead.Top == page.Padding.Top && lead.Height == Pixels(32, nativeScale),
+                    $"本机 {nativePanel.DeviceDpi} DPI {pageField} 首组标题从内容顶端开始");
+            }
+            nativeHost.ClientSize = new Size(Pixels(960, nativeScale), Pixels(640, nativeScale));
+            ArrangeTree(nativeHost);
+            Call(nativeTabs, "确保布局缓存");
+            Check((int)Get(nativeTabs, "DescriptionItemHeight") == 30 &&
+                  (int)Get(nativeTabs, "TabItemHeight") == 32 &&
+                  !(bool)Field(nativeTabs, "_布局有滚动条"),
+                $"本机 {nativePanel.DeviceDpi} DPI 较高窗口恢复标准蓝色分组标题且仍无需滚动");
+        }
+        var workbenchPages = new[]
+        {
+            ("_tabIndexUpscale", "_pageUpscale"),
+            ("_tabIndexInterpolation", "_pageInterpolation"),
+            ("_tabIndexHdr", "_pageHdr")
+        };
+        var modulePages = new[]
+        {
+            ("_tabIndexUpscale", "_pageUpscale", "超分引擎"),
+            ("_tabIndexInterpolation", "_pageInterpolation", "补帧引擎"),
+            ("_tabIndexHdr", "_pageHdr", "HDR 映射"),
+            ("_tabIndexPreview", "_pagePreview", "实时预览"),
+            ("_tabIndexImage", "_pageImage", "图片超分"),
+            ("_tabIndexSegmented", "_pageSegmented", "分段超分设置"),
+            ("_tabIndexDownloader", "_pageDownloader", "模型资源库"),
+            ("_tabIndexConverter", "_pageConverter", "模型转换"),
+            ("_tabIndexImporter", "_pageImporter", "模型导入"),
+            ("_tabIndexShell", "_pageShell", "资源管理器右键超分")
+        };
         foreach (var dpi in new[] { 96, 120, 144, 192 })
         {
+            var targetScale = dpi / 96f;
             var config = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
             using var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
-            using var page = (Control)Field(panel, "_pageUpscale");
-            var root = (Control)Field(panel, "_upscaleRoot");
-            var targetScale = dpi / 96f;
-            var ratio = targetScale / LayoutScale(page).Width;
-            panel.Scale(new SizeF(ratio, ratio));
-            page.Parent = null;
-            page.Dock = DockStyle.None;
-            page.Size = new Size(Pixels(1280, targetScale), Pixels(420, targetScale));
-            page.Visible = true;
-            ArrangeTree(page);
-            var maximum = (int)Call(page, "MaximumVerticalOffset");
-            var step = Pixels(48, targetScale);
-            Check(maximum > step * 3, $"{dpi} DPI 工作台存在可滚动内容");
-            Check(root.GetType().FullName == "videoenhancer.GpuScrollContentPanel", $"{dpi} DPI 内容根使用防旧像素复制窗口");
-
-            var wheel = new HandledMouseEventArgs(MouseButtons.None, 0, 0, 0, -120);
-            Call(page, "OnMouseWheel", wheel);
-            Check(wheel.Handled && (int)Get(page, "VerticalScrollOffset") == 0 && (bool)Field(page, "_scrollAnimating"),
-                $"{dpi} DPI 滚轮已消费但不立即跳动");
-            Call(page, "AdvanceScroll", 16.0);
-            var partial = (int)Get(page, "VerticalScrollOffset");
-            Check(partial > 0 && partial < step && root.Top == -partial, $"{dpi} DPI 中间帧向目标渐进且内容坐标一致");
-            Call(page, "AdvanceScroll", 120.0);
-            Check((int)Get(page, "VerticalScrollOffset") == step && !(bool)Field(page, "_scrollAnimating"),
-                $"{dpi} DPI 动画结束精确落在缩放后的步长并停止计时器");
-
-            Call(page, "BeginWheelScroll", -120);
-            Call(page, "BeginWheelScroll", -120);
-            Check((int)Field(page, "_scrollTarget") == step * 3, $"{dpi} DPI 连续输入合并到同一动画目标");
-            Call(page, "AdvanceScroll", 20.0);
-            var beforeReverse = (int)Get(page, "VerticalScrollOffset");
-            Call(page, "BeginWheelScroll", 120);
-            var reverseTarget = Math.Max(0, beforeReverse - step);
-            Check((int)Field(page, "_scrollTarget") == reverseTarget, $"{dpi} DPI 反向输入立即转向当前画面");
-            Call(page, "AdvanceScroll", 120.0);
-            Check((int)Get(page, "VerticalScrollOffset") == reverseTarget, $"{dpi} DPI 反向动画无迟到的旧方向移动");
-
-            Call(page, "ScrollTo", 0, 0);
-            for (var count = 0; count < 3; count++)
+            using var host = new Form { AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(1280, 1000) };
+            host.Controls.Add(panel);
+            ArrangeTree(host);
+            var tabs = Field(panel, "_tabs");
+            var row = ((Control)Field(panel, "_cmbBackend")).Parent!;
+            panel.Scale(new SizeF(targetScale / LayoutScale(row).Width, targetScale / LayoutScale(row).Width));
+            host.ClientSize = new Size(Pixels(960, targetScale), Pixels(640, targetScale));
+            ArrangeTree(host);
+            foreach (var (tabField, pageField) in workbenchPages)
             {
-                Call(page, "BeginWheelScroll", -1);
-                Call(page, "AdvanceScroll", 120.0);
+                Set(tabs, "SelectedIndex", (int)Field(panel, tabField));
+                ArrangeTree(panel);
+                var page = (Control)Field(panel, pageField);
+                var lead = page.Controls.Cast<Control>().Where(OwnVisible)
+                    .OrderBy(control => control.Top).First();
+                var contentBottom = page.Controls.Cast<Control>().Where(OwnVisible)
+                    .Select(control => control.Bottom + control.Margin.Bottom).DefaultIfEmpty(0).Max();
+                Check(page.GetType().FullName == "LakeUI.ModernPanel" &&
+                      Get(page, "ScrollBarMode").ToString() == "None" &&
+                      !(bool)Get(page, "AutoScroll"),
+                    $"{dpi} DPI {pageField} 使用原生无滚动页面");
+                Check(contentBottom <= page.ClientSize.Height,
+                    $"{dpi} DPI {pageField} 在 960×640 视口内完整显示: content={contentBottom}, view={page.ClientSize.Height}, blocks=" +
+                    string.Join(" | ", page.Controls.Cast<Control>().Where(OwnVisible)
+                        .Select(control => $"{control.GetType().Name}:{control.Top}-{control.Bottom}:{control.Height}")));
+                Check(lead.Top == page.Padding.Top && lead.Height == Pixels(32, targetScale),
+                    $"{dpi} DPI {pageField} 首组标题从内容顶端开始");
             }
-            Check((int)Get(page, "VerticalScrollOffset") == (int)Math.Truncate(3.0 * step / 120.0),
-                $"{dpi} DPI 触摸板小 delta 的不足一像素部分累计保留");
+            var moduleHeadingClipped = new List<string>();
+            foreach (var (tabField, pageField, headingText) in modulePages)
+            {
+                Set(tabs, "SelectedIndex", (int)Field(panel, tabField));
+                ArrangeTree(panel);
+                var page = (Control)Field(panel, pageField);
+                var heading = Descendants(page).OfType<LakeUI.HtmlColorLabel>()
+                    .First(label => label.Text.Contains("font-size:13; color:Silver") &&
+                                    label.Text.Contains(headingText));
+                var top = 0;
+                for (var current = (Control)heading; current != null && current != page; current = current.Parent)
+                    top += current.Top;
+                Check(top == Pixels(8, targetScale) && heading.Height == Pixels(32, targetScale),
+                    $"{dpi} DPI {pageField} 模块页首标题统一从 8 DIP 开始并使用 32 DIP 高度: " +
+                    $"top={top}, height={heading.Height}, expected={Pixels(8, targetScale)}/{Pixels(32, targetScale)}");
+                var headingPreferred = heading.GetPreferredSizeForText(
+                    heading.Text, new Size(heading.Width, int.MaxValue));
+                var headingSingleLine = heading.GetPreferredSizeForText(
+                    heading.Text, new Size(int.MaxValue, int.MaxValue));
+                if (headingPreferred.Height > headingSingleLine.Height + 1)
+                    moduleHeadingClipped.Add(
+                        $"{pageField}: preferred={headingPreferred}, singleLine={headingSingleLine}, bounds={heading.Bounds}");
+            }
+            Check(moduleHeadingClipped.Count == 0,
+                $"{dpi} DPI 模块页首说明保持单行、不换行裁切: " +
+                string.Join(" | ", moduleHeadingClipped));
 
-            Call(page, "ScrollTo", 0, 0);
+            Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexUpscale"));
+            ArrangeTree(panel);
             var combo = (Control)Field(panel, "_cmbBackend");
-            var originalIndex = Get(combo, "SelectedIndex");
-            var originalBackend = Get(config, "Backend");
-            var message = Message.Create(IntPtr.Zero, 0x20A, new IntPtr(unchecked((int)((ushort)-120 << 16))), IntPtr.Zero);
+            var selectedIndex = Get(combo, "SelectedIndex");
+            var backend = Get(config, "Backend");
+            var message = Message.Create(IntPtr.Zero, 0x20A,
+                new IntPtr(unchecked((int)((ushort)-120 << 16))), IntPtr.Zero);
             combo.GetType().GetMethod("WndProc", Flags)!.Invoke(combo, new object[] { message });
-            Check((int)Field(page, "_scrollTarget") == step && (bool)Field(page, "_scrollAnimating"),
-                $"{dpi} DPI 下拉框滚轮转发至工作台视口");
-            Check(Equals(originalIndex, Get(combo, "SelectedIndex")) && Equals(originalBackend, Get(config, "Backend")),
-                $"{dpi} DPI 滚轮经过下拉框不更改选项或配置");
-            Call(page, "AdvanceScroll", 120.0);
+            Check(Equals(selectedIndex, Get(combo, "SelectedIndex")) &&
+                  Equals(backend, Get(config, "Backend")),
+                $"{dpi} DPI 滚轮经过下拉框不修改工作台参数");
+
+            Set(tabs, "SelectedIndex", (int)Field(panel, "_tabIndexHdr"));
+            ArrangeTree(panel);
             var numeric = (Control)Field(panel, "_numRtxHdrContrast");
-            var originalValue = Get(numeric, "Value");
+            var numericValue = Get(numeric, "Value");
             Call(numeric, "OnMouseWheel", new MouseEventArgs(MouseButtons.None, 0, 0, 0, -120));
-            Call(page, "AdvanceScroll", 120.0);
-            Check((int)Get(page, "VerticalScrollOffset") == step * 2 && Equals(originalValue, Get(numeric, "Value")),
-                $"{dpi} DPI 数字框滚轮继续滚动页面但不修改 HDR 参数");
-
-            Call(page, "BeginWheelScroll", -120);
-            Call(page, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, 0, 0, 0));
-            var stoppedOffset = (int)Get(page, "VerticalScrollOffset");
-            Call(page, "AdvanceScroll", 120.0);
-            Check(!(bool)Field(page, "_scrollAnimating") && (int)Get(page, "VerticalScrollOffset") == stoppedOffset,
-                $"{dpi} DPI 操作滚动条前取消旧动画");
-
-            Call(page, "BeginWheelScroll", -120);
-            page.Height -= Pixels(20, targetScale);
-            Check(!(bool)Field(page, "_scrollAnimating"), $"{dpi} DPI 改变视口尺寸停止旧动画");
-            Call(page, "BeginWheelScroll", -120);
-            page.Visible = false;
-            Check(!(bool)Field(page, "_scrollAnimating"), $"{dpi} DPI 离开页签停止计时器");
-            page.Visible = true;
-            ArrangeTree(page);
-
-            Call(page, "ScrollTo", 0, int.MaxValue);
-            maximum = (int)Call(page, "MaximumVerticalOffset");
-            Check((int)Get(page, "VerticalScrollOffset") == maximum, $"{dpi} DPI 滚动位置钳制在内容底部");
-            Call(page, "BeginWheelScroll", -120);
-            Check(!(bool)Field(page, "_scrollAnimating"), $"{dpi} DPI 底部不会积累无效动画");
-            for (var count = 0; count < 30; count++)
-            {
-                Call(page, "ScrollTo", 0, maximum);
-                Call(panel, "SyncUpscaleRootBounds");
-                Call(page, "ScrollTo", 0, 0);
-                Call(panel, "SyncUpscaleRootBounds");
-            }
-            Check(root.Top == 0 && root.Height == Pixels(744, targetScale), $"{dpi} DPI 滚动往返没有布局漂移或顶部空白");
-            var timer = (System.Windows.Forms.Timer)Field(page, "_scrollTimer");
-            page.Dispose();
-            Check(!timer.Enabled, $"{dpi} DPI 释放视口停止并释放滚动计时器");
+            Check(Equals(numericValue, Get(numeric, "Value")),
+                $"{dpi} DPI HDR 数字框不响应滚轮改值");
         }
 
         var viewportType = plugin.GetType("videoenhancer.SmoothScrollPanel")!;
@@ -119,9 +164,9 @@ partial class Program
         var contentType = plugin.GetType("videoenhancer.GpuScrollContentPanel")!;
         var flagsMethod = contentType.GetMethod("ScrollMoveFlags", Flags)!;
         Check((uint)flagsMethod.Invoke(null, new object[] { 0x15u })! == 0x115u,
-            "移动滚动内容设置 SWP_NOCOPYBITS 且保留其他窗口标志");
+            "旧滚动页仍保留 SWP_NOCOPYBITS 且不破坏其他窗口标志");
         Check((uint)flagsMethod.Invoke(null, new object[] { 0x17u })! == 0x17u,
-            "没有移动时不改变窗口重绘策略");
-        Console.WriteLine("SCROLL_LAYOUT_TESTS_PASS|96|120|144|192|wheel-routing|animation|round-trip|no-copy-bits");
+            "旧滚动页没有移动时不改变窗口重绘策略");
+        Console.WriteLine("WORKBENCH_NO_SCROLL_TESTS_PASS|96|120|144|192|native-pages|top-master-switch|blue-nav-titles|group-dividers|narrower-nav|adaptive-nav-density|lead-heading-top|unified-page-tops|module-field-rows|responsive-module-pages|nav-native-800x520-fit|workbench-native-800x520-fit|scaled-960x640-fit|wheel-lock|legacy-scroll-preserved");
     }
 }

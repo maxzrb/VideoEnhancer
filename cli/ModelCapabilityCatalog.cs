@@ -34,8 +34,9 @@ internal static class ModelCapabilityCatalog
         {
             return true;
         }
-        // TensorRT 缓存文件以源模型名开头，后接 __input-* 等构建参数。
-        if (key.StartsWith("TensorRT-Cache/", StringComparison.OrdinalIgnoreCase))
+        // TensorRT 自动缓存文件以源模型名开头，后接 __input-* 等构建参数。
+        var tensorRtAutoPrefix = EngineCacheLayout.RootName + "/" + EngineCacheLayout.TensorRtAutoName + "/";
+        if (key.StartsWith(tensorRtAutoPrefix, StringComparison.OrdinalIgnoreCase))
         {
             var cacheStem = key[(key.LastIndexOf('/') + 1)..];
             var separator = cacheStem.IndexOf("__", StringComparison.Ordinal);

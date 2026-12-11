@@ -24,6 +24,7 @@ Namespace videoenhancer
         Private ReadOnly _btnRefreshDownloads As New ModernButton()
         Private ReadOnly _btnDownloadPluginUpdate As New ModernButton()
         Private ReadOnly _btnCleanArchives As New ModernButton()
+        Private ReadOnly _btnOpenEngineCache As New ModernButton()
         Private ReadOnly _btnCheckUpdates As New ModernButton()
         Private _downloadsLoaded As Boolean = False
         Private _downloadsLoading As Boolean = False
@@ -85,7 +86,8 @@ Namespace videoenhancer
         Private Sub BuildOfficialModelDownloadPage()
             _pageDownloader.Dock = DockStyle.Fill
             _pageDownloader.BackColor = Color.Transparent
-            _pageDownloader.Padding = New Padding(0, 4, 0, 0)
+            _pageDownloader.Padding = New Padding(LakeParameterFormStandard.PagePadding,
+                LakeParameterFormStandard.PageTopInset, LakeParameterFormStandard.PagePadding, 0)
 
             Dim root As New ModernGridPanel With {
                 .Dock = DockStyle.Fill,
@@ -95,35 +97,31 @@ Namespace videoenhancer
                 .Margin = Padding.Empty,
                 .Padding = Padding.Empty
             }
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(UiRowHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            Dim header As New ModernGridPanel With {
-                .Dock = DockStyle.Fill,
-                .ColumnCount = 3,
-                .RowCount = 1,
-                .BackColor = Color.Transparent,
+            Dim header As New ModernHorizontalPanel(
+                -1.0F, 136.0F, CSng(LakeParameterFormStandard.ColumnGap), 128.0F) With {
+                .Dock = DockStyle.Top,
                 .Margin = Padding.Empty,
                 .Padding = Padding.Empty
             }
-            header.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            header.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 128.0F))
-            header.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 136.0F))
-            header.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            header.AddAt(CreateOfficialSectionHeading(
-                "模型资源库", "从 ModelScope 获取模型与后端组件"), 0, 0)
-            _btnDownloadPluginUpdate.Text = "下载全部"
-            _btnDownloadPluginUpdate.Dock = DockStyle.Fill
+            Dim heading = CreateOfficialSectionHeading(
+                "模型资源库", "ModelScope 下载")
+            heading.Margin = New Padding(0, 0, 0, 10)
+            header.AddColumn(heading, 0)
+            ConfigureActionButton(_btnDownloadPluginUpdate, "下载全部", False, 128)
+            _btnDownloadPluginUpdate.Dock = DockStyle.None
+            _btnDownloadPluginUpdate.Anchor = AnchorStyles.None
             _btnDownloadPluginUpdate.AutoSize = False
-            _btnDownloadPluginUpdate.Margin = New Padding(UiColumnGap, 4, 0, 4)
-            ConfigureSecondaryButton(_btnDownloadPluginUpdate)
+            _btnDownloadPluginUpdate.Margin = Padding.Empty
             AddHandler _btnDownloadPluginUpdate.Click, AddressOf OnDownloadAllClick
-            header.AddAt(_btnDownloadPluginUpdate, 2, 0)
-            _btnRefreshDownloads.Text = "刷新资源"
-            _btnRefreshDownloads.Dock = DockStyle.Fill
-            _btnRefreshDownloads.Margin = New Padding(UiColumnGap, 4, 0, 4)
-            ConfigureSecondaryButton(_btnRefreshDownloads)
+            header.AddColumn(_btnDownloadPluginUpdate, 3)
+            ConfigureActionButton(_btnRefreshDownloads, "刷新资源", False, 136)
+            _btnRefreshDownloads.Dock = DockStyle.None
+            _btnRefreshDownloads.Anchor = AnchorStyles.None
+            _btnRefreshDownloads.Margin = Padding.Empty
             AddHandler _btnRefreshDownloads.Click, Sub(sender, e) LoadDownloadModels(True)
-            header.AddAt(_btnRefreshDownloads, 1, 0)
+            header.AddColumn(_btnRefreshDownloads, 1)
             root.AddAt(header, 0, 0)
 
             ConfigureDownloadList()
@@ -135,7 +133,7 @@ Namespace videoenhancer
             If _downloadListConfigured Then Return
             _downloadListConfigured = True
             _downloadList.Dock = DockStyle.Fill
-            _downloadList.Margin = Padding.Empty
+            _downloadList.Margin = New Padding(0, 2, 0, 0)
             _downloadList.AutoScroll = False
             _downloadList.Font = New Font("Microsoft YaHei UI", 9.2F)
             ConfigureTransparentListAppearance(_downloadList)
@@ -157,6 +155,31 @@ Namespace videoenhancer
             AddHandler _downloadList.ItemClick, AddressOf OnDownloadListItemClick
             AddHandler _downloadList.MouseDown, AddressOf OnDownloadListMouseDown
             ConfigureDpiListColumns(_downloadList, 260)
+        End Sub
+
+        Friend Shared Function ResolveEngineCacheFolder(exePath As String) As String
+            If String.IsNullOrWhiteSpace(exePath) Then Return ""
+            Dim coreRoot = Path.GetDirectoryName(exePath)
+            If String.IsNullOrWhiteSpace(coreRoot) Then Return ""
+            Return Path.Combine(coreRoot, "models", "Engine-Cache")
+        End Function
+
+        Private Sub OnOpenEngineCache(sender As Object, e As EventArgs)
+            Dim cacheFolder = ResolveEngineCacheFolder(_config.ExePath)
+            If cacheFolder.Length = 0 Then
+                ShowStatus("无法确定引擎缓存目录", True)
+                Return
+            End If
+            Try
+                Directory.CreateDirectory(cacheFolder)
+                Process.Start(New ProcessStartInfo With {
+                    .FileName = cacheFolder,
+                    .UseShellExecute = True
+                })
+                ShowStatus("已打开统一引擎缓存；TensorRT 自动/手动与 RIFE Engine 均在此目录下，可整体删除后自动重建", False)
+            Catch ex As Exception
+                ShowStatus("打开引擎缓存失败：" & ex.Message, True)
+            End Try
         End Sub
 
         Private Function DownloadExecutablePath() As String

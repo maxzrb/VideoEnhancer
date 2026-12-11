@@ -1,72 +1,106 @@
 {
-  "version": "2026.8.19",
-  "apiVersion": 11,
-  "commit": "c43614ca5c77f40cb3cb2b2254a54bd4fea2e614",
+  "version": "2026.12.9",
+  "apiVersion": 20,
+  "snapshotVersion": 23,
+  "commit": "51e9d11cc81a02aeaa0c386ed2410289ccfb28f0",
   "vcpkgBaseline": "e03dc9b29710050cd1018bc5674688108658d327",
   "container": {
-    "url": "https://github.com/Lake1059/FFF_Project/releases/download/2026.8.19/FFF.Player.exe",
-    "sha256": "d948c48fc31c28fa17e485d4565f1a1f283037a11f2925476dacad59a4219906"
+    "url": "https://github.com/Lake1059/FFF_Project/releases/download/2026.12.9/FFF.Player.exe",
+    "sha256": "3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c"
   },
   "files": [
     {
       "name": "FFF.Native.dll",
-      "sha256": "3d78ebff7407adaa4a947d1310f87b29dddedc662d4e6373def095f7397db494"
+      "sha256": "5997f633302da5e323cc115a3b64848f903aa63ba964b9460f5e99b1580ddc55"
+    },
+    {
+      "name": "libraw.dll",
+      "sha256": "a19c2d61e2e85957c13bdf9d8b7e2dd2103fe2394099808b62fb425bd8b6ca4c"
     },
     {
       "name": "ass-9.dll",
-      "sha256": "331ff8e3b281b7f5186d2dfb559720259983a0261a931992e6ec638b44577ded"
+      "sha256": "34ec2251e26b7c6c394593fef334ec4870c2beca0d68c2e29f161155ef875bcb"
     },
     {
-      "name": "brotlicommon.dll",
-      "sha256": "d7f1fd53eb4eafa6ea962dcc185a9aa0a60e53d9e94e730ca2914ad572c1017e"
+      "name": "bluray-3.dll",
+      "sha256": "c2f24f07b5194a3f5463333e4c23706c58a5e825c8fc85ad3f288f979aed721c"
     },
     {
-      "name": "brotlidec.dll",
-      "sha256": "f4cec9595b6d3b41272b4317c3793ac9584e2238af3553fe6c9d38954d690b39"
+      "name": "udfread-3.dll",
+      "sha256": "9c1a908512c5451f76d339de96b457ee1d720c09cb8a88e0a4d0b6d06bf8da96"
+    },
+    {
+      "name": "libxml2.dll",
+      "sha256": "6b87c7c61a93c4a0408f1f5d8ab321de2b7c139273b0da69c9d35908879ab88a"
+    },
+    {
+      "name": "iconv-2.dll",
+      "sha256": "3ba460658d2533e663c4b11a2559371cf342be0d9dc5585d33acf634228a3d28"
+    },
+    {
+      "name": "charset-1.dll",
+      "sha256": "137d00409868c505c6ef8f9cf92350fa8c3f4e4cca78804df0f852f391e2df28"
     },
     {
       "name": "fribidi-0.dll",
-      "sha256": "b74b3e2d699fbce95bfaf247b6f276d0d4e15ae3e91d719795fe8a472c7dd2ee"
-    },
-    {
-      "name": "harfbuzz.dll",
-      "sha256": "77e5d84ad35fe652a1cf63fa693d69393b556a9885b3575bff47e16406d57f29"
-    },
-    {
-      "name": "bz2.dll",
-      "sha256": "cb794407aa590244fd92ac4df526dab47676fc28a2024ea45bde9beb91b502fb"
+      "sha256": "fe6fd1ab581bae04cb979c69aa6a4b5936ada2d08f1967cef9ec797e861ed40f"
     },
     {
       "name": "freetype.dll",
-      "sha256": "a6ea7c9718aae5632dc9a6a34942a01c6285147b5d64bae2c85dd1bfb1fcc297"
+      "sha256": "a9c8cc3741f8ea7189c2410c82036004cf5c2967db795466bfa3eae7a5325fdb"
+    },
+    {
+      "name": "harfbuzz.dll",
+      "sha256": "247760660c7c72e0133828c5eb3620c8f13208ee5b62c70b4de250f813407c84"
+    },
+    {
+      "name": "brotlicommon.dll",
+      "sha256": "57173ef79b67f029d53e70a83d2ad8f812e6fa211b8bbceeec2c649729a405cf"
+    },
+    {
+      "name": "brotlidec.dll",
+      "sha256": "2eafab8f240e8e8bfb3d6a57d7ab9667f498377595e6b40ea5aceced83dde119"
+    },
+    {
+      "name": "bz2.dll",
+      "sha256": "f7b8aff0e26105d2e6d3c1c44adf461e29a19d6a824640a0a873e6795dea856e"
     },
     {
       "name": "libpng16.dll",
-      "sha256": "3293f8100a96c39c9502787eee45e4f6a2e2f696ece0d77d79d10ab4b9cc0f19"
+      "sha256": "95a3b01ce1bc0994ec40a14fdde06e667aa58197bd80667d82ccc0806a1734a4"
     },
     {
       "name": "z.dll",
-      "sha256": "01a4321ae97d8143b1b4e42cb6c6830e349f9434166e2304efcf9ca14f4ba64a"
+      "sha256": "20d3fe3f4008b886cc0ca4497042b2f2cd31c49fabd61ba7fda3e2d92e17ccc6"
     }
   ],
   "sources": [
     {
-      "sha256": "8C9EEBBF4F0A7E9D4E7CEC6D43822F422178E4A28D6AA54CDD55F05C66DDDB71",
-      "name": "FFF_Project-c43614ca-source.tar.gz",
-      "url": "https://codeload.github.com/Lake1059/FFF_Project/tar.gz/c43614ca5c77f40cb3cb2b2254a54bd4fea2e614"
+      "name": "FFF_Project-51e9d11c-source.tar.gz",
+      "url": "https://codeload.github.com/Lake1059/FFF_Project/tar.gz/51e9d11cc81a02aeaa0c386ed2410289ccfb28f0",
+      "sha256": "888DA6EC71DDEB437791AD320E1B8D0EDE400AE9470F2582A4A0D5732827ADA6"
     },
     {
-      "sha256": "5A1D187A33DAA58FCEE2AD77F0EB9D136DD6FA4096239199BA31E850D397E8A8",
+      "name": "LibRaw-0.22.3.zip",
+      "url": "https://www.libraw.org/data/LibRaw-0.22.3.zip",
+      "sha256": "114CA5CF9F774114CB99CE7ACBB521AF5F6895E76372098EA4BEF5741BD089AC"
+    },
+    {
       "name": "fribidi-1.0.16-source.tar.gz",
-      "url": "https://codeload.github.com/fribidi/fribidi/tar.gz/refs/tags/v1.0.16"
+      "url": "https://codeload.github.com/fribidi/fribidi/tar.gz/refs/tags/v1.0.16",
+      "sha256": "5A1D187A33DAA58FCEE2AD77F0EB9D136DD6FA4096239199BA31E850D397E8A8"
     },
     {
-      "sha256": "079A72DD0E560030DC579A754A187086A537D061E84EB74710882D852ADD26AE",
       "name": "vcpkg-e03dc9b-source.tar.gz",
-      "url": "https://codeload.github.com/microsoft/vcpkg/tar.gz/e03dc9b29710050cd1018bc5674688108658d327"
+      "url": "https://codeload.github.com/microsoft/vcpkg/tar.gz/e03dc9b29710050cd1018bc5674688108658d327",
+      "sha256": "079A72DD0E560030DC579A754A187086A537D061E84EB74710882D852ADD26AE"
     }
   ],
   "notices": [
+    {
+      "name": "abseil-cpp-LICENSE",
+      "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+    },
     {
       "name": "brotli-MIT.txt",
       "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
@@ -77,7 +111,11 @@
     },
     {
       "name": "FFF_Project-MIT.txt",
-      "sha256": "002c2696d92b5c8cf956c11072baa58eaf9f6ade995c031ea635c6a1ee342ad1"
+      "sha256": "d1658b1636201eeeb991e017b7bc5a17c09e4149549990604c528620ce8f289f"
+    },
+    {
+      "name": "FLAC-BSD-3-Clause.txt",
+      "sha256": "12600ea1a7affcbf469bd0d8b2cd725e4167114a2ee834b88f5d2857bfd7ddbf"
     },
     {
       "name": "freetype-FTL.txt",
@@ -96,12 +134,100 @@
       "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64"
     },
     {
+      "name": "LGPL-2.1-only.txt",
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+    },
+    {
+      "name": "LGPL-CREDITS.md",
+      "sha256": "500a7a498447b5eb7ad7af27dddafac0d03db57a52a1e6f55cab52f393deb706"
+    },
+    {
       "name": "libass-ISC.txt",
       "sha256": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c"
     },
     {
+      "name": "LIBASS-SOURCE-OFFER.md",
+      "sha256": "998bd498984c1068e4ad1f4082422af5f3198894a72cfe85a2553df383ca31e9"
+    },
+    {
+      "name": "libiamf-LICENSE.txt",
+      "sha256": "1c87bba8a6f61ea0c69599170faecbb959cb2b7248a219c0715ca1a2d96330dd"
+    },
+    {
+      "name": "libiamf-PATENTS.txt",
+      "sha256": "661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61"
+    },
+    {
       "name": "libpng.txt",
       "sha256": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526"
+    },
+    {
+      "name": "libraw-COPYRIGHT.txt",
+      "sha256": "ec80eced888ca632caa4b4b9cbb36b95be8937aced8336a7f84bd7e47708c3ab"
+    },
+    {
+      "name": "libraw-LICENSE.CDDL.txt",
+      "sha256": "0e3098d2d54a12434715f6679ea408d57da5e8d613c385c58ecc6fe5d30cc81f"
+    },
+    {
+      "name": "libraw-LICENSE.LGPL.txt",
+      "sha256": "eea173a556abac0370461e57e12aab266894ea6be3874c2be05fd87871f75449"
+    },
+    {
+      "name": "LICENSING.md",
+      "sha256": "ca536168d7d5b5bbb733c5cd87da55885d5668788a42338b9dad845d9e67c8f5"
+    },
+    {
+      "name": "NOTICE",
+      "sha256": "dfd00b26053e8688fede2cd22bc26f731dd1a30e85a0aa043c20ee356cd5e5f4"
+    },
+    {
+      "name": "oar-LICENSE-main-branch.txt",
+      "sha256": "1c87bba8a6f61ea0c69599170faecbb959cb2b7248a219c0715ca1a2d96330dd"
+    },
+    {
+      "name": "oar-LICENSE.txt",
+      "sha256": "1c87bba8a6f61ea0c69599170faecbb959cb2b7248a219c0715ca1a2d96330dd"
+    },
+    {
+      "name": "OBR-LICENSE.txt",
+      "sha256": "1c87bba8a6f61ea0c69599170faecbb959cb2b7248a219c0715ca1a2d96330dd"
+    },
+    {
+      "name": "OBR-NOTICE.txt",
+      "sha256": "6ad52ef39c0f4063cad6e2ba2dc4d13e228ade395d77964c2f545edbecdd87e2"
+    },
+    {
+      "name": "opus-BSD-3-Clause.txt",
+      "sha256": "8338ce8d922bb4416ce3dd1e5680173332435e3f0755007ac7801ccd674fe682"
+    },
+    {
+      "name": "pffft-license-header.txt",
+      "sha256": "e4353d94b99ed2173a2f8c14696823ede86b75615cdb475c44a87b110c64b7e4"
+    },
+    {
+      "name": "THIRD-PARTY-NOTICES.md",
+      "sha256": "44fbf726bc7541574dd00af3cdc70fa9f9b40f79e13a22a033cf5aa37b8ad8b6"
+    },
+    {
+      "name": "vcpkg-libass.txt",
+      "sha256": "f7e30699d02798351e7f839e3d3bfeb29ce65e44efa7735c225464c4fd7dfe9c"
+    },
+    {
+      "name": "vcpkg-libbluray.txt",
+      "sha256": "b3aa400aca6d2ba1f0bd03bd98d03d1fe7489a3bbb26969d72016360af8a5c9d"
+    },
+    {
+      "name": "vcpkg-libiconv.txt",
+      "sha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+    },
+    {
+      "name": "vcpkg-libudfread.txt",
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "name": "vcpkg-libxml2.txt",
+      "sha256": "5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626"
     },
     {
       "name": "zlib.txt",

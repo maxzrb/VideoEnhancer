@@ -43,6 +43,7 @@ stable.json
 
 - Windows 10 1809 或更高版本，64 位系统。`videoenhancer.exe` 是自包含单文件，不要求另外安装 .NET。
 - 安装 [Microsoft Visual C++ 2015–2022 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。便携 Python 及部分推理扩展仍依赖该运行库。
+- NCNN 图片和视频任务默认由 NCNN 选择 Vulkan 设备。多显卡机器可在处理日志的 `Using GPU` 行核对实际设备。
 - CUDA/PyTorch、TensorRT、FlashVSR 和 BasicVSR++ 需要 NVIDIA GPU。当前后端包含 CUDA 13.0，建议使用 580 或更高版本的 NVIDIA 驱动。
 - RTX VSR / RTX Video HDR 需要 NVIDIA RTX 20 系及以上显卡、555 或更高版本的驱动和 RTX Video sidecar 运行组件。运行组件包发布在模型仓库 `Bin/rtx-video/RTXVideoRuntime_20261004.7z`，解压到 `Plugin\videoenhancer\bin\` 并重启 3FUI 即可。sidecar 基于 [`Zennmn/RTXHDR-RTXVSR`](https://github.com/Zennmn/RTXHDR-RTXVSR)（MIT）定制；本项目修改源码发布在 [`maxzrb/RTXHDR-RTXVSR`](https://github.com/maxzrb/RTXHDR-RTXVSR)，包内 NVIDIA SDK 运行库为 NVIDIA 专有组件，按其许可随显卡环境使用。
 - NCNN 使用显卡驱动提供的 Vulkan 运行时，不要求安装 Vulkan SDK；显卡和驱动至少需要支持 Vulkan 1.0。
@@ -148,7 +149,8 @@ models\Frame-Interpolation\RIFE\rife4.26.heavy.pkl
 
 ## HDR 和处理顺序
 
-- HDR（PQ/HLG）处理使用 16-bit 中间格式。
+- HDR 识别读取首条非封面视频流的传递函数。PQ 对应 `smpte2084`，HLG 对应 `arib-std-b67`。文件名、标题和 BT.2020 原色本身不会触发 HDR 限制。
+- RVE 使用 16-bit 中间帧。RTX HDR 将 SDR 映射到 BT.2020/PQ。RTX VSR 处理已有 HDR 时沿用源传递函数，建议使用 10 位编码输出。
 - HDR 目前要求 CUDA/PyTorch、TensorRT、BasicVSR++ 或 RTX VSR/HDR；NCNN、ONNX、FlashVSR 会明确拒绝不兼容配置。
 - 同一后端的组合处理在单进程内完成，跨后端时使用临时 FFV1 无损中间视频。
 - RTX VSR 与补帧组合时固定先补帧、再 RTX；RTX HDR 始终最后执行。
@@ -237,11 +239,12 @@ BasicVSR++ 不支持与补帧组合。切换到 TensorRT、CUDA、NCNN 或其他
 
 ## 从源码构建
 
-要求安装 .NET 10 SDK 和 PowerShell 7。构建不需要宿主 DLL 或相邻的 3FUI 源码仓库，
-LakeUI 编译依赖通过 NuGet 固定为 5.201.0。
+要求安装 .NET 11 SDK 和 PowerShell 7。构建不需要宿主 DLL 或相邻的 3FUI 源码仓库，
+LakeUI 编译依赖通过 NuGet 固定为 5.508.0。
 插件运行时通过 `HostRuntime.vb` 访问进程中已加载的宿主任务、预设和设置。
 插件目标平台与 LakeUI 一致，为 Windows 10 1809 或更新版本。
-运行插件的宿主必须提供 LakeUI 5.201+（仅支持 5.x），工作台滚动直接使用公开渲染事务接口。
+运行插件的宿主必须提供 LakeUI 5.508+（仅支持 5.x）。超分工作台使用原生无滚动页面，
+其他兼容滚动页继续使用 LakeUI 的公开渲染事务接口。
 插件不附带另一份 LakeUI。
 
 仓库根目录的 `VideoEnhancer.slnx` 包含插件与 CLI；CLI 对插件声明了构建依赖，
@@ -268,7 +271,7 @@ Artifacts\
 ```
 
 `VideoEnhancer.zip` 已包含手动安装所需的插件 DLL、纯运行版 CLI EXE、独立
-`aria2-next`、`7za`、FFF.Native API 11 DLL、许可证和安装说明；对应源码在独立的 `VideoEnhancer-Source.zip` 中。解决方案发布会从上游 v2.8.3
+`aria2-next`、`7za`、FFF.Native API 20 DLL、许可证和安装说明；对应源码在独立的 `VideoEnhancer-Source.zip` 中。解决方案发布会从上游 v2.8.3
 Release 获取 `aria2-next`，SHA-256 不等于项目文件中锁定的值时立即失败；二进制
 不再提交到 Git，也不再作为 .NET 嵌入资源。
 如果只需要未改名的 CLI 单文件，可执行
@@ -323,7 +326,7 @@ dotnet build .\VideoEnhancerPlugin\VideoEnhancerPlugin.vbproj -c Release
 - [ModelScope](https://www.modelscope.cn/)：模型与发布镜像托管。
 - [aria2-next](https://github.com/AnInsomniacy/aria2-next)（GPL-2.0-or-later）：以独立进程提供分段和断点续传下载，安装在 `bin\aria2-next`；正式 Release 同时提供固定版本的对应源码归档。
 - [7-Zip](https://github.com/ip7z/7zip)（LGPL-2.1-or-later / BSD）：以独立 `7za.exe` 统一完成归档预检、解压及 7z 创建；支持 7z、ZIP、TAR、GZip、XZ、BZip2、Zstd，不支持 RAR。
-- [FFF_Project](https://github.com/Lake1059/FFF_Project)（MIT）：FFF.Native API 11 预览内核及独立动态依赖，构建时从锁定版本的官方发布容器中提取并验证，不在源码中内嵌 DLL。
+- [FFF_Project](https://github.com/Lake1059/FFF_Project)（MIT）：FFF.Native API 20 预览内核及独立动态依赖，构建时从 `2026.12.9` 官方发布容器中提取并验证，不在源码中内嵌 DLL。
 
 下表覆盖当前模型镜像中可被程序选择的全部模型家族。带“待核实”的条目表示目前只能追溯到 RVE 的公开模型仓库或社区发布记录，尚未找到可确认的原作者正式发布页；这不是对模型所有权或再分发授权的主张。若作者、链接或授权信息有误，欢迎提交 Issue，本项目会及时更正或下架。
 
@@ -367,7 +370,7 @@ LakeUI 使用已取得的上游赞助许可证，见 `licenses\LakeUI\SOURCE.txt
 
 逐项来源、许可选择与测试范围见[第三方许可审查](docs/third-party-license-audit.md)。.NET 运行库的完整许可/依赖声明由构建自动附带，WiX 安装引擎保持 MS-RL，源码收录在独立源码包。
 
-FFF.Native 安装到 `bin\fff-native-11`，完整 ZIP/安装器携带十个独立 DLL；只更新运行 EXE 会保留已有组件。缺少预览 DLL 时须用完整 ZIP/安装器修复，插件不在运行时下载或释放 DLL。
+FFF.Native 安装到 `bin\fff-native-20`，完整 ZIP/安装器携带十六个独立 DLL；只更新运行 EXE 会保留已有组件。缺少预览 DLL 时须用完整 ZIP/安装器修复，插件不在运行时下载或释放 DLL。
 
 RTX 运行组件包（模型仓库 `Bin/rtx-video`）包含基于 MIT 许可 sidecar 的定制构建、LGPL 动态链接的 FFmpeg 共享库，以及 NVIDIA 专有的 `nvngx_*.dll` 运行库；后者按 NVIDIA RTX Video SDK 许可随显卡环境使用，公开再分发前请自行完成许可复核。
 

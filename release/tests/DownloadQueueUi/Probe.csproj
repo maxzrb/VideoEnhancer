@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="LakeUI" Version="5.110.0" />
+    <PackageReference Include="LakeUI" Version="5.508.0" />
     <Compile Include="../RepositoryPaths.cs" Link="RepositoryPaths.cs" />
   </ItemGroup>
 </Project>

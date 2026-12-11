@@ -17,7 +17,11 @@ Namespace videoenhancer
 
     Public Partial Class PluginPanel
 
-        Private Const UpscaleContentHeight As Integer = 744
+        Private Const WorkbenchControlHeight As Integer = LakeParameterFormStandard.ControlHeight
+        Private Const WorkbenchRowHeight As Integer = LakeParameterFormStandard.FieldRowHeight
+        Private Const WorkbenchFieldTop As Integer = LakeParameterFormStandard.FieldTop
+        Private Const WorkbenchColumnGap As Integer = LakeParameterFormStandard.ColumnGap
+        Private Const WorkbenchEditorWidth As Integer = LakeParameterFormStandard.EditorWidth
         Private _environmentCheckCompleted As Boolean = False
         Private ReadOnly _environmentCheckSync As New Object()
         Private _environmentCheckCancellation As System.Threading.CancellationTokenSource
@@ -26,7 +30,6 @@ Namespace videoenhancer
         Private ReadOnly _lblMaster As New HtmlColorLabel()
         Private ReadOnly _cmbModel As New WheelLockedComboBox()
         Private ReadOnly _cmbInterp As New WheelLockedComboBox()
-        Private ReadOnly _lblExe As New HtmlColorLabel()
         Private ReadOnly _lblStatus As New HtmlColorLabel()
         Private ReadOnly _switchUpscale As New LakeUI.BooleanSwitch()
         Private ReadOnly _switchUpscaleHalf As New LakeUI.BooleanSwitch()
@@ -60,13 +63,9 @@ Namespace videoenhancer
         Private ReadOnly _cmbRtxQuality As New WheelLockedComboBox()
         Private _upscaleModelField As Control
         Private _upscaleTileField As Control
-        Private _upscaleTileHint As LakeTextLabel
         Private _rtxTargetField As Control
         Private _rtxQualityField As Control
-        Private _rtxHdrContrastField As Control
-        Private _rtxHdrSaturationField As Control
-        Private _rtxHdrMiddleGrayField As Control
-        Private _rtxHdrMaxLuminanceField As Control
+        Private _rtxSectionHeading As HtmlColorLabel
         Private _syncingMaster As Boolean = False
         Private _syncingBackend As Boolean = False
         Private _syncingInterpBackend As Boolean = False
@@ -77,6 +76,8 @@ Namespace videoenhancer
         Private _syncingProcessOrder As Boolean = False
         Private _syncingSwitch As Boolean = False
         Private _syncingInterpSwitch As Boolean = False
+        ' 探针可注入确认结果；正常运行始终使用阻塞式 LakeUI 确认框。
+        Private _basicVsrConflictConfirm As Func(Of String, Boolean)
         Private _syncingUpscaleHalfSwitch As Boolean = False
         Private _syncingInterpHalfSwitch As Boolean = False
         Private _syncingRtxHdrSwitch As Boolean = False
@@ -95,8 +96,6 @@ Namespace videoenhancer
         Private _interpModelMenu As ModernContextMenu
         Private _modelMenuToolTipController As ModelMenuToolTipController
 
-        Private _upscaleRoot As DpiLayoutPanel
-        Private _upscaleRootSyncPending As Boolean
         Public Function TryEnable(exePath As String, Optional silent As Boolean = False) As Boolean
             Try
                 Dim canonicalExe = PluginConfig.ResolveInstalledExePath()
@@ -178,6 +177,14 @@ Namespace videoenhancer
                 ShowStatus("请先开启「插件总开关」", True)
                 Return
             End If
+            Dim conflictResolution = ResolveBasicVsrUpscaleConflict(_switchUpscale.Checked)
+            If conflictResolution = BasicVsrConflictResolution.Cancelled Then
+                _syncingSwitch = True
+                _switchUpscale.Checked = False
+                _syncingSwitch = False
+                ShowStatus("已取消切换：补帧保持开启。", False)
+                Return
+            End If
             _config.UpscaleEnabled = _switchUpscale.Checked
             ' 开启超分：CUDA 模式下放大模型列表切换为 models 下的 .pth 模型（空列表时自动回退 ncnn）
             If _switchUpscale.Checked AndAlso (_config.Backend = "cuda" OrElse _config.Backend = "tensorrt" OrElse _config.Backend = "onnx" OrElse _config.Backend = "flashvsr") Then
@@ -200,6 +207,14 @@ Namespace videoenhancer
                 _switchInterp.Checked = False
                 _syncingInterpSwitch = False
                 ShowStatus("请先开启「插件总开关」", True)
+                Return
+            End If
+            Dim conflictResolution = ResolveBasicVsrInterpConflict(_switchInterp.Checked)
+            If conflictResolution = BasicVsrConflictResolution.Cancelled Then
+                _syncingInterpSwitch = True
+                _switchInterp.Checked = False
+                _syncingInterpSwitch = False
+                ShowStatus("已取消切换：视频超分保持开启。", False)
                 Return
             End If
             _config.InterpEnabled = _switchInterp.Checked
@@ -477,11 +492,11 @@ Namespace videoenhancer
             End If
         End Sub
 
-        ''' <summary>工作台使用 LakeUI 5.201 的渲染事务和透明布局呈现。</summary>
+        ''' <summary>插件固定使用 LakeUI 5.501 的渲染事务和透明布局呈现。</summary>
         Private Shared Function LakeUiScrollTransactionsAvailable() As Boolean
             Try
                 Dim version = GetType(ModernPanel).Assembly.GetName().Version
-                Return version IsNot Nothing AndAlso version.Major = 5 AndAlso version.Minor >= 201
+                Return version IsNot Nothing AndAlso version.Major = 5 AndAlso version.Minor >= 501
             Catch
                 Return False
             End Try
@@ -506,7 +521,7 @@ Namespace videoenhancer
                 .ForeColor = UiDanger,
                 .TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft,
                 .Text = "<font color=#EB5D5D><b>无法加载视频超分插件</b></font><br/>" &
-                        "<font color=#C0C0C0>需要升级 3FUI/LakeUI 5.201 或更新的 5.x 版本后才能继续使用。</font>"
+                        "<font color=#C0C0C0>需要升级 3FUI/LakeUI 5.501 或更新的 5.x 版本后才能继续使用。</font>"
             }
             ModernPanel1.Controls.Add(message)
             Controls.Add(ModernPanel1)
@@ -629,7 +644,9 @@ Namespace videoenhancer
                                 Dim relative = Path.GetRelativePath(modelDir, p).Replace(Convert.ToChar(92), "/"c)
                                 If relative.StartsWith("Frame-Interpolation/", StringComparison.OrdinalIgnoreCase) OrElse
                                    relative.StartsWith("RIFE/", StringComparison.OrdinalIgnoreCase) Then Continue For
-                                If relative.StartsWith("TensorRT-Cache/", StringComparison.OrdinalIgnoreCase) Then Continue For
+                                If relative.StartsWith("Engine-Cache/", StringComparison.OrdinalIgnoreCase) OrElse
+                                   relative.StartsWith("TensorRT-Cache/", StringComparison.OrdinalIgnoreCase) OrElse
+                                   relative.StartsWith("TensorRT-Personalized/", StringComparison.OrdinalIgnoreCase) Then Continue For
                                 Dim n = Path.ChangeExtension(relative, Nothing)
                                 If Not String.IsNullOrWhiteSpace(n) AndAlso Not models.Contains(n, StringComparer.OrdinalIgnoreCase) Then models.Add(n)
                             Next
@@ -786,10 +803,25 @@ Namespace videoenhancer
                 SyncInterpSwitchFromConfig()
                 Return
             End If
+            Dim closesInterp = False
+            If backend = "basicvsrpp" AndAlso _config.UpscaleEnabled AndAlso _config.InterpEnabled Then
+                Dim prompt = "BasicVSR++ 不支持视频超分与补帧同时开启。" & Environment.NewLine &
+                    "要关闭「补帧」并切换到 BasicVSR++ 吗？"
+                If Not ConfirmBasicVsrConflict(prompt) Then
+                    _syncingBackend = True
+                    Try
+                        SyncBackendCombo()
+                    Finally
+                        _syncingBackend = False
+                    End Try
+                    ShowStatus("已取消切换：保留当前后端与补帧。", False)
+                    Return
+                End If
+                closesInterp = True
+            End If
             _config.Backend = backend
-            If backend = "basicvsrpp" Then
+            If closesInterp Then
                 _config.InterpEnabled = False
-                _config.InterpModel = ""
             ElseIf backend = "rtxvsr" AndAlso _config.InterpEnabled Then
                 _config.ProcessOrder = "interp-first"
             End If
@@ -814,7 +846,7 @@ Namespace videoenhancer
                 If(backend = "cuda",
                 "CUDA（PyTorch）：超分用 models 下的权重，补帧用 Frame-Interpolation 下的权重",
                 "NCNN（Vulkan）"))))))
-            ShowStatus("推理方式：" & modeText, False)
+            ShowStatus("推理方式：" & modeText & If(closesInterp, "；已关闭冲突的补帧", ""), False)
         End Sub
 
         ''' <summary>"补帧倍率"选择：保存倍率，后端会按该倍率直接生成目标帧率。</summary>
@@ -1050,7 +1082,7 @@ Namespace videoenhancer
         Private Shared Function CreateOfficialSectionHeading(title As String, description As String) As HtmlColorLabel
             Dim headingText = $"<span style=""font-size:13; color:Silver"">{EscapeHtml(title)}</span>"
             If Not String.IsNullOrWhiteSpace(description) Then
-                headingText &= "   " & EscapeHtml(description)
+                headingText &= "   " & EscapeHtml(TrimDescriptionPeriod(description))
             End If
             Return New HtmlColorLabel With {
                 .Dock = DockStyle.Fill,
@@ -1133,7 +1165,7 @@ Namespace videoenhancer
 
         Private Shared Function ProcessOrderValue(item As Object) As String
             Dim text = If(item Is Nothing, "", item.ToString())
-            Return If(text.Contains("速度", StringComparison.Ordinal), "interp-first", "upscale-first")
+            Return If(text.Contains("先补帧", StringComparison.Ordinal), "interp-first", "upscale-first")
         End Function
 
         Private Shared Sub ConfigureSecondaryButton(button As ModernButton)
@@ -1296,125 +1328,250 @@ Namespace videoenhancer
             UpdateAdvancedControlState()
         End Sub
 
-        ''' <summary>让超分页的固定内容根节点跟随宿主实际宽度变化。</summary>
-        Private Sub SyncUpscaleRootBounds()
-            Dim root = _upscaleRoot
-            If root Is Nothing OrElse root.IsDisposed OrElse
-               _pageUpscale Is Nothing OrElse _pageUpscale.IsDisposed Then Return
-            ' 使用页面实际视口；取各层旧宽度的最大值会让缩小时的内容越过背景表面。
-            ' 宿主 Dock 的中间尺寸在布局完成后的延迟同步中收敛。
-            Dim availableWidth = _pageUpscale.ClientSize.Width
-            Dim width = Math.Max(0, availableWidth - root.ScaleX(_pageUpscale.ScrollBarWidth + 2))
-            Dim contentHeight = root.ScaleY(UpscaleContentHeight)
-            ' ModernPanel 会在滚动时把子控件移动到负的 Top/Left。这里只能同步尺寸，
-            ' 不能无条件把位置重置为 0，否则 LakeUI 会把当前位置重新记录为设计坐标，
-            ' 下一次回到顶部时就会在内容上方留下一大片空白。
-            Dim rootLeft As Integer = root.Left
-            Dim rootTop As Integer = root.Top
-            If _pageUpscale.VerticalScrollOffset <= 0 AndAlso rootTop <> 0 Then rootTop = 0
-            If _pageUpscale.HorizontalScrollOffset <= 0 AndAlso rootLeft <> 0 Then rootLeft = 0
-            If root.Left <> rootLeft OrElse root.Top <> rootTop OrElse root.Width <> width OrElse root.Height <> contentHeight Then
-                root.SetBounds(rootLeft, rootTop, width, contentHeight)
-            End If
-        End Sub
+        Private Shared Function CreateWorkbenchSectionHeading(title As String, description As String) As HtmlColorLabel
+            Return New HtmlColorLabel With {
+                .AutoSize = False,
+                .Dock = DockStyle.Top,
+                .Height = LakeParameterFormStandard.SectionHeight,
+                .Margin = New Padding(2),
+                .Padding = New Padding(0, LakeParameterFormStandard.SectionTopPadding, 0, 0),
+                .BackColor = Color.Transparent,
+                .BackColor1 = Color.Transparent,
+                .BorderSize = 0,
+                .ForeColor = Color.FromArgb(120, 255, 255, 255),
+                .TextAlign = HtmlColorLabel.TextAlignEnum.TopLeft,
+                .Text = $"<span style=""font-size:13; color:Silver"">{EscapeHtml(title)}</span>" &
+                        If(String.IsNullOrWhiteSpace(description), "",
+                           "   <span style=""color:#B1BCCA"">" &
+                           EscapeHtml(TrimDescriptionPeriod(description)) & "</span>")
+            }
+        End Function
 
-        ''' <summary>在宿主完成 TabControl/插件面板布局后补一次宽度同步。</summary>
-        Private Sub QueueUpscaleRootBounds()
-            If _upscaleRoot Is Nothing OrElse _upscaleRootSyncPending OrElse IsDisposed Then Return
-            If Not IsHandleCreated Then Return
-            _upscaleRootSyncPending = True
+        Private Shared Function TrimDescriptionPeriod(text As String) As String
+            If String.IsNullOrEmpty(text) Then Return ""
+            Return text.TrimEnd("。"c)
+        End Function
+
+        ''' <summary>每页首组标题从内容顶端开始，不再沿用后续分组的 20 DIP 顶部留白。</summary>
+        Private Shared Function CreateWorkbenchLeadHeading(title As String, description As String) As HtmlColorLabel
+            Dim heading = CreateWorkbenchSectionHeading(title, description)
+            heading.Height = LakeParameterFormStandard.PageLeadHeight
+            heading.Padding = Padding.Empty
+            Return heading
+        End Function
+
+        Private Shared Function CreateWorkbenchHint(text As String) As HtmlColorLabel
+            Return New HtmlColorLabel With {
+                .AutoSize = False,
+                .Dock = DockStyle.None,
+                .Margin = Padding.Empty,
+                .Padding = New Padding(10, 0, 0, 0),
+                .Font = New Font("Microsoft YaHei UI", 9.0F),
+                .BackColor = Color.Transparent,
+                .BackColor1 = Color.Transparent,
+                .BorderSize = 0,
+                .ForeColor = Color.FromArgb(120, 255, 255, 255),
+                .TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft,
+                .Text = text
+            }
+        End Function
+
+        Private Shared Sub AddWorkbenchStack(page As ModernPanel, ParamArray blocks As Control())
+            If page Is Nothing OrElse blocks Is Nothing Then Return
+            page.SuspendLayout()
             Try
-                BeginInvoke(New Action(
-                    Sub()
-                        _upscaleRootSyncPending = False
-                        If IsDisposed OrElse Disposing Then Return
-                        SyncUpscaleRootBounds()
-                        ' 拉伸期间 GPU 背景可能先于宿主的新尺寸提交；布局稳定后使整条背景链失效。
-                        Dim source As Control = Nothing
-                        If ModernPanel1.TryGetBackgroundSource(source) AndAlso source IsNot Nothing AndAlso Not source.IsDisposed Then
-                            source.Invalidate()
-                        End If
-                        ModernPanel1.Invalidate(True)
-                    End Sub))
-            Catch
-                _upscaleRootSyncPending = False
+                For index = blocks.Length - 1 To 0 Step -1
+                    Dim block = blocks(index)
+                    If block Is Nothing Then Continue For
+                    block.Dock = DockStyle.Top
+                    page.Controls.Add(block)
+                Next
+            Finally
+                page.ResumeLayout(True)
             End Try
         End Sub
 
-        Private Sub BuildOfficialUpscalePage()
-            _pageUpscale.Dock = DockStyle.Fill
-            _pageUpscale.BackColor = Color.Transparent
-            _pageUpscale.BackColor1 = Color.Transparent
-            _pageUpscale.BorderSize = 0
-            _pageUpscale.Padding = Padding.Empty
-            ' 使用 LakeUI ModernPanel 原生滚动，避免 WinForms 白色非客户区滚动条。
-            _pageUpscale.AutoScroll = False
-            _pageUpscale.LayoutMode = ModernPanel.LayoutModeEnum.Absolute
-            _pageUpscale.ScrollBarMode = ModernPanel.ScrollMode.Vertical
-            _pageUpscale.ScrollBarWidth = 10
-            _pageUpscale.ScrollBarTrackColor = UiSurface
-            _pageUpscale.ScrollBarThumbColor = UiScrollThumb
-            _pageUpscale.ScrollBarThumbHoverColor = UiScrollThumbHover
-            _pageUpscale.VerticalScrollStep = 48
-            _pageUpscale.AllowDrop = True
-            AddHandler _pageUpscale.DragEnter, AddressOf OnImageDragEnter
-            AddHandler _pageUpscale.DragDrop, AddressOf OnImageDragDrop
+        Private Shared Sub StabilizeWorkbenchRow(row As ModernHorizontalPanel)
+            If row Is Nothing Then Return
+            Dim apply =
+                Sub()
+                    Dim desired = CInt(Math.Round(WorkbenchRowHeight * CDbl(row.LayoutScale.Height)))
+                    If row.Height <> desired Then row.Height = desired
+                End Sub
+            AddHandler row.SizeChanged, Sub(sender, e) apply()
+            AddHandler row.DpiChangedAfterParent, Sub(sender, e) apply()
+            AddHandler row.ParentChanged, Sub(sender, e) apply()
+            apply()
+        End Sub
 
-            ' 根容器保持固定内容高度；窗口较小时由页面滚动承载。
-            ' 横向由一次性的宿主布局同步，避免 LakeUI 自定义 Dock/Anchor 布局重入。
-            ' 滚动根及其 V5 子控件使用稳定的 ModernPanel1 背景源。
-            ' 位置变化和透明背景重新取景由 SmoothScrollPanel 的渲染事务统一提交。
-            ' 宽度由 SyncUpscaleRootBounds 明确提交；不使用 Anchor.Right，
-            ' 避免 WinForms 默认布局恢复创建时的窄尺寸。
-            Dim root As New GpuScrollContentPanel With {
-                .Dock = DockStyle.None,
-                .Anchor = AnchorStyles.Top Or AnchorStyles.Left,
-                .AutoSize = False,
-                .MinimumSize = New Size(0, UpscaleContentHeight),
-                .Height = UpscaleContentHeight,
-                .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent,
-                .LayoutMode = ModernPanel.LayoutModeEnum.Absolute,
-                .ScrollBarMode = ModernPanel.ScrollMode.None,
-                .BorderSize = 0,
+        Private Shared Function CreateWorkbenchFieldRow(editor As Control, hintControl As HtmlColorLabel,
+                                                       hintText As String,
+                                                       Optional editorWidth As Integer = WorkbenchEditorWidth) As ModernHorizontalPanel
+            ' 3FUI 的说明文字紧跟控件单元格，只靠 2 DIP Margin 与 10 DIP Padding 留白。
+            Dim row As New ModernHorizontalPanel(CSng(editorWidth), 0.0F, -1.0F) With {
+                .Dock = DockStyle.Top,
+                .Height = WorkbenchRowHeight,
                 .Margin = Padding.Empty,
                 .Padding = Padding.Empty,
-                .AllowDrop = True
+                .ContentTop = WorkbenchFieldTop
             }
-            _upscaleRoot = root
-            AddHandler _pageUpscale.ClientSizeChanged, Sub(sender, e) SyncUpscaleRootBounds()
-            AddHandler _pageUpscale.SizeChanged, Sub(sender, e) SyncUpscaleRootBounds()
-            AddHandler _pageUpscale.Layout, Sub(sender, e) SyncUpscaleRootBounds()
-            AddHandler _pageUpscale.VisibleChanged, Sub(sender, e) SyncUpscaleRootBounds()
-            AddHandler _tabs.ClientSizeChanged, Sub(sender, e) SyncUpscaleRootBounds()
-            AddHandler _tabs.Layout, Sub(sender, e) SyncUpscaleRootBounds()
-            AddHandler root.DragEnter, AddressOf OnImageDragEnter
-            AddHandler root.DragDrop, AddressOf OnImageDragDrop
-            ' 页面第一次构建时 ClientSize 可能还是宿主的初始窄尺寸；等 TabControl
-            ' 完成布局后必须同步根面板宽度，否则所有内容会永久停留在左半边。
-            SyncUpscaleRootBounds()
+            editor.AutoSize = False
+            editor.Dock = DockStyle.None
+            editor.MinimumSize = New Size(0, WorkbenchControlHeight)
+            editor.Margin = Padding.Empty
+            If hintControl Is Nothing Then
+                hintControl = CreateWorkbenchHint(hintText)
+            Else
+                hintControl.Text = hintText
+            End If
+            hintControl.AutoSize = False
+            hintControl.Dock = DockStyle.None
+            hintControl.Margin = New Padding(2, 0, 0, 0)
+            hintControl.Padding = New Padding(10, 0, 0, 0)
+            hintControl.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
+            row.AddColumn(editor, 0)
+            row.AddColumn(hintControl, 2)
+            StabilizeWorkbenchRow(row)
+            Return row
+        End Function
 
-            ConfigureDpiSwitch(_switchMaster)
-            _switchMaster.Checked = _config.Enabled
-            AddHandler _switchMaster.CheckedChanged, AddressOf OnMasterSwitchChanged
-            AddWorkbenchRow(root, BuildOfficialModeHeader(
-                "插件总开关", "", _switchMaster, _lblMaster), 0, 32)
+        Private Shared Function CreateWorkbenchFullWidthRow(editor As Control) As ModernHorizontalPanel
+            Dim row As New ModernHorizontalPanel(-1.0F) With {
+                .Dock = DockStyle.Top,
+                .Height = WorkbenchRowHeight,
+                .Margin = Padding.Empty,
+                .Padding = Padding.Empty,
+                .ContentTop = WorkbenchFieldTop
+            }
+            editor.AutoSize = False
+            editor.Dock = DockStyle.None
+            editor.MinimumSize = New Size(0, WorkbenchControlHeight)
+            editor.Margin = Padding.Empty
+            row.AddColumn(editor, 0)
+            StabilizeWorkbenchRow(row)
+            Return row
+        End Function
 
-            Dim exeRow As New ModernHorizontalPanel(108.0F, CSng(UiColumnGap), -1.0F)
-            Dim exeCaption = CreateOfficialCaption("固定处理程序")
-            exeCaption.TextAlign = ContentAlignment.MiddleLeft
-            exeCaption.Padding = New Padding(8, 0, 0, 0)
-            _lblExe.AutoSize = False
-            _lblExe.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            _lblExe.ForeColor = UiText
-            exeRow.AddColumn(exeCaption, 0)
-            exeRow.AddColumn(CreateOfficialValueBox(_lblExe), 2)
-            AddWorkbenchRow(root, exeRow, 32, UiRowHeight)
-            AddWorkbenchRow(root, CreateOfficialSeparator(), 68, 16)
+        ''' <summary>
+        ''' 非工作台模块共用 42 DIP 字段/操作行。内容从 10 DIP 开始，
+        ''' 32 DIP 编辑器与 28 DIP 动作按钮都在同一垂直基线上对齐。
+        ''' </summary>
+        Private Shared Function CreateModuleRow(ParamArray columns As Single()) As ModernHorizontalPanel
+            Dim row As New ModernHorizontalPanel(columns) With {
+                .Dock = DockStyle.Top,
+                .Height = LakeParameterFormStandard.FieldRowHeight,
+                .Margin = Padding.Empty,
+                .Padding = Padding.Empty,
+                .ContentTop = LakeParameterFormStandard.FieldTop
+            }
+            StabilizeWorkbenchRow(row)
+            Return row
+        End Function
 
-            AddWorkbenchRow(root, CreateOfficialSectionHeading(
-                "视频处理", "超分与补帧可同时开启；默认按画质优先先超分、再补帧"), 92, 32)
+        Private Shared Sub ConfigureWorkbenchCombo(combo As ModernComboBox, prefix As String,
+                                                   tone As LakeParameterTone)
+            ConfigureCombo(combo)
+            ConfigureWorkbenchComboStyle(combo, prefix, LakeParameterFormStandard.ToneColor(tone))
+        End Sub
 
+        Private Shared Sub ConfigureWorkbenchModelSelector(combo As ModernComboBox, prefix As String,
+                                                           tone As LakeParameterTone)
+            ConfigureModelSelector(combo)
+            ConfigureWorkbenchComboStyle(combo, prefix, LakeParameterFormStandard.ToneColor(tone))
+            combo.DropDownAnimationDuration = 0
+        End Sub
+
+        Private Shared Sub ConfigureWorkbenchComboStyle(combo As ModernComboBox, prefix As String,
+                                                        prefixColor As Color)
+            combo.PrefixText = prefix
+            combo.PrefixForeColor = prefixColor
+            combo.PrefixGap = 10
+            combo.Padding = New Padding(10, 0, 10, 0)
+            combo.BackColor1 = Color.FromArgb(40, 220, 220, 220)
+            combo.BackColor2 = Color.FromArgb(40, 220, 220, 220)
+            combo.HoverBackColor1 = Color.FromArgb(60, 220, 220, 220)
+            combo.HoverBackColor2 = Color.FromArgb(60, 220, 220, 220)
+            combo.PressedBackColor1 = Color.FromArgb(80, 220, 220, 220)
+            combo.PressedBackColor2 = Color.FromArgb(80, 220, 220, 220)
+            combo.BorderSize = 0
+            combo.BorderColorFocus = Color.FromArgb(80, 220, 220, 220)
+            combo.DropDownMode = ModernComboBox.DropDownDisplayMode.Overlay
+            combo.DropDownPadding = New Padding(10)
+            combo.DropDownBackdropMode = PopupBackdropMode.Auto
+            combo.DropDownBackdropBlurRadius = 30
+            combo.DropDownBackdropBlurPasses = 2
+            combo.DropDownHoverColor = Color.FromArgb(20, 220, 220, 220)
+            combo.DropDownSelectedColor = Color.FromArgb(40, 220, 220, 220)
+            combo.DropDownSelectedForeColor = Color.White
+            combo.WaterTextForeColor = Color.FromArgb(120, 255, 255, 255)
+            combo.ToolTipPadding = New Padding(15)
+        End Sub
+
+        Private Shared Function CreateWorkbenchValueBox(valueControl As Control) As ModernPanel
+            Dim box As New ModernPanel With {
+                .Dock = DockStyle.None,
+                .Margin = Padding.Empty,
+                .Padding = New Padding(10, 0, 10, 0),
+                .BackColor = Color.Transparent,
+                .BackColor1 = Color.FromArgb(40, 220, 220, 220),
+                .BorderColor = Color.Transparent,
+                .BorderSize = 0,
+                .BorderRadius = 10
+            }
+            valueControl.Dock = DockStyle.Fill
+            valueControl.Margin = Padding.Empty
+            box.Controls.Add(valueControl)
+            Dim label = TryCast(valueControl, HtmlColorLabel)
+            If label IsNot Nothing Then label.BackgroundSource = box
+            Return box
+        End Function
+
+        Private Shared Sub ConfigureWorkbenchPage(page As ModernPanel)
+            If page Is Nothing Then Return
+            page.Dock = DockStyle.Fill
+            page.BackColor = Color.Transparent
+            page.BackColor1 = Color.Transparent
+            page.BorderColor = Color.Transparent
+            page.BorderSize = 0
+            page.Padding = New Padding(LakeParameterFormStandard.PagePadding,
+                LakeParameterFormStandard.PageTopInset,
+                LakeParameterFormStandard.PagePadding,
+                LakeParameterFormStandard.PagePadding)
+            page.AutoScroll = False
+            page.LayoutMode = ModernPanel.LayoutModeEnum.Absolute
+            page.ScrollBarMode = ModernPanel.ScrollMode.None
+            page.ScrollBarWidth = 8
+            page.ScrollBarTrackColor = Color.Transparent
+            page.ScrollBarThumbColor = Color.Transparent
+            page.ScrollBarThumbHoverColor = Color.Transparent
+        End Sub
+
+        Private Shared Function CreateWorkbenchModeRow(title As String, description As String,
+                                                       switchControl As LakeUI.BooleanSwitch,
+                                                       stateControl As Control,
+                                                       Optional halfSwitch As LakeUI.BooleanSwitch = Nothing,
+                                                       Optional stateWidth As Single = 112.0F) As Control
+            Dim row = DirectCast(BuildOfficialModeHeader(title, description, switchControl, stateControl,
+                                                        halfSwitch, stateWidth), ModernHorizontalPanel)
+            row.Dock = DockStyle.Top
+            row.Height = WorkbenchRowHeight
+            row.Margin = Padding.Empty
+            row.Padding = Padding.Empty
+            row.ContentTop = WorkbenchFieldTop
+            StabilizeWorkbenchRow(row)
+            Return row
+        End Function
+
+        Private Sub BuildOfficialWorkbenchPages()
+            BuildUpscaleSettingsPage()
+            BuildInterpolationSettingsPage()
+            BuildHdrSettingsPage()
+            UpdateModeStateLabels()
+            UpdateAdvancedControlState()
+        End Sub
+
+        Private Sub BuildUpscaleSettingsPage()
+            ConfigureWorkbenchPage(_pageUpscale)
             ConfigureDpiSwitch(_switchUpscale)
             ConfigureDpiSwitch(_switchUpscaleHalf)
             _switchUpscale.Checked = _config.UpscaleEnabled
@@ -1422,27 +1579,33 @@ Namespace videoenhancer
             _switchUpscale.Enabled = _config.Enabled
             AddHandler _switchUpscale.CheckedChanged, AddressOf OnUpscaleSwitchChanged
             AddHandler _switchUpscaleHalf.CheckedChanged, AddressOf OnUpscaleHalfSwitchChanged
-            Dim upscaleHeader = BuildOfficialModeHeader(
-                "视频超分", "", _switchUpscale, _lblSwitch, _switchUpscaleHalf)
+            Dim modeRow = CreateWorkbenchModeRow(
+                "视频超分", "可独立于补帧开启", _switchUpscale, _lblSwitch, _switchUpscaleHalf)
+
             _cmbBackend.WaterText = "选择推理方式…"
-            ConfigureCombo(_cmbBackend)
-            _cmbBackend.Items.Add("NCNN (Vulkan)")
-            _cmbBackend.Items.Add("CUDA (PyTorch)")
-            _cmbBackend.Items.Add("TensorRT (NVIDIA)")
+            ConfigureWorkbenchCombo(_cmbBackend, "推理后端", LakeParameterTone.Inference)
+            ' 参考页的控件只显示稳定短名，后端说明由分组标题和背板提示承载。
+            _cmbBackend.Items.Add("NCNN")
+            _cmbBackend.Items.Add("CUDA")
+            _cmbBackend.Items.Add("TensorRT")
             _cmbBackend.Items.Add("ONNX Runtime")
-            _cmbBackend.Items.Add("FlashVSR (NVIDIA · 视频)")
-            _cmbBackend.Items.Add("BasicVSR++ (NVIDIA · 视频)")
-            _cmbBackend.Items.Add("RTX VSR (NVIDIA RTX Video)")
+            _cmbBackend.Items.Add("FlashVSR")
+            _cmbBackend.Items.Add("BasicVSR++")
+            _cmbBackend.Items.Add("RTX VSR")
             AddHandler _cmbBackend.SelectedIndexChanged, AddressOf OnBackendSelected
+            Dim backendRow = CreateWorkbenchFieldRow(
+                _cmbBackend, Nothing, "默认 NCNN")
+
             _cmbModel.WaterText = "选择放大模型…"
-            ConfigureModelSelector(_cmbModel)
+            ConfigureWorkbenchModelSelector(_cmbModel, "放大模型", LakeParameterTone.Inference)
             AddHandler _cmbModel.DropDownOpened, AddressOf OnModelDropDownOpened
             AddHandler _cmbModel.Click, AddressOf OnModelComboClicked
             AddHandler _cmbModel.SelectedIndexChanged, AddressOf OnModelSelected
-            Dim upscaleBackendField = CreateOfficialField("推理后端", _cmbBackend)
-            _upscaleModelField = CreateOfficialField("放大模型", _cmbModel, 0)
+            _upscaleModelField = CreateWorkbenchFieldRow(
+                _cmbModel, Nothing, "悬停可查看完整模型标识")
+
             _cmbTileSize.WaterText = "RVE 默认（0）"
-            ConfigureCombo(_cmbTileSize)
+            ConfigureWorkbenchCombo(_cmbTileSize, "分块尺寸", LakeParameterTone.Transform)
             _cmbTileSize.Items.Add("RVE 默认（0）")
             _cmbTileSize.Items.Add("128 px")
             _cmbTileSize.Items.Add("256 px")
@@ -1451,89 +1614,92 @@ Namespace videoenhancer
             _cmbTileSize.Items.Add("768 px")
             _cmbTileSize.Items.Add("1024 px")
             AddHandler _cmbTileSize.SelectedIndexChanged, AddressOf OnTileSizeSelected
-            _upscaleTileField = CreateOfficialField("超分分块尺寸", _cmbTileSize)
-            _upscaleTileHint = CreateOfficialCaption("0=RVE默认；越小越省显存但更慢", UiTextMuted)
-            _upscaleTileHint.TextAlign = ContentAlignment.BottomLeft
-            _upscaleTileHint.Margin = Padding.Empty
+            _upscaleTileField = CreateWorkbenchFieldRow(
+                _cmbTileSize, Nothing, "越小越省显存")
+
             ConfigureOutputScaleCombo(_cmbOutputScale)
-            _outputScaleField = CreateOfficialField("输出倍率", _cmbOutputScale)
-            _outputScaleHint = CreateOfficialCaption("原生推理倍率", UiTextMuted)
-            _outputScaleHint.TextAlign = ContentAlignment.MiddleLeft
-            _outputScaleHint.Padding = New Padding(0, UiFieldEditorTop, 0, 5)
+            ConfigureWorkbenchComboStyle(
+                _cmbOutputScale, "输出倍率", LakeParameterFormStandard.ToneColor(LakeParameterTone.Transform))
+            _outputScaleHint = CreateOfficialCaption("原生推理倍率", UiTextSecondary)
+            _outputScaleField = CreateWorkbenchFieldRow(_cmbOutputScale, _outputScaleHint, "原生推理倍率")
 
             _cmbRtxTarget.WaterText = "选择目标分辨率…"
-            ConfigureCombo(_cmbRtxTarget)
+            ConfigureWorkbenchCombo(_cmbRtxTarget, "RTX 规格", LakeParameterTone.Hdr)
             For Each target In New String() {"1x 原尺寸", "1.5x", "2x", "3x", "4x", "1080p", "1440p", "2160p", "4320p"}
                 _cmbRtxTarget.Items.Add(target)
             Next
             AddHandler _cmbRtxTarget.SelectedIndexChanged, AddressOf OnRtxTargetSelected
+            _rtxTargetField = CreateWorkbenchFieldRow(
+                _cmbRtxTarget, Nothing, "仅 RTX VSR 生效")
+
             _cmbRtxQuality.WaterText = "质量 3"
-            ConfigureCombo(_cmbRtxQuality)
+            ConfigureWorkbenchCombo(_cmbRtxQuality, "RTX 质量", LakeParameterTone.Hdr)
             For quality = 1 To 4 : _cmbRtxQuality.Items.Add("质量 " & quality) : Next
             AddHandler _cmbRtxQuality.SelectedIndexChanged, AddressOf OnRtxQualitySelected
-            _rtxTargetField = CreateOfficialField("RTX 输出规格", _cmbRtxTarget)
-            _rtxQualityField = CreateOfficialField("RTX VSR 质量", _cmbRtxQuality)
+            _rtxQualityField = CreateWorkbenchFieldRow(
+                _cmbRtxQuality, Nothing, "越高越慢")
 
-            ConfigureDpiSwitch(_switchRtxHdr)
-            _syncingRtxHdrSwitch = True
-            _switchRtxHdr.Checked = _config.RtxHdrEnabled
-            _syncingRtxHdrSwitch = False
-            _switchRtxHdr.Enabled = _config.Enabled
-            AddHandler _switchRtxHdr.CheckedChanged, AddressOf OnRtxHdrSwitchChanged
-            Dim hdrHeader = BuildOfficialModeHeader(
-                "HDR 映射", "", _switchRtxHdr, _lblSwitchRtxHdr, stateWidth:=180.0F)
-            _cmbRtxHdrMode.Items.Add("RTX Video HDR")
-            _cmbRtxHdrMode.SelectedIndex = 0
-            ConfigureCombo(_cmbRtxHdrMode)
-            _cmbRtxHdrMode.Enabled = _config.Enabled AndAlso _config.RtxHdrEnabled
-            Dim hdrModeField = CreateOfficialField("HDR 处理方式", _cmbRtxHdrMode)
-            ConfigureRtxHdrNumeric(_numRtxHdrContrast, 0, 200, _config.RtxHdrContrast, 1)
-            ConfigureRtxHdrNumeric(_numRtxHdrSaturation, 0, 200, _config.RtxHdrSaturation, 1)
-            ConfigureRtxHdrNumeric(_numRtxHdrMiddleGray, 10, 100, _config.RtxHdrMiddleGray, 1)
-            ConfigureRtxHdrNumeric(_numRtxHdrMaxLuminance, 400, 2000, _config.RtxHdrMaxLuminance, 10)
-            AddHandler _numRtxHdrContrast.ValueChanged, AddressOf OnRtxHdrContrastChanged
-            AddHandler _numRtxHdrSaturation.ValueChanged, AddressOf OnRtxHdrSaturationChanged
-            AddHandler _numRtxHdrMiddleGray.ValueChanged, AddressOf OnRtxHdrMiddleGrayChanged
-            AddHandler _numRtxHdrMaxLuminance.ValueChanged, AddressOf OnRtxHdrMaxLuminanceChanged
-            _rtxHdrContrastField = CreateOfficialField("对比度（0-200）", _numRtxHdrContrast, 8)
-            _rtxHdrSaturationField = CreateOfficialField("饱和度（0-200）", _numRtxHdrSaturation, 8)
-            _rtxHdrMiddleGrayField = CreateOfficialField("中灰度（10-100）", _numRtxHdrMiddleGray, 8)
-            _rtxHdrMaxLuminanceField = CreateOfficialField("最大亮度（nit，400-2000）", _numRtxHdrMaxLuminance, 12)
+            _rtxSectionHeading = CreateWorkbenchSectionHeading(
+                "RTX VSR", "仅在推理后端选择 RTX VSR 时生效")
+            AddWorkbenchStack(_pageUpscale,
+                CreateWorkbenchLeadHeading(
+                    "超分引擎", "模型按后端过滤；输出倍率与 RTX VSR 在下方设置"),
+                modeRow,
+                backendRow,
+                _upscaleModelField,
+                CreateWorkbenchSectionHeading("输出与显存", "分块影响显存占用，输出倍率决定最终画面尺寸"),
+                _upscaleTileField,
+                _outputScaleField,
+                _rtxSectionHeading,
+                _rtxTargetField,
+                _rtxQualityField)
+        End Sub
+
+        Private Sub BuildInterpolationSettingsPage()
+            ConfigureWorkbenchPage(_pageInterpolation)
             ConfigureDpiSwitch(_switchInterp)
             ConfigureDpiSwitch(_switchInterpHalf)
             _switchInterpHalf.Checked = _config.InterpHalfPrecision
-            If String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) Then
+            If String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) AndAlso
+               _config.UpscaleEnabled AndAlso _config.InterpEnabled Then
                 _config.InterpEnabled = False
                 _config.InterpModel = ""
             End If
             SyncInterpSwitchFromConfig()
             AddHandler _switchInterp.CheckedChanged, AddressOf OnInterpSwitchChanged
             AddHandler _switchInterpHalf.CheckedChanged, AddressOf OnInterpHalfSwitchChanged
-            Dim interpHeader = BuildOfficialModeHeader(
-                "运动补帧", "", _switchInterp, _lblSwitchInterp, _switchInterpHalf)
+            Dim modeRow = CreateWorkbenchModeRow(
+                "运动补帧", "可独立于超分开启", _switchInterp, _lblSwitchInterp, _switchInterpHalf)
+
             _cmbInterpBackend.WaterText = "选择后端…"
-            ConfigureCombo(_cmbInterpBackend)
-            _cmbInterpBackend.Items.Add("CUDA (PyTorch)")
-            _cmbInterpBackend.Items.Add("TensorRT (NVIDIA)")
-            _cmbInterpBackend.Items.Add("NCNN (Vulkan，8bit兼容)")
+            ConfigureWorkbenchCombo(_cmbInterpBackend, "补帧后端", LakeParameterTone.Temporal)
+            _cmbInterpBackend.Items.Add("CUDA")
+            _cmbInterpBackend.Items.Add("TensorRT")
+            _cmbInterpBackend.Items.Add("NCNN（8bit 兼容）")
             AddHandler _cmbInterpBackend.SelectedIndexChanged, AddressOf OnInterpBackendSelected
+            Dim backendRow = CreateWorkbenchFieldRow(
+                _cmbInterpBackend, Nothing, "自动构建 RIFE Engine")
+
             _cmbInterp.WaterText = "选择补帧模型…"
-            ConfigureModelSelector(_cmbInterp)
+            ConfigureWorkbenchModelSelector(_cmbInterp, "补帧模型", LakeParameterTone.Temporal)
             AddHandler _cmbInterp.DropDownOpened, AddressOf OnInterpDropDownOpened
             AddHandler _cmbInterp.Click, AddressOf OnInterpComboClicked
             AddHandler _cmbInterp.SelectedIndexChanged, AddressOf OnInterpModelSelected
+            Dim modelRow = CreateWorkbenchFieldRow(
+                _cmbInterp, Nothing, "RIFE / GMFSS / GIMM")
+
             _cmbFactor.WaterText = "选择倍率…"
-            ConfigureCombo(_cmbFactor)
+            ConfigureWorkbenchCombo(_cmbFactor, "补帧倍率", LakeParameterTone.Temporal)
             _cmbFactor.Items.Add("2 倍")
             _cmbFactor.Items.Add("3 倍")
             _cmbFactor.Items.Add("4 倍")
             _cmbFactor.Items.Add("8 倍")
             AddHandler _cmbFactor.SelectedIndexChanged, AddressOf OnFactorSelected
-            Dim interpBackendField = CreateOfficialField("补帧后端", _cmbInterpBackend)
-            Dim interpModelField = CreateOfficialField("补帧模型", _cmbInterp)
-            Dim interpFactorField = CreateOfficialField("补帧倍率", _cmbFactor, 0)
+            Dim factorRow = CreateWorkbenchFieldRow(
+                _cmbFactor, Nothing, "2 / 3 / 4 / 8 倍")
+
             _cmbSceneThreshold.WaterText = "标准 4.0"
-            ConfigureCombo(_cmbSceneThreshold)
+            ConfigureWorkbenchCombo(_cmbSceneThreshold, "转场阈值", LakeParameterTone.Temporal)
             _cmbSceneThreshold.Items.Add("敏感 1.0")
             _cmbSceneThreshold.Items.Add("较敏感 2.0")
             _cmbSceneThreshold.Items.Add("官方默认 3.5")
@@ -1542,81 +1708,104 @@ Namespace videoenhancer
             _cmbSceneThreshold.Items.Add("很宽松 8.0")
             _cmbSceneThreshold.Items.Add("极宽松 10.0")
             AddHandler _cmbSceneThreshold.SelectedIndexChanged, AddressOf OnSceneThresholdSelected
+            Dim thresholdRow = CreateWorkbenchFieldRow(
+                _cmbSceneThreshold, Nothing, "越高越宽松")
+
             _cmbDynamicOpticalFlow.WaterText = "关闭"
-            ConfigureCombo(_cmbDynamicOpticalFlow)
+            ConfigureWorkbenchCombo(_cmbDynamicOpticalFlow, "动态光流", LakeParameterTone.Temporal)
             _cmbDynamicOpticalFlow.Items.Add("关闭")
             _cmbDynamicOpticalFlow.Items.Add("开启")
             AddHandler _cmbDynamicOpticalFlow.SelectedIndexChanged, AddressOf OnDynamicOpticalFlowSelected
-            Dim interpThresholdField = CreateOfficialField("转场阈值", _cmbSceneThreshold)
-            Dim interpFlowField = CreateOfficialField("动态光流尺度", _cmbDynamicOpticalFlow)
+            Dim flowRow = CreateWorkbenchFieldRow(
+                _cmbDynamicOpticalFlow, Nothing, "仅 CUDA 可用")
 
-            AddWorkbenchRow(root, upscaleHeader, 128, 32)
-            ' 放大模型名称较长（例如 AnimeJaNai...-430K），给模型列保留更多文本区，
-            ' 避免箭头区域遮住名称末尾；后端列仍足以完整显示 TensorRT (NVIDIA)。
-            AddWorkbenchControl(root, upscaleBackendField, 160, UiFieldHeight, 0.0F, 0.38F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, _upscaleModelField, 160, UiFieldHeight, 0.38F, 1.0F)
-            AddWorkbenchControl(root, _rtxTargetField, 160, UiFieldHeight, 0.38F, 1.0F)
-            AddWorkbenchControl(root, _upscaleTileField, 220, UiFieldHeight, 0.0F, 0.28F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, _outputScaleField, 220, UiFieldHeight, 0.28F, 0.50F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, _outputScaleHint, 220, UiFieldHeight, 0.50F, 1.0F)
-            AddWorkbenchControl(root, _rtxQualityField, 220, UiFieldHeight, 0.0F, 0.46F, 0, -UiColumnGap)
-            _upscaleTileHint.Visible = False
-            AddWorkbenchRow(root, hdrHeader, 500, 32)
-            AddWorkbenchControl(root, hdrModeField, 532, UiFieldHeight, 0.0F, 0.46F, 0, -UiColumnGap)
-            ' HDR 原生参数采用两列两行数字输入框；允许键盘输入范围内任意整数。
-            AddWorkbenchControl(root, _rtxHdrContrastField, 592, UiFieldHeight, 0.0F, 0.5F, 0, -4)
-            AddWorkbenchControl(root, _rtxHdrSaturationField, 592, UiFieldHeight, 0.5F, 1.0F, 4, 0)
-            AddWorkbenchControl(root, _rtxHdrMiddleGrayField, 652, UiFieldHeight, 0.0F, 0.5F, 0, -4)
-            AddWorkbenchControl(root, _rtxHdrMaxLuminanceField, 652, UiFieldHeight, 0.5F, 1.0F, 4, 0)
-            AddWorkbenchRow(root, interpHeader, 288, 32)
-            ' 补帧后端的固定选项（尤其是 TensorRT (NVIDIA)）需要在箭头区域前保留
-            ' 足够文本宽度；将窄列从 29% 调整到 34%，模型列仍保留主要空间。
-            AddWorkbenchControl(root, interpBackendField, 320, UiFieldHeight, 0.0F, 0.34F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, interpModelField, 320, UiFieldHeight, 0.34F, 0.80F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, interpFactorField, 320, UiFieldHeight, 0.80F, 1.0F)
-            AddWorkbenchControl(root, interpThresholdField, 380, UiFieldHeight, 0.0F, 0.34F, 0, -UiColumnGap)
-            AddWorkbenchControl(root, interpFlowField, 380, UiFieldHeight, 0.34F, 0.80F, 0, -UiColumnGap)
-
-            Dim orderRow As New ModernHorizontalPanel(112.0F, -54.0F, -46.0F) With {
-                .Margin = Padding.Empty
-            }
-            Dim orderCaption = CreateOfficialCaption("组合处理顺序")
-            orderCaption.AutoSize = False
-            orderCaption.Dock = DockStyle.Fill
-            orderCaption.TextAlign = ContentAlignment.MiddleLeft
-            _cmbProcessOrder.Items.Add("画质优先：先超分，再补帧")
-            _cmbProcessOrder.Items.Add("速度/算力优先：先补帧，再超分")
-            _cmbProcessOrder.SelectedIndex = If(String.Equals(_config.ProcessOrder, "interp-first", StringComparison.OrdinalIgnoreCase), 1, 0)
+            _cmbProcessOrder.Items.Add("先超分，再补帧")
+            _cmbProcessOrder.Items.Add("先补帧，再超分")
             _cmbProcessOrder.WaterText = "选择组合处理顺序…"
-            ConfigureCombo(_cmbProcessOrder)
+            ConfigureWorkbenchCombo(_cmbProcessOrder, "组合顺序", LakeParameterTone.Transform)
             _cmbProcessOrder.Editable = False
             Dim processOrderIndex = If(String.Equals(_config.ProcessOrder, "interp-first", StringComparison.OrdinalIgnoreCase), 1, 0)
             _cmbProcessOrder.SelectedIndex = -1
             _cmbProcessOrder.SelectedIndex = processOrderIndex
-            _cmbProcessOrder.Margin = New Padding(0, 4, UiColumnGap, 4)
             AddHandler _cmbProcessOrder.SelectedIndexChanged, AddressOf OnProcessOrderSelected
             _lblProcessOrder.AutoSize = False
-            _lblProcessOrder.Dock = DockStyle.Fill
-            _lblProcessOrder.Margin = Padding.Empty
             _lblProcessOrder.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            orderRow.AddColumn(orderCaption, 0)
-            orderRow.AddColumn(_cmbProcessOrder, 1)
-            orderRow.AddColumn(_lblProcessOrder, 2)
-            AddWorkbenchRow(root, orderRow, 448, UiRowHeight)
-            AddWorkbenchRow(root, CreateOfficialSeparator(), 716, 16)
+            Dim orderRow = CreateWorkbenchFieldRow(_cmbProcessOrder, _lblProcessOrder, "当前处理顺序")
+            AddWorkbenchStack(_pageInterpolation,
+                CreateWorkbenchLeadHeading(
+                    "补帧引擎", "补帧后端、模型与倍率；NCNN 为 8bit 兼容"),
+                modeRow,
+                backendRow,
+                modelRow,
+                factorRow,
+                CreateWorkbenchSectionHeading("场景与组合", "转场阈值、动态光流与超分/补帧执行顺序"),
+                thresholdRow,
+                flowRow,
+                orderRow)
+        End Sub
 
+        Private Sub BuildHdrSettingsPage()
+            ConfigureWorkbenchPage(_pageHdr)
+            ConfigureDpiSwitch(_switchRtxHdr)
+            _syncingRtxHdrSwitch = True
+            _switchRtxHdr.Checked = _config.RtxHdrEnabled
+            _syncingRtxHdrSwitch = False
+            _switchRtxHdr.Enabled = _config.Enabled
+            AddHandler _switchRtxHdr.CheckedChanged, AddressOf OnRtxHdrSwitchChanged
+            Dim modeRow = CreateWorkbenchModeRow(
+                "RTX Video HDR", "需要 RTX 20 系及以上显卡", _switchRtxHdr, _lblSwitchRtxHdr,
+                stateWidth:=170.0F)
 
-            _pageUpscale.Controls.Add(root)
-            BindScrollableGpuBackgroundSources(root, ModernPanel1)
-            ' 为 LakeUI 覆盖式滚动条保留绘制带，避免子窗口覆盖父面板的 GPU 滚动条。
-            SyncUpscaleRootBounds()
-            UpdateModeStateLabels()
-            UpdateAdvancedControlState()
+            _cmbRtxHdrMode.Items.Add("RTX Video HDR")
+            _cmbRtxHdrMode.SelectedIndex = 0
+            ConfigureWorkbenchCombo(_cmbRtxHdrMode, "处理方式", LakeParameterTone.Hdr)
+            _cmbRtxHdrMode.Enabled = _config.Enabled AndAlso _config.RtxHdrEnabled
+            Dim modeFieldRow = CreateWorkbenchFieldRow(
+                _cmbRtxHdrMode, Nothing, "当前使用 RTX Video HDR 原生映射")
+
+            ConfigureRtxHdrNumeric(_numRtxHdrContrast, 0, 200, _config.RtxHdrContrast, 1)
+            ConfigureRtxHdrNumeric(_numRtxHdrSaturation, 0, 200, _config.RtxHdrSaturation, 1)
+            ConfigureRtxHdrNumeric(_numRtxHdrMiddleGray, 10, 100, _config.RtxHdrMiddleGray, 1)
+            ConfigureRtxHdrNumeric(_numRtxHdrMaxLuminance, 400, 2000, _config.RtxHdrMaxLuminance, 10)
+            AddHandler _numRtxHdrContrast.ValueChanged, AddressOf OnRtxHdrContrastChanged
+            AddHandler _numRtxHdrSaturation.ValueChanged, AddressOf OnRtxHdrSaturationChanged
+            AddHandler _numRtxHdrMiddleGray.ValueChanged, AddressOf OnRtxHdrMiddleGrayChanged
+            AddHandler _numRtxHdrMaxLuminance.ValueChanged, AddressOf OnRtxHdrMaxLuminanceChanged
+            Dim contrastRow = CreateWorkbenchFieldRow(
+                _numRtxHdrContrast, Nothing,
+                "<span style=""color:Violet"">对比度</span>   0–200")
+            Dim saturationRow = CreateWorkbenchFieldRow(
+                _numRtxHdrSaturation, Nothing,
+                "<span style=""color:Violet"">饱和度</span>   0–200")
+            Dim middleGrayRow = CreateWorkbenchFieldRow(
+                _numRtxHdrMiddleGray, Nothing,
+                "<span style=""color:Violet"">中灰度</span>   10–100")
+            Dim maxLuminanceRow = CreateWorkbenchFieldRow(
+                _numRtxHdrMaxLuminance, Nothing,
+                "<span style=""color:Violet"">最大亮度</span>   400–2000 nit")
+            AddWorkbenchStack(_pageHdr,
+                CreateWorkbenchLeadHeading(
+                    "HDR 映射", "RTX Video HDR 开关与画面参数"),
+                modeRow,
+                modeFieldRow,
+                CreateWorkbenchSectionHeading("画面参数", "解析范围和亮度参数会直接改变 HDR 输出观感"),
+                contrastRow,
+                saturationRow,
+                middleGrayRow,
+                maxLuminanceRow)
         End Sub
         Private Sub UpdateModeStateLabels()
-            _lblMaster.Text = If(_config.Enabled,
-                "<font color=#3FCD87><b>插件已启用</b></font>",
-                "<font color=#888888><b>插件已关闭</b></font>")
+            Dim programMissing = Not File.Exists(_config.ExePath)
+            _lblMaster.Text = If(programMissing,
+                "<font color=#F4707A><b>程序缺失</b></font>",
+                If(_config.Enabled,
+                   "<font color=#3FCD87><b>已启用</b></font>",
+                   "<font color=#888888><b>已关闭</b></font>"))
+            Dim programTip = If(programMissing,
+                "处理程序缺失：" & _config.ExePath,
+                "处理程序：" & _config.ExePath)
+            _lblMaster.ToolTipText = programTip
+            If Not _statusHasTransientMessage Then SetIdleStatus()
             _lblSwitch.Text = If(_config.UpscaleEnabled,
                 "<font color=#479CFF><b>已开启</b></font>",
                 "<font color=#888888>关闭</font>")
@@ -1648,8 +1837,7 @@ Namespace videoenhancer
                 _switchInterp.AnimationDuration = 0
                 Try
                     _switchInterp.Checked = _config.InterpEnabled
-                    _switchInterp.Enabled = _config.Enabled AndAlso
-                        Not String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase)
+                    _switchInterp.Enabled = _config.Enabled
                 Finally
                     _switchInterp.AnimationDuration = animationDuration
                 End Try
@@ -1664,6 +1852,58 @@ Namespace videoenhancer
             UpdateModeStateLabels()
         End Sub
 
+        Private Enum BasicVsrConflictResolution
+            NoConflict
+            Confirmed
+            Cancelled
+        End Enum
+
+        Private Function ConfirmBasicVsrConflict(prompt As String) As Boolean
+            Dim injected = _basicVsrConflictConfirm
+            If injected IsNot Nothing Then Return injected(prompt)
+            Return ShowLakeConfirm(Me, prompt, "BasicVSR++ 组合限制", defaultYes:=False)
+        End Function
+
+        ''' <summary>BasicVSR++ 下开启补帧时，必须由用户确认是否关闭冲突的视频超分。</summary>
+        Private Function ResolveBasicVsrInterpConflict(interpolationRequested As Boolean) As BasicVsrConflictResolution
+            If Not interpolationRequested OrElse Not _config.UpscaleEnabled OrElse
+               Not String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) Then
+                Return BasicVsrConflictResolution.NoConflict
+            End If
+            Dim prompt = "BasicVSR++ 不支持视频超分与补帧同时开启。" & Environment.NewLine &
+                "要关闭「视频超分」并启用「补帧」吗？"
+            If Not ConfirmBasicVsrConflict(prompt) Then Return BasicVsrConflictResolution.Cancelled
+            _config.UpscaleEnabled = False
+            Dim previousSync = _syncingSwitch
+            _syncingSwitch = True
+            Try
+                _switchUpscale.Checked = False
+            Finally
+                _syncingSwitch = previousSync
+            End Try
+            Return BasicVsrConflictResolution.Confirmed
+        End Function
+
+        ''' <summary>BasicVSR++ 下开启视频超分时，必须由用户确认是否关闭冲突的补帧。</summary>
+        Private Function ResolveBasicVsrUpscaleConflict(upscaleRequested As Boolean) As BasicVsrConflictResolution
+            If Not upscaleRequested OrElse Not _config.InterpEnabled OrElse
+               Not String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) Then
+                Return BasicVsrConflictResolution.NoConflict
+            End If
+            Dim prompt = "BasicVSR++ 不支持视频超分与补帧同时开启。" & Environment.NewLine &
+                "要关闭「补帧」并启用「视频超分」吗？"
+            If Not ConfirmBasicVsrConflict(prompt) Then Return BasicVsrConflictResolution.Cancelled
+            _config.InterpEnabled = False
+            Dim previousSync = _syncingInterpSwitch
+            _syncingInterpSwitch = True
+            Try
+                _switchInterp.Checked = False
+            Finally
+                _syncingInterpSwitch = previousSync
+            End Try
+            Return BasicVsrConflictResolution.Confirmed
+        End Function
+
         Private Sub UpdateProcessOrderState()
             Dim combined = _config.UpscaleEnabled AndAlso _config.InterpEnabled
             Dim forceInterpFirst = combined AndAlso String.Equals(_config.Backend, "rtxvsr", StringComparison.OrdinalIgnoreCase)
@@ -1671,10 +1911,10 @@ Namespace videoenhancer
             _cmbProcessOrder.Enabled = _config.Enabled AndAlso combined AndAlso Not forceInterpFirst
             Dim interpFirst = String.Equals(_config.ProcessOrder, "interp-first", StringComparison.OrdinalIgnoreCase)
             If interpFirst Then
-                _lblProcessOrder.Text = "<font color=#B1BCCA>当前：先补帧，再超分。</font>"
+                _lblProcessOrder.Text = "<font color=#B1BCCA>当前：先补帧，再超分</font>"
             Else
                 _config.ProcessOrder = "upscale-first"
-                _lblProcessOrder.Text = "<font color=#B1BCCA>当前：先超分，再补帧。</font>"
+                _lblProcessOrder.Text = "<font color=#B1BCCA>当前：先超分，再补帧</font>"
             End If
             If _cmbProcessOrder.Items.Count >= 2 Then
                 Dim index = If(interpFirst, 1, 0)
@@ -1714,13 +1954,7 @@ Namespace videoenhancer
                 Dim nativeScale = If(selected Is Nothing, 0, selected.Scale)
                 Dim text = If(nativeScale > 0, "原生 " & nativeScale.ToString() & "x", "原生倍率以模型为准")
                 If _config.OutputScale > 0 AndAlso _config.OutputScale <> nativeScale Then
-                    If _config.Backend = "tensorrt" AndAlso nativeScale > _config.OutputScale Then
-                        text &= "；GPU 引擎内输出 " & _config.OutputScale.ToString() & "x"
-                    ElseIf selected IsNot Nothing AndAlso selected.InferenceScales.Contains(_config.OutputScale) Then
-                        text &= "；后端直接推理 " & _config.OutputScale.ToString() & "x"
-                    Else
-                        text &= "；原生推理后缩放至 " & _config.OutputScale.ToString() & "x"
-                    End If
+                    text &= " → 输出 " & _config.OutputScale.ToString() & "x"
                 End If
                 If _outputScaleHint IsNot Nothing Then _outputScaleHint.Text = text
                 If _imageOutputScaleHint IsNot Nothing Then _imageOutputScaleHint.Text = text
@@ -1751,7 +1985,8 @@ Namespace videoenhancer
             _switchRtxHdr.Enabled = _config.Enabled
             SyncRtxHdrNumericControls()
             ' 补帧开关：仅主开关开启时可操作
-            If String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) Then
+            If String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) AndAlso
+               _config.UpscaleEnabled AndAlso _config.InterpEnabled Then
                 _config.InterpEnabled = False
                 _config.InterpModel = ""
             End If
@@ -1794,11 +2029,6 @@ Namespace videoenhancer
             _syncingProcessOrder = False
             UpdateModeStateLabels()
             UpdateProcessOrderState()
-            If Not File.Exists(_config.ExePath) Then
-                _lblExe.Text = "<font color=#F4707A>固定位置缺少：" & EscapeHtml(_config.ExePath) & "</font>"
-            Else
-                _lblExe.Text = "<font color=#DCDCDC>" & EscapeHtml(_config.ExePath) & "</font>"
-            End If
         End Sub
 
         ''' <summary>把配置的推理后端同步到下拉框（6=RTX VSR）。</summary>
@@ -1873,7 +2103,7 @@ Namespace videoenhancer
             If _outputScaleHint IsNot Nothing Then _outputScaleHint.Visible = Not rtxVsr
             If _upscaleModelField IsNot Nothing Then _upscaleModelField.Visible = Not rtxVsr
             If _upscaleTileField IsNot Nothing Then _upscaleTileField.Visible = Not rtxVsr
-            If _upscaleTileHint IsNot Nothing Then _upscaleTileHint.Visible = False
+            If _rtxSectionHeading IsNot Nothing Then _rtxSectionHeading.Visible = rtxVsr
             If _rtxTargetField IsNot Nothing Then _rtxTargetField.Visible = rtxVsr
             If _rtxQualityField IsNot Nothing Then _rtxQualityField.Visible = rtxVsr
             _cmbRtxTarget.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso rtxVsr

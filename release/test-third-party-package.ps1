@@ -19,7 +19,7 @@ function Check-ZipHash([string]$Path, [string]$Hash) {
     $script:checked++
 }
 try {
-    foreach ($dll in $metadata.files) { Check-ZipHash "bin/fff-native-11/$($dll.name)" $dll.sha256 }
+    foreach ($dll in $metadata.files) { Check-ZipHash "bin/fff-native-20/$($dll.name)" $dll.sha256 }
     foreach ($license in $metadata.notices) { Check-ZipHash "licenses/fff-native/$($license.name)" $license.sha256 }
     foreach ($relative in @('SOURCE.txt','runtime.json')) {
         Check-ZipHash "licenses/fff-native/$relative" (Get-FileHash -LiteralPath (Join-Path $repo "cli/third-party/fff-native/$relative")).Hash
@@ -108,7 +108,7 @@ public static class FffApiProbe {
 }
 '@
 $actualVersion = [FffApiProbe]::Version($handle)
-if ($actualVersion -ne 11) { throw "FFF.Native API 版本不兼容：$actualVersion" }
+if ($actualVersion -ne 20) { throw "FFF.Native API 版本不兼容：$actualVersion" }
 foreach ($name in @('GetApiVersion','Create','Open','Play','Pause','DiscardAudioOutput','SetVolume','Seek','SetOutputWindow','GetSnapshot','Destroy')) {
     if ([FffApiProbe]::GetProcAddress($handle, "FFF3FP_$name") -eq [IntPtr]::Zero) { throw "FFF 出口缺失：$name" }
     $script:checked++
@@ -125,4 +125,4 @@ try {
         if ($name -match '\.tar\.(gz|xz)$') { throw '运行 EXE 仍内嵌源码归档' }
     }
 } finally { $pe.Dispose(); $stream.Dispose() }
-Write-Host "THIRD_PARTY_PACKAGE_PASS|$script:checked|API11|$hostRoot"
+Write-Host "THIRD_PARTY_PACKAGE_PASS|$script:checked|API20|$hostRoot"

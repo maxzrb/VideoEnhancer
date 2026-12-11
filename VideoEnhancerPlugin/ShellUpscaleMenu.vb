@@ -11,13 +11,17 @@ Namespace videoenhancer
         Private Sub New()
         End Sub
 
-        Public Shared Sub Apply(exePath As String, models As IEnumerable(Of ShellUpscaleModel))
+        ''' <summary>
+        ''' 每个菜单项独立保存后端；menuKey 仅用于隔离测试，正式调用仍使用固定图片菜单键。
+        ''' </summary>
+        Public Shared Sub Apply(exePath As String, models As IEnumerable(Of ShellUpscaleModel),
+                                Optional menuKey As String = MenuKey)
             If Not File.Exists(exePath) Then Throw New FileNotFoundException("找不到 videoenhancer.exe", exePath)
             Dim entries = New List(Of ShellUpscaleModel)(models)
             If entries.Count = 0 Then Throw New InvalidOperationException("请至少添加一个右键超分模型")
 
-            Remove()
-            Using root = Registry.CurrentUser.CreateSubKey(MenuKey, True)
+            Remove(menuKey)
+            Using root = Registry.CurrentUser.CreateSubKey(menuKey, True)
                 If root Is Nothing Then Throw New InvalidOperationException("无法创建当前用户右键菜单注册表项")
                 root.SetValue("MUIVerb", "超分辨率", RegistryValueKind.String)
                 root.SetValue("Icon", exePath, RegistryValueKind.String)
@@ -40,9 +44,11 @@ Namespace videoenhancer
             End Using
         End Sub
 
-        Public Shared Sub Remove()
-            Using classes = Registry.CurrentUser.OpenSubKey("Software\Classes\SystemFileAssociations\image\shell", True)
-                If classes IsNot Nothing Then classes.DeleteSubKeyTree("VideoEnhancer.Upscale", False)
+        Public Shared Sub Remove(Optional menuKey As String = MenuKey)
+            Dim parentPath = menuKey.Substring(0, menuKey.LastIndexOf("\"c))
+            Dim leafName = menuKey.Substring(menuKey.LastIndexOf("\"c) + 1)
+            Using parent = Registry.CurrentUser.OpenSubKey(parentPath, True)
+                If parent IsNot Nothing Then parent.DeleteSubKeyTree(leafName, False)
             End Using
         End Sub
 

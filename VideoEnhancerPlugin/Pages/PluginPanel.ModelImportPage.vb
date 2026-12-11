@@ -33,7 +33,8 @@ Namespace videoenhancer
         Private Sub BuildOfficialImporterPage()
             _pageImporter.Dock = DockStyle.Fill
             _pageImporter.BackColor = Color.Transparent
-            _pageImporter.Padding = New Padding(0, 8, 0, 0)
+            _pageImporter.Padding = New Padding(LakeParameterFormStandard.PagePadding,
+                LakeParameterFormStandard.PageTopInset, LakeParameterFormStandard.PagePadding, 0)
             _pageImporter.AllowDrop = True
             AddHandler _pageImporter.DragEnter, AddressOf OnModelImportDragEnter
             AddHandler _pageImporter.DragDrop, AddressOf OnModelImportDragDrop
@@ -47,64 +48,36 @@ Namespace videoenhancer
                 .Padding = Padding.Empty,
                 .AllowDrop = True
             }
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.PageLeadHeight)))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             root.RowStyles.Add(New RowStyle(SizeType.Absolute, 56.0F))
             root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 44.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             AddHandler root.DragEnter, AddressOf OnModelImportDragEnter
             AddHandler root.DragDrop, AddressOf OnModelImportDragDrop
             root.AddAt(CreateOfficialSectionHeading(
-                "模型导入", "安全预检架构、用途、倍率与后端能力，通过后安装到 models\User"), 0, 0)
+                "模型导入", "预检架构、倍率与后端后安装到用户目录"), 0, 0)
 
-            Dim sourceRow As New ModernPanel With {
-                .Dock = DockStyle.Fill,
-                .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent,
-                .BorderSize = 0,
-                .BackgroundSource = ModernPanel1,
-                .Margin = Padding.Empty,
-                .Padding = New Padding(0, 4, 0, 4)
-            }
-            _btnPickImportFile.Text = "选择模型或压缩包"
-            _btnPickImportFile.Dock = DockStyle.Left
-            _btnPickImportFile.Width = 148
-            ConfigureOfficialImportButton(_btnPickImportFile)
+            Dim fileButtonWidth = ConfigureActionButton(_btnPickImportFile, "选择模型或压缩包", False, 148)
+            Dim folderButtonWidth = ConfigureActionButton(_btnPickImportFolder, "选择模型文件夹", False, 148)
+            _btnPickImportFile.Dock = DockStyle.None
+            _btnPickImportFolder.Dock = DockStyle.None
+            _btnPickImportFile.Anchor = AnchorStyles.None
+            _btnPickImportFolder.Anchor = AnchorStyles.None
+            _btnPickImportFile.Margin = Padding.Empty
+            _btnPickImportFolder.Margin = Padding.Empty
             AddHandler _btnPickImportFile.Click, AddressOf OnPickImportFile
-            _btnPickImportFolder.Text = "选择模型文件夹"
-            _btnPickImportFolder.Dock = DockStyle.Left
-            _btnPickImportFolder.Width = 148
-            ConfigureOfficialImportButton(_btnPickImportFolder)
             AddHandler _btnPickImportFolder.Click, AddressOf OnPickImportFolder
-            ' 按当前字体测量文字，给高 DPI 和宿主字体预留按钮两侧空间。
-            Dim fitSourceButton As Action(Of ModernButton) =
-                Sub(button) button.Width = root.ScaleX(Math.Max(148, MeasureTextWidth96(button.Text, button.Font) + 24))
-            AddHandler _btnPickImportFile.FontChanged, Sub(sender, args) fitSourceButton(_btnPickImportFile)
-            AddHandler _btnPickImportFolder.FontChanged, Sub(sender, args) fitSourceButton(_btnPickImportFolder)
-            AddHandler _btnPickImportFile.DpiChangedAfterParent, Sub(sender, args) fitSourceButton(_btnPickImportFile)
-            AddHandler _btnPickImportFolder.DpiChangedAfterParent, Sub(sender, args) fitSourceButton(_btnPickImportFolder)
-            fitSourceButton(_btnPickImportFile)
-            fitSourceButton(_btnPickImportFolder)
+            Dim sourceRow = CreateModuleRow(
+                CSng(fileButtonWidth), CSng(LakeParameterFormStandard.ColumnGap),
+                CSng(folderButtonWidth), CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
+            sourceRow.AllowDrop = True
             _lblImportSource.Text = "<font color=#888888>尚未选择；也可以拖入文件、文件夹或压缩包</font>"
             _lblImportSource.AutoSize = False
             _lblImportSource.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            Dim sourceValueBox = CreateOfficialValueBox(_lblImportSource)
-            sourceValueBox.Margin = Padding.Empty
-            sourceValueBox.Dock = DockStyle.Fill
-            Dim sourceGap1 As New ModernPanel With {
-                .Dock = DockStyle.Left, .Width = UiColumnGap, .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent, .BorderSize = 0, .BackgroundSource = ModernPanel1
-            }
-            Dim sourceGap2 As New ModernPanel With {
-                .Dock = DockStyle.Left, .Width = UiColumnGap, .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent, .BorderSize = 0, .BackgroundSource = ModernPanel1
-            }
-            ' 按 3FUI Designer 的 Dock 顺序：Fill 先加，其他控件从右向左加入。
-            sourceRow.Controls.Add(sourceValueBox)
-            sourceRow.Controls.Add(sourceGap2)
-            sourceRow.Controls.Add(_btnPickImportFolder)
-            sourceRow.Controls.Add(sourceGap1)
-            sourceRow.Controls.Add(_btnPickImportFile)
+            sourceRow.AddColumn(_btnPickImportFile, 0)
+            sourceRow.AddColumn(_btnPickImportFolder, 2)
+            sourceRow.AddColumn(CreateWorkbenchValueBox(_lblImportSource), 4)
             root.AddAt(sourceRow, 0, 1)
 
             Dim formats As New HtmlColorLabel With {
@@ -126,28 +99,22 @@ Namespace videoenhancer
             ConfigureImportModelList()
             root.AddAt(_importModelList, 0, 3)
 
-            Dim actionRow As New ModernPanel With {
-                .Dock = DockStyle.Fill,
-                .BackColor = Color.Transparent,
-                .BackColor1 = Color.Transparent,
-                .BorderSize = 0,
-                .BackgroundSource = ModernPanel1,
-                .Margin = Padding.Empty,
-                .Padding = New Padding(0, 8, 0, 8)
-            }
-            _btnImportModel.Dock = DockStyle.Right
-            _btnImportModel.Width = 148
-            _btnImportModel.Text = "预检并导入模型"
+            Dim importButtonWidth = ConfigureActionButton(_btnImportModel, "预检并导入模型", False, 148)
             ConfigureOfficialImportButton(_btnImportModel, UiSuccess)
+            _btnImportModel.Dock = DockStyle.None
+            _btnImportModel.Anchor = AnchorStyles.None
+            _btnImportModel.Margin = Padding.Empty
             AddHandler _btnImportModel.Click, AddressOf OnImportModelClick
             _lblImportStatus.Text = "<font color=#888888>等待选择模型…</font>"
             _lblImportStatus.AutoSize = False
             _lblImportStatus.Dock = DockStyle.Fill
             _lblImportStatus.Margin = Padding.Empty
-            _lblImportStatus.Padding = New Padding(0, 0, 18, 0)
+            _lblImportStatus.Padding = New Padding(0, 0, 10, 0)
             _lblImportStatus.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            actionRow.Controls.Add(_lblImportStatus)
-            actionRow.Controls.Add(_btnImportModel)
+            Dim actionRow = CreateModuleRow(
+                -1.0F, CSng(LakeParameterFormStandard.ColumnGap), CSng(importButtonWidth))
+            actionRow.AddColumn(_lblImportStatus, 0)
+            actionRow.AddColumn(_btnImportModel, 2)
             root.AddAt(actionRow, 0, 4)
             _pageImporter.Controls.Add(root)
         End Sub

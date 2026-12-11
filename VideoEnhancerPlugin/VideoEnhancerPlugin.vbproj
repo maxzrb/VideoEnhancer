@@ -4,11 +4,11 @@
   <Target Name="AcquireFffNativeForPlugin" BeforeTargets="PrepareForBuild" DependsOnTargets="AcquireFffNative" Condition="'$(DesignTimeBuild)' != 'true'" />
 
   <PropertyGroup Label="Project">
-    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.17763.0</TargetFramework>
     <OutputType>Library</OutputType>
     <AssemblyName>videoenhancer</AssemblyName>
     <RootNamespace />
-    <Version>1.3.20</Version>
+    <Version>1.4.0</Version>
     <IsPublishable>false</IsPublishable>
   </PropertyGroup>
 
@@ -33,8 +33,8 @@
   </PropertyGroup>
 
   <ItemGroup Label="Compile dependencies">
-    <!-- 固定编译基线；运行时由宿主提供 LakeUI，不随插件复制另一份渲染框架。 -->
-    <PackageReference Include="LakeUI" Version="5.201.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <!-- 每个发行版锁定最新 LakeUI；运行时由宿主提供，不随插件复制另一份渲染框架。 -->
+    <PackageReference Include="LakeUI" Version="5.508.0" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <Target Name="ValidateLakeUiCompileAssembly"
@@ -48,8 +48,8 @@
     <GetAssemblyIdentity AssemblyFiles="@(_LakeUiCompileAssembly)">
       <Output TaskParameter="Assemblies" ItemName="_LakeUIIdentity" />
     </GetAssemblyIdentity>
-    <Error Condition="'@(_LakeUIIdentity)' != '' And ($([MSBuild]::VersionLessThan('%(_LakeUIIdentity.Version)', '5.201.0.0')) Or $([MSBuild]::VersionGreaterThanOrEquals('%(_LakeUIIdentity.Version)', '6.0.0.0')))"
-           Text="编译需要 LakeUI 5.201 或更新的 5.x 版本；当前为 %(_LakeUIIdentity.Version)：@(_LakeUiCompileAssembly)" />
+    <Error Condition="'@(_LakeUIIdentity)' != '' And ($([MSBuild]::VersionLessThan('%(_LakeUIIdentity.Version)', '5.508.0.0')) Or $([MSBuild]::VersionGreaterThanOrEquals('%(_LakeUIIdentity.Version)', '6.0.0.0')))"
+           Text="编译需要 LakeUI 5.508 或更新的 5.x 版本；当前为 %(_LakeUIIdentity.Version)：@(_LakeUiCompileAssembly)" />
     <Message Importance="high"
              Text="LakeUI 编译引用: %(_LakeUIIdentity.Version)；@(_LakeUiCompileAssembly)；运行时由宿主提供" />
   </Target>

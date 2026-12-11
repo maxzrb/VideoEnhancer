@@ -152,7 +152,7 @@ internal static class CliHelp
         writer.WriteLine("说明：本工具是 Video Enhancer GUI 的 rve-backend 命令行中转器，后端逻辑");
         writer.WriteLine("与 GUI 完全一致（ncnn 后端、场景检测、倍率自动识别等）。");
         writer.WriteLine("  · 放大模型递归扫描 models：NCNN 取 .param/.bin 文件夹，CUDA 取 .pth/.pt/.pkl/.ckpt/.safetensors，");
-        writer.WriteLine("    TensorRT 取可转换源权重，并把自动构建结果写入 models\\TensorRT-Cache；");
+        writer.WriteLine("    TensorRT 取可转换源权重，并把自动构建结果写入 models\\Engine-Cache\\TensorRT-Auto；");
         writer.WriteLine("    models\\Frame-Interpolation 独立保留给补帧模型，旧 models\\RIFE 兼容读取；");
         writer.WriteLine("    （rve-backend 的 spandrel/InterpolateRIFE 加载）。");
     }}

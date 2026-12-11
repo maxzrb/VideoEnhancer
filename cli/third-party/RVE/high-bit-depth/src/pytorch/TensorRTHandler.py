@@ -24,6 +24,7 @@ SOFTWARE.
 
 import sys
 import os
+import gc
 from ..utils.Util import suppress_stdout_stderr, warnAndLog, log
 from ..version import __version__
 import time
@@ -197,12 +198,14 @@ class TorchTensorRTHandler:
         trt_engine_name += "_rgb48-tf32off-v1" + self.trt_path_appendix
         trt_engine_path = os.path.join(self.model_parent_path, trt_engine_name)
 
-        torch_tensorrt.save(
-                trt_engine,
-                trt_engine_path,
-                output_format="torchscript",
-                inputs=tuple(example_inputs),
-        )
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        with torch.no_grad():
+            traced = torch.jit.trace(
+                trt_engine, tuple(example_inputs), check_trace=False
+            )
+        torch.jit.save(traced, trt_engine_path)
         TorchUtils.clear_cache()
 
     def load_engine(self, trt_engine_name: str) -> torch.jit.ScriptModule:

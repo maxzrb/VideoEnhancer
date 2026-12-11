@@ -24,6 +24,34 @@ def run_expect_failure(args):
     return result.stdout + result.stderr
 
 
+def verify_hdr_transfer(cli, ffmpeg, ffprobe, folder):
+    for transfer in ("bt709", "smpte2084", "arib-std-b67"):
+        # SDR 路径故意含有 HDR 关键词，验证 CLI 只看视频流。
+        source = folder / ("测试 HLG PQ.mkv" if transfer == "bt709" else f"{transfer}.mkv")
+        target = folder / f"hdr-{transfer}.mkv"
+        primaries = "bt709" if transfer == "bt709" else "bt2020"
+        matrix = "bt709" if transfer == "bt709" else "bt2020nc"
+        run([ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24",
+             "-frames:v", "6", "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params",
+             f"transfer={transfer}:colorprim={primaries}:colormatrix={matrix}", str(source)])
+        settings = f'-c:v hevc_nvenc -pix_fmt p010le "{target}" -y'
+        args = [cli, "-i", str(source), "-backend", "rtxvsr", "-ffmpeg-settings", settings]
+        hdr_args = args + ["-no-upscale", "-rtx-hdr"]
+        if transfer == "bt709":
+            run(hdr_args)
+        else:
+            assert "已经是 PQ/HLG" in run_expect_failure(hdr_args)
+            assert not target.exists()
+            run(args + ["-rtx-target", "2x"])
+        stream = json.loads(run([ffprobe, "-v", "error", "-select_streams", "V:0",
+                                 "-count_frames", "-show_streams", "-of", "json", str(target)]))["streams"][0]
+        expected = "smpte2084" if transfer == "bt709" else transfer
+        assert stream.get("color_transfer") == expected, stream
+        assert stream.get("color_primaries") == "bt2020" and stream.get("color_space") == "bt2020nc", stream
+        assert int(stream["nb_read_frames"]) == 6 and "10" in stream["pix_fmt"], stream
+        print(f"PASS RTX {transfer} → {expected}，10-bit 6/6 帧", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--core", type=Path, required=True)
@@ -36,6 +64,7 @@ def main():
     cli = str(core / "videoenhancer.exe")
     folder = Path(tempfile.mkdtemp(prefix="rtx-nvenc-regression-"))
     print(f"测试产物：{folder}", flush=True)
+    verify_hdr_transfer(cli, ffmpeg, ffprobe, folder)
     # 非零起始时间覆盖减去源时间偏移时将负 DTS 截断到零的旧缺陷。
     source = folder / "offset.mkv"
     run([ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",

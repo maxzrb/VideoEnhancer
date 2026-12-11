@@ -1,11 +1,68 @@
 # Project Status
 
-Last updated: 2026-12-05 13:15
+Last updated: 2026-12-11 19:36
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
+
+- 2026-12-11 19:36 用户真机核验通过，1.4.0 最终候选已重新发布构建并冻结。最终五项资产为运行 EXE 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`、安装器 20,604,286 字节/`a20eaf52eb09beab42d70a87b03290d8ae4e507ade8d211d099a94a871dc7805`、手动 ZIP 22,842,279 字节/`c09c1a7fc484d3dec19dbc213fa9f8e1e72e8825ec577216657b8e6843d1eff1`、源码 ZIP 66,390,630 字节/`003295cfae9c0fe4d25f2fadfeb01f39fcc9777f28000df9a18a1770732956da`、stable.json 1,175 字节/`bad41174d75dfb9afcbcf00c6adba78e72aa279316f3bcc1621a1c5956c53b54`。后端完整包仍为 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`，最终补丁 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`，channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e`。最终构建再次通过 171 项第三方包、安装器、自更新、API 20 真实预览和 Burn 清理。发布动作、提交、标签和远端核验尚未开始。
+
+- 2026-12-11 19:19 1.4.0 发布候选已构建并安装到本机 3FUI，等待用户真机核验后继续提交和发布。FFF.Native 已从 2026.8.19/API 11 升到最新 2026.12.9/API 20，LakeUI 已升到最新 5.508.0。API 20 容器 SHA256 3b14c148…f30c，16 个 DLL 与四份对应源码均通过 `runtime.json` 哈希；配置结构 112 字节、快照结构 608 字节/版本 23，真实 D3D12 预览完成打开、播放、暂停、快照和拖动。全解决方案与发布构建 0 警告 0 错误；八组 UI 回归、第三方包 171 项、归档 40 项、后端更新器 10 项、通道历史 5 项、发布门禁 5 项、安装/回滚/Burn/自更新均通过。最终暂存资产为运行 EXE `901de597…bd17`、安装器 `560a51be…481a`、手动 ZIP `b44e6b53…7b03`、源码 ZIP `01f356f6…cbe4`、stable.json `19065f59…7ac5`；后端完整包 `28138451…9111`、补丁 `8401a585…f958`、channel `16192649…51ca`。本机已保留配置哈希和 159 个模型文件，后端仍为 2026.12.11.1/current。发布尚未提交、打标签、上传或公告。当前阻断仅为等待用户真机核验。
+
+- 2026-12-11 12:51 本机 3FUI 已安装跨 Y 候选 CLI 和独立后端 2026.12.11.1，安装版图片、视频、RTX HDR 验证通过。上一条“未安装”已由本次安装取代。插件 DLL 仍是 A2008051…，CLI 1.3.20 的 SHA256 为 2553D812…，线上仍为 2026.12.04.1。备份与测试在 tmp/backend-y-20261211/install-20261211-1247。
+
+- 2026-12-11 12:16 跨 Y 后端候选已落地。插件/CLI 仍为 1.3.20，线上后端 2026.12.04.1。本地独立候选 2026.12.11.1 在 `tmp/backend-y-20261211`。发布时配套使用 `base/python`、`candidate/python`、`python_20261211_1.7z` 和 `backend-update`，验收 EXE 为 `final/videoenhancer.exe`。仅在隔离目录测试，未安装、上传、提交或推送。RVE 继续使用 2.4.1-dev17 RGB48 定制版，吸收 #260 暂停处理，修复 FFprobe 主视频流探测及 NVENC 的 PQ/HLG 原色与传递函数。NCNN 升到 1.0.20261020，图片和视频自动选卡。详情见本次 Session Log。
+
+- 2026-12-11 11:03 已按用户反馈修正右键页“工作台模型”标签层级。字段标签不再复用偏小的 `CreateOfficialCaption`，改为 9.6 pt `Microsoft YaHei UI`、`UiTextSecondary`；右侧工作台模型内容固定为 9.0 pt，确保标题字号和视觉权重都高于内容。`--appearance` 新增 `shellWorkbenchCaption.Font.Size > shellWorkbench.Font.Size` 断言，外观、DPI、滚动全部通过，构建 0 警告 0 错误。最终 DLL 为 389120 字节、SHA256 `A2008051C2075C19D6D87A3C61F8F5FE72B68168FC41044FA40505A5C24313F2`，上一版 `B1E6...` 已备份到 `tmp/shell-caption-standard-20261211/backup`；安装前后哈希一致。3FUI 启动为进程 `29408`，10 秒后响应正常；随后当前已退出，近 15 分钟应用日志无 FFmpegFreeUI 相关异常。
+
+- 2026-12-11 10:56 已按用户反馈重做右键超分模型入口，不再在右键页重复平铺 69 个模型。`PluginPanel.ShellPage.vb` 删除独立的 `_cmbShellBackend` / `_cmbShellModel` 与后端目录异步加载，直接复用超分工作台当前配置 `_config.Backend` + `_config.Model`，并从工作台 `_modelCatalog` 取展示名；页面显示“后端 · 来源 · 模型”，按钮改为“加入当前工作台模型”。RTX VSR 明确拒绝加入图片右键超分；同一 `(backend, model)` 自动去重。要使用不同后端时，在工作台切换后端和模型后再次加入即可，`ShellUpscaleModel` 仍逐项保存后端。
+- 2026-12-11 10:56 验证通过：插件与探针构建 0 警告 0 错误；`--appearance` 新增“复用工作台当前模型、同一列表加入 CUDA/TensorRT 两个后端、重复添加不增长、旧下拉框已删除、页首单行说明”检查；`--dpi`、`--scroll` 通过；`--shell` 隔离注册表测试继续确认 CUDA/TensorRT/ONNX 三项可在同一右键菜单共存且每项 command 保留正确后端。最终 DLL 为 389120 字节、SHA256 `B1E6BCD16154281F034CBC88B620838B1DBA75D72BE703C1FB1310EC19619936`，上一版 `2D7C...` 已备份到 `tmp/shell-workbench-reuse-20261211/backup`；安装前后哈希一致，3FUI 已启动为进程 `17744`，响应正常。
+
+- 2026-12-11 10:49 右键超分修正版已安装并验证可同时使用不同后端。最终 DLL 为 389632 字节、SHA256 `2D7C88897B8EB4080C3DE316A54A853224436FD588541FFF2454A1A8DA960340`，替换前 `AEA4...` 已备份到 `tmp/local-shell-model-preview-20261211/backup`，安装前后哈希一致；3FUI 已启动为进程 `22464`，响应正常。新增隔离注册表探针用临时菜单键真实写入 CUDA、TensorRT、ONNX 三个 `ShellUpscaleModel`，确认同一“超分辨率”菜单能同时容纳三项，且每项 command 分别保留 `-backend "cuda"`、`-backend "tensorrt"`、`-backend "onnx"` 和对应模型路径；测试菜单随后完整清理，正式右键菜单键未被改动。
+
+- 2026-12-11 10:31 继续排查右键超分模型池。实测本机 `videoenhancer.plugin.json` 的 `ShellModels` 为空，资源管理器菜单当前没有模型；右键页下拉框又固定默认 `NCNN`，所以只显示 21 个，而用户当前工作台后端是 `TensorRT`，实际有 69 个。各后端实测可用数：NCNN 21、CUDA 47、TensorRT 69、ONNX 28、FlashVSR 1、BasicVSR++ 1。已让右键页默认后端跟随工作台后端，加载后显示“当前后端共 N 个可用模型”，混合 PTH/ONNX 列表加来源前缀，并增加异步请求版本号，防止快速切后端时旧结果覆盖新结果；页首也明确写明“添加并应用后显示在图片右键菜单”。插件和探针构建 0 警告 0 错误；`--appearance`（含新的默认后端/模型选项断言）、`--dpi`、`--scroll` 通过。候选 DLL 为 389632 字节、SHA256 `3C698C6EF9C2EE53045A5D6880DB54011EA2AEBC75C4C78F411915154EE6AE0E`；3FUI 正由用户运行（进程 `11640`），尚未替换，当前安装哈希仍为 `AEA4...`。
+
+- 2026-12-11 10:04 已完成“打开引擎缓存”按钮与统一引擎缓存落地。全部 Engine 收敛到 `models\Engine-Cache`：自动超分为 `TensorRT-Auto`，手动转换为 `TensorRT-Personalized`，RIFE 补帧为 `RIFE\<模型名>__<路径哈希>`；根目录生成 `README.txt` 说明三分区。按用户确认不做旧缓存兼容：`models\TensorRT-Cache` 与顶层 `models\TensorRT-Personalized` 不再读取、不迁移；“打开引擎缓存”按钮位于“检查更新”左侧并直接打开统一根目录，模型转换输出与右键超分扫描排除也改用新路径。本机原有 3 个旧 Engine（7,216,052 字节）已移到 `tmp/local-engine-cache-preview-20261211/legacy-models/TensorRT-Cache`。
+- 2026-12-11 10:04 RIFE 不再把 flow/encode Engine 留在权重旁。CLI 在启动任务或 `--prepare-interp-engine` 时按模型路径建立稳定子目录，并通过 `VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR` 传入；`InterpolateRIFE.py` 仅做幂等缓存目录重定向，预构建脚本新增 `--cache-dir` 并在重定向未生效时直接报错。已用真实外部后端文件验证补丁只改两处目标字符串，Python 语法通过，权重与 Engine 命名规则未动。
+- 2026-12-11 10:04 CLI、插件和 UI 探针构建均 0 警告 0 错误；`--appearance`、`--scroll`、`--dpi`、`--image`、`--converter`、`--tooltips` 和默认回归全部通过。外观探针新增“打开缓存按钮解析 `models\Engine-Cache`”与“三分区目录 + RIFE 模型稳定子目录”检查；发布单文件 EXE 在隔离外部后端夹具中真实创建三分区、生成 README 并完成重定向。新插件 DLL 为 `1.3.20.0`、388608 字节、SHA256 `AEA4D10A6724BBE94DB19BFD310427B0E01C3D89E1ABB26FA398F1D98C970F4F`；发布 CLI 为 12,680,241 字节、SHA256 `726C47AA230ADF58735F210539AECD3632BAB411AA3DD3B13B6C7C6C9DFE27CB`。DLL、CLI 与后端原文件已备份到 `tmp/local-engine-cache-preview-20261211/backup`；已安装并核对哈希。3FUI 启动后由用户主动退出，当前未运行，不是异常，安装文件保留。
+
+- 2026-12-11 09:20 已完成非工作台模块第二批深度重制。新增共享 `CreateModuleRow`（42 DIP 行高、10 DIP 内容顶端、32 DIP 编辑器），模型转换、模型导入、模型下载、实时预览、资源管理器右键超分、图片超分和分段超分全部收敛到统一字段行。右键超分从固定绝对布局改为响应式网格，模型列表自动占满剩余高度；图片超分从固定 328 DIP 根高改为随页面分配，状态区固定在底部 48 DIP；分段超分从固定 656 DIP 页内滚动改为页首/字段/开关/表头/状态固定、表格占满剩余空间并独立滚动。图片、分段、右键的常用下拉框改用彩色中文前缀，图片开始按钮回到标准操作行。
+- 2026-12-11 09:20 已按用户截图确认分段页数据来源并修正文案：`RefreshSegmentedVideos()` 读取 `QueueHook.GetCurrentPrepareFilePaths()`，其宿主来源是 3FUI `Form_v6_准备文件` 的 `_UltraDetailListView1`，不是编码队列。页面标题说明、视频框前缀、占位文案、刷新按钮和空列表错误现在统一为“3FUI「准备文件」页”；按钮由“刷新视频列表”改为“刷新准备文件”。用户随后否决了两行页首方案，已把 `PageLeadHeight` 回退为 32 DIP；改为压缩各模块说明到单行，并新增四档 DPI 的单行不换行回归检查。
+- 构建 0 警告 0 错误；`--appearance`、`--scroll`、`--dpi`、`--image`、`--converter`、`--tooltips` 和默认回归全部通过。探针新增“模块页首说明保持单行、不换行裁切”和“分段页明确标注 3FUI 准备文件来源”检查，DPI 覆盖 96/120/144/192、响应式页面高度、32 DIP 编辑器、28 DIP 按钮、四档文字与列宽。最新 DLL 为 `1.3.20.0`、387584 字节、SHA256 `88C4F6DF77268DB718D67CB13D9A4C0359BAF0287ECE619B4CCCDDB94B9C00AF`；未记录候选 `2699...` 备份到 `previous-preview-17`，首批候选 `8159...` 备份到 `previous-preview-18`，已回退的 64 DIP 候选 `0CEE...` 备份到 `previous-preview-19`，3FUI 已启动为进程 `31188`，8 秒后响应正常。
+
+- 2026-12-11 08:35 已完成非工作台模块的第一批深度标准化，并把“按钮文字必须完整显示”纳入全局标准。新增 `LakeParameterFormStandard.MeasureButtonWidth()` 与 `ConfigureActionButton()`：按 96 DPI 字体测量文字宽度并加 24 DIP 留白，同时设置最小宽度；`ModernHorizontalPanel` 在首次零宽布局时不再把 `Anchor=None` 控件压成 0，修复真实按钮被裁切的根因。图片、分段、右键、模型转换、模型下载、实时预览等动作按钮已统一走该入口。非工作台页面左右内容边距统一为 20 DIP，实时预览标题改用 `CreateOfficialSectionHeading`。外观探针新增“十个模块所有按钮文字完整显示”检查。`--appearance`、`--scroll`、`--dpi`、`--image`、`--tooltips` 和默认回归全部通过，构建 0 警告 0 错误。最新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `BC6B8BC6EFE8636A220371A64D12AFF2B5D571115073618DF5CAA0E6C6855233`，替换前 `43EC...` DLL 备份到 `previous-preview-15`，3FUI 已重新启动为进程 `4280`，响应正常。
+
+- 2026-12-11 08:13 用户确认 `10 DIP` 的导航文字左内距合适。`PluginPanel.vb` 的 `TabItemTextPadding` 已从 7 调到 10，所选导航项蓝色竖线与文字的间距同步加大；纵列宽度、主开关行和页面布局不变。`--appearance`、`--scroll`、`--dpi` 全部通过，构建 0 警告 0 错误。最新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `43ECE871724BFF501E892FC4C1C799CF898F5A45F93EBFFA164A478B695656BD`，替换前 `D230...` DLL 备份到 `previous-preview-14`，3FUI 已重新启动为进程 `18476`，响应正常。
+
+- 2026-12-11 08:07 按“两处间距再稍微拉开一点”继续微调主开关行：标签列保持 62 DIP，标签到开关由 2 DIP 调到 4 DIP，开关到状态由 4 DIP 调到 6 DIP，实际可视间距约为 6/6 DIP；状态列仍为 72 DIP 左对齐。三种状态文字全部通过不裁切检查。外观、滚动和四档 DPI 探针通过，构建 0 警告 0 错误。最新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `D2302F70425C1BFDD16BFFD0B899C4E6A1C682F3F2A22D035525A4A266B92328`，替换前 `C317...` DLL 备份到 `previous-preview-13`，3FUI 已重新启动为进程 `3292`，响应正常。
+
+- 2026-12-11 08:04 已按“两处间距再稍微拉开一点”的反馈，把主开关行从过紧的 0/1 DIP 调整为对称的 2/4 DIP：标签列仍为 62 DIP，标签到开关间隙 2 DIP，开关到状态间隙 4 DIP，状态列固定 72 DIP 并保持左对齐，末尾弹性占位列吸收剩余宽度。三种状态文字均通过不裁切检查。外观、滚动和四档 DPI 探针全部通过，构建 0 警告 0 错误。最新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `C3173A13B78439E6148E5CF4087952A52B869CC0BB62C99E39CE7F6668AFE280`，替换前 `17DD...` DLL 备份到 `previous-preview-12`，3FUI 已重新启动为进程 `1592`，响应正常。
+
+- 2026-12-11 07:56 已按截图把顶部主开关行进一步收紧。`BuildNavHeader` 的标签列由 78 DIP 收到 62 DIP，标签到开关的间隙由 2 DIP 收到 0，开关到状态的间隙由 2 DIP 收到 1；状态列固定为 72 DIP 并改为左对齐，末尾增加透明弹性占位列，使开关两侧间隙同步收紧且三种状态文字都不裁切。导航高度仍为 32 DIP，主开关尺寸仍为 38×20 DIP。外观、滚动和四档 DPI 探针全部通过，构建 0 警告 0 错误。最新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `17DD220F29A87F0AF8B881AAD252CBB1E938519D672A8984F907D07D6367BF9C`，替换前 `98E5...` DLL 备份到 `previous-preview-11`，3FUI 已重新启动为进程 `27268`，响应正常。
+
+- 2026-12-11 00:29 已修复 TensorRT 自动构建在 6GB 显卡上的保存 OOM。根因是 `torch_tensorrt.save(..., output_format="torchscript")` 对自定义算子 FX 图会再执行一次 `torch.jit.trace(..., check_trace=True)` 并做数值比较；1920×1080 输入、4× 输出在 RTX 3060 Laptop 6GB 上保存阶段再次分配 760 MiB 失败。`convert_tensorrt.py` 现统一通过 `save_torchscript()` 在 `gc.collect()` / `torch.cuda.empty_cache()` 后只用 `torch.jit.trace(..., check_trace=False)` trace 一次；`TensorRTHandler.save_engine()` 同步改为相同策略。新增 `cli/tests/test_tensorrt_save.py`。真实 `realesr-animevideov3` 1920×1080、4×、FP16 转换成功（146.08 秒），生成的引擎实测输出 `(1,3,4320,7680)` 且数值有限，`validate_tensorrt_engines.py` 返回 `ENGINE_VALID`。已备份并安装后端文件：converter `AEF19870FB8425D6EE3D7A7345798569F37639F581126F0E5F5794D8C23E93C1`、handler `07868585707BB19E04B7EE7A400B0681574A1C66940455FDB5F03C95834B4F05`；并按前端缓存键预置 `models/TensorRT-Cache/realesr-animevideov3__input-1920x1080__scale-4__tile-0__cfg-2e3ad79f51d5ac67595d__src-b8a837681107.engine`（SHA256 `2C1846F338314AD80924276061120121965A8CD5DE7E24AA13A078055515BD90`），用户重跑同一任务可直接命中。TensorRT 8 项单测通过（1 项 GPU ONNX 按环境变量默认跳过，已单独启用以通过）。
+
+- 2026-12-11 00:04 已按截图完成 BasicVSR++ 冲突确认、统一页首与导航文字微调。打开补帧或反向打开视频超分时，BasicVSR++ 冲突改为阻塞式 LakeUI 确认框，默认按钮为“否”；取消后开关恢复原状态，不再静默关闭。切换到 BasicVSR++ 且两项同时开启时也会先确认，取消则恢复原后端。十个模块页首标题统一为距内容顶端 `8 DIP`、高 `32 DIP`；模型下载页保留 36 DIP 首行以维持 28 DIP 按钮，标题本身仍为 32 DIP。纵列 `TabItemTextPadding` 由 6 调到 7 DIP，144 DPI 下文字约右移 1.5 px。构建 0 警告 0 错误，外观、滚动、四档 DPI、图片、tooltip 和默认回归全部通过。最新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `5306DA8049C1403B74C480D7BEED61B77BEF2235D5E00D0F3395030F95F79842`，替换前的 A56A DLL 已备份到 `previous-preview-9`；已启动 3FUI 进程 `1220`，响应正常。
+
+- 2026-12-10 23:35 已修正截图中的两处位置问题。顶部主开关状态列通过收紧列间空隙、扩大右侧可用宽度、把信息图标尺寸比例降到 `0.65` 并把图标间距缩到 `2 DIP`，使“已启用/程序缺失”和信息图标保持同一行；144 DPI 下标签宽度 93、首选宽度 90，悬停路径提示保留。分组说明统一在标题生成函数中裁掉末尾句号，分段页“自定义处理可设置宽高”后的孤立句点不再换行。外观、滚动和四档 DPI 探针全部通过，构建 0 警告 0 错误。最新 DLL SHA256 为 `A56A01FCC59C2C6D98285E6EEA9E160EB4962E3D9E490FE8138680C10533D5F1`，已安装并重新启动 3FUI 进程 `18660`，响应正常。
+
+- 2026-12-10 23:20 已按截图完成纵列密度、分组线和补帧开关修复。二级纵列由 `210 DIP` 收窄到 `196 DIP`，条目与蓝色标题文字左内距由 `12 DIP` 收到 `6 DIP`，顶部主开关行起点不变；四组蓝色标题之间恢复三条半透明分界线。窗口较高时导航项 32 DIP、标题 30 DIP；`800×520` 最小视口自动使用 28 DIP 项、18 DIP 标题和零上下留白，原生 144 DPI 下 total 624 / viewport 636，仍不滚动。三个工作台页首组标题改为从内容顶端开始的 32 DIP 行，后续分组仍为 52 DIP；已删除“彩色文字是参数名”表述。BasicVSR++ 不再锁死补帧开关：开启补帧会自动关闭冲突的视频超分并提示，反向开启视频超分会关闭补帧。构建 0 警告 0 错误，`--appearance`、`--scroll`、`--dpi` 全部通过。最新 DLL SHA256 为 `8EF061E7ACA507E2AC684569A3325B8093CD78565C83623CAEBEC946790AC246`，已安装并重新启动 3FUI 进程 `21720`，响应正常。
+
+- 2026-12-10 23:06 已按截图反馈合并重复标题并恢复纵列蓝色分组标题。三个工作台页删除独立页面标题，原页头说明并入首个分组标题：超分页为「超分引擎」，补帧页为「补帧引擎」，HDR 页为「HDR 映射」。纵列恢复「超分工作台」「媒体处理」「模型管理」「扩展工具」四组 CornflowerBlue 标题，替代原先三条间隔线。窗口较高时使用标准 `30 DIP` 标题高度，`800×520` 最小视口自动压缩到 `18 DIP` 并清除纵列上下留白，原生 144 DPI 下 total 636 / viewport 636，仍不滚动；三页内容最大 627 / 视口 684。构建 0 警告 0 错误，`--appearance`、`--scroll`、`--dpi` 全部通过。最新 DLL SHA256 为 `5E8B8F67540F1973AAB32D2D4BF297449A36EC42C0A1FCC1FD8F29C1DDAA7AA2`，已安装并重新启动 3FUI 进程 `1704`，响应正常。
+
+- 2026-12-10 22:29 已按截图反馈取消状态栏常驻的“处理程序就绪 + 路径”。状态栏空闲时恢复为简洁的“就绪”，仅在处理程序缺失时显示红色错误路径；完整处理程序路径继续保留在主开关右侧状态的悬停提示中，状态栏本身不再挂路径提示图标。外观与四档 DPI 探针通过，插件构建 0 警告 0 错误。最新 DLL SHA256 为 `D4BF22D8F27DDC5A74E16092F98EE6382DA0D04C8C55B44B605A8906C4A3C62C`，已安装并重新启动 3FUI 进程 `13024`，响应正常。
+
+- 2026-12-10 22:24 已按第四轮反馈完成纵列顶部主开关并安装本机预览。工作台删除「工作台总览」与「处理程序」占位页，只保留超分、补帧、HDR 三页；主开关移入纵列顶部 `32 DIP` 控件带，显示已启用、已关闭或程序缺失，完整处理程序路径放入状态文字提示与底部状态栏。纵列继续透明采样、保留三条 `12 DIP` 分组间隔线；本机 144 DPI、`800×520` 下导航 total 612 / viewport 621，三个工作台页最大内容 675 / 视口 684，均不滚动。构建 0 警告 0 错误，`--appearance`、`--scroll`、`--dpi`、默认倍率、`--image`、`--tooltips` 全部通过。最新 DLL SHA256 为 `8F41D35833DE118804DA6EDBEE20FE0C5C02FDCBADBC364F90DDC849610C5001`，已安装并重新启动 3FUI 进程 `3144`，响应正常。
+
+- 2026-12-10 21:54 已按第三轮截图反馈完成导航与文字修正并安装本机预览。左侧纵列删除搜索框、恢复三条分组间隔线并改为透明背景采样；透明根边距保持 3FUI 的 `10 DIP`，三组 `16 DIP` 间隔线在 `800×520` 最小视口仍不滚动。工作台分组标题从 43 增高到 52 DIP，栏外说明改为 9 pt 次级字号；UI 探针改用 LakeUI `GetPreferredSizeForText` 实测 HTML 行高，在原生 144 DPI 下确认页头、分组标题、说明文字和下拉框均不裁切。构建 0 警告 0 错误，`--appearance`、`--scroll`、`--dpi`、默认倍率、`--image`、`--tooltips` 全部通过。最新 DLL SHA256 为 `14C0C7AF413A5EB4CC481CFBB8E2F629609D8CA39576A620B4B8A5CBB7DA52FF`，已安装并重新启动 3FUI 进程 `25084`，响应正常。
+
+- 2026-12-10 21:39 已按用户第二轮视觉反馈完成并安装 LakeUI 参数页标准。导航移除了四行蓝色分组说明，只保留超分工作台后一条 `12 DIP` 细分隔线；透明窗口样式下内容根边距改为 3FUI 的 `10 DIP`，状态栏收到 `36 DIP`，导航在 `800×520` 最小视口也不再滚动。超分工作台统一使用 42 高字段行、32 高控件、10 顶部留白和 `300 DIP` 外宽；选择框按“中文前缀 + PrefixGap + 最长选项 + 内边距 + 箭头”实测，参数色和控件间距集中到 `LakeParameterFormStandard`。后端选项改为短名，说明文字收紧并紧跟控件单元格。插件构建 0 警告 0 错误；外观、四档 DPI、无滚动、默认倍率、图片和 tooltip 探针全部通过。最新 DLL SHA256 为 `AB2B2AFB2398EFBA33FF09693D31DF8D99ECBDC5F4F7DD8C138F1ED71CEF9008`，已安装并重新启动 3FUI 进程 `3120`，响应正常。
+
+- 2026-12-10 21:03 已完成首轮 LakeUI UI 重构并安装到本机 3FUI 6.6.8 预览。插件基线升级为 `net11.0-windows` / LakeUI 5.501，主面板改为插件内左侧纵向导航，超分工作台独立成块并拆为工作台总览、超分参数、补帧参数、HDR 映射四页。四页均改为无滚动原生页面，使用 `ModernPanel` 分组、对齐字段行和 Orange/YellowGreen/MediumPurple/Violet 参数前缀；导航宽度、项高、搜索框和透明灰阶沿用 3FUI 参数面板的设计参数。插件 Release 构建 0 警告 0 错误，`--appearance`、`--dpi`、`--scroll` 在 96/120/144/192 DPI 及 `800×520` 最小视口通过。最新 DLL SHA256 为 `C9EE300C14C56C33F564183B3257A136CA1ADE974B9B3126E572CBA099792017`，已备份原 `1.3.20` DLL 到 `tmp/local-ui-preview-20261210/backup` 并完成安装前后哈希核验；随后启动 3FUI 进程 21236，响应正常。等待用户实际查看效果。本轮未改版本、未提交或推送，工作树非干净。
+
+- 2026-12-05 16:43 已按用户授权安全清理构建产物与临时文件。`Artifacts`、`tmp`、`release/dist` 及 27 个 `bin/obj/out/publish/.publish/__pycache__` 目录共 30 项，已整体移动到 `C:\tmp\3fui-cleanup`。唯一数据为 1,450,610 个文件、372.80 GiB，移动失败 0 项。源码、`.git`、文档、发布脚本、安装器源文件和 `archive` 保持原位。归档内保留了 41 个 Junction 及其原目标路径，恢复时须整体移回。清理前 Git 工作树干净，当前记录更新后将出现文档改动，未提交。
 
 - 2026-12-05 13:15 VideoEnhancer 1.3.20 已正式发布，GitHub Latest、ModelScope 镜像和 Models 备用 EXE 通过下载哈希核验。公开独立后端沿用 `2026.12.04.1`，通道读取和当前补丁回读通过。
 
@@ -251,6 +308,36 @@ Updated by: Codex
 
 ## Active TODO
 
+- [ ] 跨 Y 发布时同步更新独立后端。现有候选已过全量解压和真实增量验证，若重新改动后端或压缩参数，重建并复核候选。继续跟踪带 NCNN RIFE 的 Vulkan 收尾警告和 HDR 长片实机观感。
+
+- [x] 完成首轮导航外壳与超分工作台重构：`.NET 11` / LakeUI 5.501、左侧纵向导航、无滚动字段行布局和参考色前缀均已构建并通过关键 UI 探针。
+- [x] 将最新候选安装到本机 3FUI，仅替换 `Plugin/videoenhancer.3fui.dll`；安装前后哈希一致，原 DLL 已备份。
+- [x] 提炼并落实 LakeUI 参数页标准：3FUI 实测间距、导航去说明行、只留一条细分隔线、字段同宽、文字实测不截断，并把语义色与控件尺寸集中到共享标准。
+- [x] 第二次安装最新标准版 DLL，保留首轮预览版备份，并重新启动 3FUI。
+- [x] 根据第三轮截图删除纵列搜索框、恢复三组透明间隔线、透明导航背景，并用 `GetPreferredSizeForText` 修正分组标题与栏外说明的实际裁切检测。
+- [x] 第三次安装最新预览 DLL，并重新启动 3FUI。
+- [x] 把主开关收进纵列顶部 `32 DIP` 控件带，删除工作台总览与处理程序占位页，把完整路径放入提示和状态栏，并保持透明纵列、三条 `12 DIP` 间隔线与 `800×520` 无滚动。
+- [x] 第四次安装最新预览 DLL，备份上版并重新启动 3FUI。
+- [x] 按截图反馈取消状态栏常驻的“处理程序就绪 + 路径”：正常时只显示“就绪”，缺失时才显示错误路径，完整路径仅保留在状态文字悬停提示。
+- [x] 合并三个工作台页的重复页面标题与首个分组标题，恢复四组蓝色导航标题，并用自适应标题高度保持 `800×520` 无滚动。
+- [x] 第六次安装最新预览 DLL，备份上版并重新启动 3FUI。
+- [x] 二级纵列收窄到 196 DIP，文字左移到 6 DIP 内距，恢复三条模块分界线，并把每页首组标题改为从内容顶端开始的 32 DIP 行。
+- [x] 修复 BasicVSR++ 下补帧开关不可操作：开关保持可点，补帧优先时自动关闭冲突的视频超分。
+- [x] 第七次安装最新预览 DLL，备份上版并重新启动 3FUI。
+- [x] 修正顶部信息图标被挤到第二行的问题，并在分组说明生成处统一裁掉末尾句号，消除分段页孤立句点。
+- [x] 第八次安装最新预览 DLL，备份上版并重新启动 3FUI。
+- [ ] 用户查看顶部信息图标位置、分段说明换行和补帧开关实际交互，再决定下一轮调整。
+- [x] 完成非工作台模块第二批：统一 42 DIP 模块行、响应式右键/图片/分段页、3FUI「准备文件」来源文案，并回退两行页首方案为 32 DIP 单行说明。
+- [ ] 用户在新预览中核对分段页“3FUI「准备文件」”文案、32 DIP 单行页首和各页响应式列表高度。
+- [x] 完成引擎缓存统一：新增 `EngineCacheLayout`、`models\Engine-Cache` 三分区、RIFE 模型子目录、打开缓存按钮和转换输出路径，发布单文件 CLI 与插件 DLL 已安装并通过真实后端夹具探针。
+- [ ] 用户在新预览中核对“检查更新”左侧“打开引擎缓存”按钮、三分区目录与 RIFE 任务落盘；旧缓存已移到项目 `tmp` 备份，不再参与读取。
+- [x] 右键超分模型池已修正默认后端和工作台不一致的问题，加入后端模型总数、PTH/ONNX 来源区分、异步防串台和应用关系提示；候选 DLL 已构建并通过外观/DPI/滚动探针。
+- [x] 右键超分修正版已安装：最终 DLL `2D7C8889...`，隔离注册表探针确认 CUDA、TensorRT、ONNX 三项可共存于同一菜单且各自保留后端；测试项已清理，宿主进程 `22464` 响应正常。
+- [x] 右键超分已改为复用工作台当前模型：删除第二套大下拉框，页面直接显示工作台后端/来源/模型并一键加入；CUDA 与 TensorRT 两项加入和去重测试通过，最终 DLL `B1E6BCD1...` 已安装，宿主进程 `17744` 响应正常。
+- [x] “工作台模型”字段标签已按标准分层：9.6 pt 次级文字色标题、9.0 pt 内容文本，并加入字号大小回归断言；最终 DLL `A2008051...` 已安装，启动后响应正常，当前已退出且无相关应用异常。
+- [ ] 用户在超分工作台切换一个模型并验证右键页显示一致，加入后点“应用设置”；再切到另一后端模型加入，确认同一右键菜单可分别执行不同后端。
+- [ ] 用资源管理器实际右键已加入的图片执行一次，确认图片输出、命名和宿主菜单刷新行为。
+
 - [x] 用户重新打开3FUI后连续上下滚动超分工作台，确认`8 ms`定时器没有明显差异，也没有出现新的滚动问题；保留该调整并纳入1.3.18。
 
 - [x] 完成1.3.18正式发行：冻结五项前端资产、完成后端2026.11.14.1完整包/增量包/channel上传、提交main与注释标签、发布GitHub和ModelScope并实际回读。
@@ -433,6 +520,20 @@ Updated by: Codex
 
 ## Verification And Commands
 
+- 2026-12-11 12:51 安装后及推理后复核 34 项补丁操作、433 项清单、EXE、插件 DLL 和配置哈希。CLI 候选通道状态 current，无 pending.json。
+
+- 2026-12-11 12:16 `tmp/backend-y-20261211` 中 Release 单文件发布、45 项单测、14 项 RTX 实机回归、双 GPU 各 21 模型、NCNN 图片/视频/RIFE 组合与 CUDA HLG 短片通过。旧版和候选均观察到 NCNN 组合任务收尾访问冲突，CLI 已校验完整输出。独立包解压审计通过，34 个补丁操作和 433 条清单核对通过。
+
+- 2026-12-11 11:03：右键页“工作台模型”标题改为 9.6 pt YaHei / `UiTextSecondary`，内容改为 9.0 pt，`--appearance` 新增标题字号必须大于内容的断言；`--appearance`、`--dpi`、`--scroll` 全部通过，插件和探针构建 0 警告 0 错误。最终 DLL 安装后 SHA256 `A2008051C2075C19D6D87A3C61F8F5FE72B68168FC41044FA40505A5C24313F2`，宿主进程 `29408` 响应正常。
+
+- 2026-12-11 10:56：`--appearance` 验证右键页已无 `_cmbShellBackend` / `_cmbShellModel`，工作台 CUDA 模型与 TensorRT 模型可先后加入同一 `ShellModels`，第三次重复加入不增长，页面摘要和单行页首说明通过；`--dpi`、`--scroll` 通过，页首说明在 96/120/144/192 DPI 均保持单行。`--shell` 继续通过隔离注册表测试：CUDA/TensorRT/ONNX 三项 command 各自保留正确后端，正式菜单键和测试父键均被清理。插件与探针构建 0 警告 0 错误。最终 DLL `B1E6BCD16154281F034CBC88B620838B1DBA75D72BE703C1FB1310EC19619936` 安装后哈希一致，宿主进程 `17744` 响应正常。
+
+- 2026-12-11 10:49：新增 `ModelMetadataUi --shell` 隔离注册表探针。测试使用 `Software\VideoEnhancerTests\ShellMenu_<随机GUID>` 临时键，构造 CUDA、TensorRT、ONNX 三个 `ShellUpscaleModel` 并调用真实 `ShellUpscaleMenu.Apply`；回读确认主菜单和三个子项存在，逐项 command 的 `-backend` 与 `-modelpath` 正确，随后 `Remove` 清理叶子键与测试父键。正式 `Software\Classes\SystemFileAssociations\image\shell\VideoEnhancer.Upscale` 在测试前后都不存在，未被测试污染。插件与探针构建 0 警告 0 错误，`--shell`、`--appearance`、`--dpi`、`--scroll` 全部通过。最终 DLL 安装后 SHA256 `2D7C88897B8EB4080C3DE316A54A853224436FD588541FFF2454A1A8DA960340`，宿主进程 `22464` 响应正常。
+
+- 2026-12-11 10:31：安装版 CLI `--json --list-model-catalog -backend <backend>` 实测 NCNN 21、CUDA 47、TensorRT 69、ONNX 28、FlashVSR 1、BasicVSR++ 1，日志在 `tmp/shell-model-audit-20261211/`。插件与探针构建 0 警告 0 错误；`--appearance` 新增“右键超分默认跟随工作台后端、PTH/ONNX 来源前缀、应用关系提示”检查并通过，`--dpi`、`--scroll` 也通过。候选 DLL 389632 字节、SHA256 `3C698C6EF9C2EE53045A5D6880DB54011EA2AEBC75C4C78F411915154EE6AE0E`，因宿主进程 `11640` 仍在运行而未安装。
+
+- 2026-12-11 10:04：`dotnet build cli\VideoEnhancer.csproj -c Release`、`dotnet build VideoEnhancerPlugin\VideoEnhancerPlugin.vbproj -c Release -p:DesignTimeBuild=true`、`dotnet build cli\tests\ModelMetadataUi\ModelMetadataUi.csproj -c Release` 均 0 警告 0 错误。UI 探针用 apphost 直接启动，避免 `dotnet ModelMetadataUi.dll` 让 `Environment.ProcessPath` 指向 dotnet 宿主；`--appearance`、`--scroll`、`--dpi`、`--image`、`--converter`、`--tooltips` 和默认回归全部通过，日志在 `tmp/engine-cache-checks-20261211/`。`dotnet publish cli\VideoEnhancer.csproj -c Release -o tmp\engine-cache-publish-20261211` 生成单文件 EXE；该文件在临时布局中连接真实 `InterpolateRIFE.py` 副本，执行 `--list-models -backend ncnn --json` 后确认三分区、README、两处 RIFE 重定向均生效且未创建旧目录。`py_compile` 等价语法检查覆盖补丁后的 `InterpolateRIFE.py` 和 `prepare_rife_tensorrt.py`。`git diff --check` 仅有仓库既有 LF/CRLF 提示。
+
 - 2026-11-09 21:19：复现确认v1.3.17重建前 `--list-download-models --json` 返回两条Backend完整包；`dotnet build cli/VideoEnhancer.csproj -c Release --no-restore`与`dotnet build VideoEnhancerPlugin/VideoEnhancerPlugin.vbproj -c Release --no-restore`均0警告0错误；目标下载目录契约1项通过。重建后同一真实ModelScope远端列表的Backend普通文件行数为0，页面源码确认只新增一条合成后端更新项。完整`test_user_model_import.py`另有既有LakeUI 5.110旧断言失败，与本修复无关。
 
 - 2026-11-09 20:57：GitHub v1.3.17 API为Latest、非草稿/非预发行，5资产大小/digest与冻结记录一致；运行EXE、安装器、手动ZIP、源码ZIP与stable.json均经完整下载校验。GitHub浏览器下载跳转仍可能空闲，验收改用认证API资产端点的并行Range请求，未降低SHA核验。ModelScope本版4项运行文件、Models备用EXE和公开说明通过实下载；后端channel/tree与2026.11.09.2完整包及4段补丁链一致，最新补丁实际下载、从2026.11.09.1应用、目标哈希和Python健康检查通过。
@@ -473,6 +574,28 @@ git diff --check
 文档整理仅验证归档字节/SHA256、UTF-8、链接和记录结构，不重跑程序测试。程序验收与发行详见 `release/发布流程.md`。
 
 ## Git Sync
+
+- 2026-12-11 12:51 git pull --ff-only 已是最新。main 与 origin/main 同为 66cd9216，45 个修改、4 个未跟踪，无暂存。建议切换环境前提交。
+
+- 2026-12-11 12:16 `git pull` 已是最新，main 与 origin/main 同为 66cd9216。原有未提交 UI、缓存、TensorRT 等改动继续保留。全工作区 45 项修改、4 项未跟踪，无暂存。跨工具或设备前建议分批提交。
+
+- 2026-12-11 10:04：启动 `git pull --ff-only` 为 Already up to date，`HEAD` 与 `origin/main` 均为 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮统一缓存源码、探针、UI、README 与记录均未提交、未推送；`tmp/` 保持忽略。工作树仍含此前多轮 UI/TensorRT 未提交改动、未跟踪 `$log` 与 `cli/tests/test_tensorrt_save.py`，整体非干净；切换工具或设备前建议先审阅并提交。
+
+- 2026-12-10 23:35：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮顶部信息图标布局、说明句号规则、探针、README 和记录均未提交、未推送；`tmp/` 保持忽略。工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 23:20：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮纵列宽度、文字内距、分界线、首组标题顶部对齐、补帧开关、探针、README 和记录均未提交、未推送；`tmp/` 保持忽略。工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 23:06：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮标题合并、蓝色导航标题、自适应密度、探针、README 和记录均未提交、未推送；`tmp/` 保持忽略。工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 22:29：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮状态栏文案、探针和文档改动均未提交、未推送；`tmp/` 保持忽略。工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 22:24：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮顶部主开关、三页工作台、路径状态、探针、README 和记录均未提交、未推送；`tmp/` 保持忽略。工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 21:54：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮导航透明化、删除搜索框、恢复间隔线、标题高度和 HTML 实测探针均未提交、未推送；`tmp/` 保持忽略。工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 21:39：`main` 仍与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。本轮新增 UI 标准、导航收紧、探针和文档改动均未提交、未推送；本机预览 DLL 与构建产物 SHA256 一致。`tmp/` 被忽略，工作树非干净，切换工具或设备前建议先保存提交。
+
+- 2026-12-10 21:03：启动时 `main` 与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`；起始工作树保留上轮记录改动和未跟踪 `tmp/`，本轮未切换分支、未提交、未推送。当前提交范围包含 UI 源码、UI 探针、依赖基线及 README/发布说明更新；本机预览安装不改 Git 远端。收尾后工作树仍非干净，切换工具或设备前建议先提交。
 
 - 2026-11-14 13:41：启动`git pull --ff-only`后main=origin/main=83c5f12，工作树干净；本机修复候选由本地提交6eeb632、bf142a5构成，部署时main较origin/main领先2个提交。本轮部署记录将再形成1个本地提交，仍不推送；公开v1.3.16/v1.3.17标签和资产保持冻结。
 
@@ -1627,3 +1750,226 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 - 后端两份独立目录逐文件审计一致，沿用 `2026.12.04.1`。[线上通道](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Models/resolve/master/Backend/channel.json)字节一致，完整包和五段增量元数据回读通过，现行末段增量实际下载校验通过。
 - 正式 EXE 从 `2026.11.09.2` 在线应用两段增量到 `2026.12.04.1`，13 个文件哈希一致，重复更新返回已是最新版。安装器、自更新与回滚、Burn 清理、后端更新器 10 项、发布门禁 5 项和第三方打包 110 项通过。隔离目录使用 1.3.19 与 1.3.20 正式资产完成自更新，EXE/DLL 匹配，配置、模型和后端测试文件保留。占用、强制结束边界及 RTX 3060 Laptop 并发渲染沿用同一修复代码的前轮证据。
 - 发布产物、命令日志和校验报告在 `tmp/release-1.3.20/`。验收后提交并推送记录。
+
+### 2026-12-05 16:43 安全清理构建产物与临时文件
+
+- 启动前读取 `AGENTS.md`、`CLAUDE.md`、`docs/codex/INDEX.md` 和 `STATUS.md`，执行 `git pull --ff-only`，main 与 origin/main 已同步。起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`，Git 仅有未跟踪 `tmp/`。
+- `.gitignore` 将 `Artifacts/`、`tmp/`、`release/dist/`、`bin/`、`obj/`、`out/`、`publish/`、`.publish/` 和 `__pycache__/` 定义为生成物。据此移动 `Artifacts` 194.769 GiB、`tmp` 172.922 GiB、`release/dist` 4.490 GiB，以及 27 个较小生成目录。源路径和目标路径均在 C 卷，使用原子目录移动。
+- 归档位于 `C:\tmp\3fui-cleanup`。按唯一文件统计为 1,450,610 个文件、400,288,512,237 字节、372.80 GiB，30 项全部成功。此前按目录遍历得到的 424.04 GiB 包含 `Artifacts` 内 Junction 目标的重复计数。归档记录 41 个 Junction，其中 20 个指向原项目的其他构建目录，移动保留原目标路径，整体移回可恢复内部链接。
+- 源码和风险资产未移动，包括 `.git`、`cli`、`VideoEnhancerPlugin`、`release` 脚本与测试、`installer` 源文件、`docs`、`version`、`archive`、`.zcode` 和许可证。清理后生成目录在原项目均不存在，Git 工作树在状态记录更新前干净。
+- 归档清单和恢复说明见 `C:\tmp\3fui-cleanup\manifest.json`、`README.md`、`move-results.json` 与 `junctions.json`。本次只做本地清理，不修改产品版本、源码内容或公开资产。
+
+### 2026-12-10 19:56 UI 重构调研与方案对齐
+
+- 启动时读取 `AGENTS.md`、`CLAUDE.md`、`docs/codex/INDEX.md`、`STATUS.md` 和 HandShake 规则；执行 `git pull --ff-only`，`main` 与 `origin/main` 已同步，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。起始工作树已有 `STATUS.md` 与 `version/工作进度.md` 的上轮记录改动，本轮只在其后追加，不覆盖。
+- 在 `tmp/ui-study/` 只读取得 LakeUI `5.508` 与 FFmpegFreeUI `6.6.8` 源码，用于核对官方 README、D3D11 渲染说明、控件 Demo 和参考“参数面板”的实际实现；该目录未跟踪、未纳入产品构建，后续确认不需要时应清理。
+- 参考页的真实结构是 `ModernTabListControl` 纵向导航、`ModernPanel` 原生滚动、`Dock.Top` 分组块和 `JustEmptyControl` 间距，不是普通 WinForms 卡片拼接。参数名由 `ModernComboBox.PrefixText` / `ModernTextBox.PrefixText` 着色，说明与状态由 `HtmlColorLabel` 的 HTML 富文本、信息图标和 tooltip 承载；窗体统一以 96 DPI 设计尺寸配合 `AutoScaleMode.Dpi`。
+- 当前插件为 9 个顶栏页签，工作台、图片页和分段页各自维护固定内容高度、96 DPI 比例、手工行坐标和页面宽度同步；滚动页使用自定义 `SmoothScrollPanel` 与 `GpuScrollContentPanel`，并有下拉框文本视口和数字框的反射兼容修正。现有 UI 测试覆盖 96/120/144/192 DPI、滚动动画、透明外观和 tooltip。
+- 版本边界已核对：本机宿主 3FUI 6.6.8 目标为 .NET 11，仓库公开构建兜底引用 LakeUI 5.501；插件当前目标为 .NET 10 并固定 LakeUI 5.201。LakeUI 5.301 起要求 .NET 11，5.501 增加 D3D12 后端、标签页背景与首帧恢复等改进；D3D11 文档仍说明每控件独立 GPU surface，滚动背景同步问题不能仅靠升级假定解决。
+- 方案方向已整理为四层：先锁定 .NET 11 / LakeUI 5.501 基线与兼容边界；再建立主题、导航、卡片、字段行、页头等共享 UI 组件；然后分两批迁移全部页面；最后做 DPI、滚动、外观、宿主契约和发布回归。当前等待用户确认最低宿主版本、导航形态、控件密度、卡片透明度和首批范围，未进入源码修改。
+- 本轮未运行构建、UI 探针或发布检查，未改版本号、产品源码或公开资产。记录更新后工作树为非干净状态；进入实现前建议先提交本轮调查记录，并决定 `tmp/ui-study` 的去留。
+
+### 2026-12-10 21:03 UI 重构首轮实现与本机预览安装
+
+- 用户确认采用推荐方案，并将导航形态改为符合 3FUI 语义的插件内左侧纵向导航；超分工作台在导航中独立成块。实现对照 LakeUI 源码、Demo 和 3FUI 6.6.8 参数面板设计器参数，没有把 LakeUI 当作普通 WinForms 控件猜测布局。
+- 插件 `TargetFramework` 和 UI 探针升级为 `net11.0-windows10.0.17763.0`，LakeUI 固定为 5.501；运行兼容提示、README、发布流程、第三方来源说明同步到 5.501。导航采用 `ModernTabListControl` 左侧纵向模式、页内搜索、描述行和分隔线；超分工作台四页使用 `ModernPanel`、`Dock.Top` 分组及对齐字段行，内容不使用 `SmoothScrollPanel` 或任何自绘滚动。
+- 参数颜色沿用参考页语义：推理与模型为 `Orange`，倍率/分块/顺序为 `YellowGreen`，补帧/场景为 `MediumPurple`，RTX/HDR 为 `Violet`。`ModernHorizontalPanel` 增加内容顶部留白，使 42 高字段行内的 32 高编辑器不被压缩；图片页窄窗口按钮和预览页导航索引同步调整。
+- `dotnet build .\VideoEnhancerPlugin\VideoEnhancerPlugin.vbproj -c Release -p:DesignTimeBuild=true` 与 UI 探针项目构建均为 0 警告 0 错误。`ModelMetadataUi --appearance`、`--dpi`、`--scroll` 全部通过：四档 DPI、原生无滚动页面、`800×520` 完整显示、滚轮不改值、旧滚动页保留。`git diff --check` 通过。
+- 仅替换本机 `C:/Program portable/3FUI/3FUI/Plugin/videoenhancer.3fui.dll`，未改 CLI、后端、模型、配置或 `videoenhancer.plugin.json`。安装前宿主/插件进程均未运行；原 DLL SHA256 `2531ABFBB8AA3673A08F492CAA748189DACD515CB214A0FF439CCDFCB6365010` 已备份到 `tmp/local-ui-preview-20261210/backup/videoenhancer.3fui.dll`。安装后 DLL 为 `1.3.20.0`、386560 字节、SHA256 `C9EE300C14C56C33F564183B3257A136CA1ADE974B9B3126E572CBA099792017`，与构建产物一致。
+- 未使用 Computer Use 或主动截图。安装完成后启动本机 3FUI，进程 `21236`（`FFmpegFreeUI`）启动 4 秒后仍存活且 `Responding=True`。下一步由用户查看实际效果；版本号保持 `1.3.20`，代码和记录仍未提交，Git 工作树非干净。
+
+### 2026-12-10 21:39 提炼 LakeUI 参数页标准并更新本机预览
+
+- 用户反馈控件文字被截断、同组控件宽度不统一，并要求从参考图提炼可复用的 LakeUI 排版标准；随后追加要求删除导航蓝色分组说明、让二级纵列紧贴宿主一级纵列，其他间距直接采用 3FUI 源码值。本轮以 FFmpegFreeUI 6.6.8 参数页设计器和透明窗口样式代码为依据，没有继续逐项临摹截图。
+- `LakeLayoutPanel.vb` 新增 `LakeParameterTone` 与 `LakeParameterFormStandard`：页面内边距 20、控件高 32、行高 42、顶部留白 10、多控件间隔 10、分组标题顶部留白 20、透明窗口导航内边距 10；选择控件外宽按前缀、PrefixGap、最长选项、左右 Padding 和箭头实测，统一取 300 DIP。参数颜色由语义枚举统一映射到 Orange、YellowGreen、MediumPurple、Violet。
+- `PluginPanel.vb` 删除四行蓝色分组说明，只保留超分工作台后一条 12 DIP 细分隔线；状态栏由 44 收到 36 DIP，按钮高度仍为 28。导航项 32、搜索 30、宽 210 和透明灰阶保持不变，`800×520` 最小视口的原生 144 DPI 检查确认无导航滚动。
+- `PluginPanel.UpscalePage.vb` 全工作台采用统一 300 DIP 控件，说明文字紧跟控件，字段标题使用参考页的 32/43 高度与 20 顶部留白；推理项使用 NCNN/CUDA/TensorRT 等短名，最长可见选项不再截断，输出倍率提示压缩为“原生 4x → 输出 Nx”。说明文字缩短为单行，避免在窄页中换行后被裁切。
+- UI 探针新增或更新：导航不允许说明项；只允许 1 条分隔线；本机 144 DPI 下 800×520 DIP 导航无滚动；工作台 13 个选择/数字控件外宽均为 300 DIP；下拉框按中文前缀和最长选项验证；字段说明、页头和分组标题完整显示。`--appearance`、`--dpi`、`--scroll`、默认倍率、`--image` 和 `--tooltips` 全部通过，插件与探针构建 0 警告 0 错误。
+- 关闭首轮预览宿主后仅替换插件 DLL。上一版预览 SHA256 `C9EE300C14C56C33F564183B3257A136CA1ADE974B9B3126E572CBA099792017` 已备份到 `tmp/local-ui-preview-20261210/previous-preview`；新安装 DLL 为 `1.3.20.0`、387072 字节、SHA256 `AB2B2AFB2398EFBA33FF09693D31DF8D99ECBDC5F4F7DD8C138F1ED71CEF9008`，安装后哈希一致。随后启动 3FUI 进程 `3120`，响应正常。
+- 未使用 Computer Use 或截图。版本号仍为 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录未提交，Git 工作树非干净。
+
+### 2026-12-10 21:54 纵列透明、去搜索、恢复间隔线并修复真实文字裁切
+
+- 第三轮截图指出纵列搜索框应删除、三条分组间隔线应恢复、纵列应透明，且分组标题仍有半截裁切。`PluginPanel.vb` 删除 `_navSearch` 和 `ConfigureNavSearch`，不再给 `ModernTabListControl` 绑定搜索框；透明 `TabStripBackColor` 配合 `BackgroundSource = ModernPanel1`，恢复三组 `16 DIP` 间隔线。`800×520` 原生 144 DPI 检查为 total 678、viewport 684，无导航滚动。
+- `HtmlColorLabel` 在 AutoSize=False 时 `GetPreferredSize` 直接返回当前尺寸，之前的“完整显示”检查是假通过。探针改用 LakeUI `GetPreferredSizeForText` 实测 HTML 行高后，确认 43 DIP 分组标题在 144 DPI 需要 78 像素，而原控件只有 65 像素，确实会裁掉大半行。
+- `LakeParameterFormStandard` 新增页头 32 DIP、分组标题 52 DIP；栏外说明统一为 9 pt。原生 144 DPI 下 `800×520`/`960×640`/`1280×1000` 三档宽度均通过标题、说明和下拉选项完整显示检查，四个工作台页仍无内容滚动。
+- `--appearance` 通过 `transparent-vertical-nav|no-nav-search|three-dividers`；`--scroll` 通过 `nav-800x520-fit|workbench-800x520-fit`；`--dpi` 通过 `uniform-300|text-fit`；默认倍率、`--image` 与 `--tooltips` 也通过。插件与探针构建 0 警告 0 错误。
+- 关闭进程 3120 后仅替换插件 DLL。上一版预览 SHA256 `AB2B2AFB2398EFBA33FF09693D31DF8D99ECBDC5F4F7DD8C138F1ED71CEF9008` 已备份到 `tmp/local-ui-preview-20261210/previous-preview-2`；新 DLL 为 `1.3.20.0`、386560 字节、SHA256 `14C0C7AF413A5EB4CC481CFBB8E2F629609D8CA39576A620B4B8A5CBB7DA52FF`，哈希一致。随后启动 3FUI 进程 `25084`，响应正常。
+- 未使用 Computer Use 或截图。版本号未变，未改 CLI、后端、模型、配置和远端资产；源码与记录未提交，Git 工作树非干净。
+
+### 2026-12-10 22:24 主开关顶部化、删除总览与处理程序占位
+
+- 启动时读取 `AGENTS.md`、`CLAUDE.md`、`docs/codex/INDEX.md` 和 `STATUS.md`；执行 `git pull` 返回 Already up to date，`main` 与 `origin/main` 同基线，起始提交 `66cd9216eb93332550994b74caaac3a362a9b295`。起始工作树保留了前三轮 UI 重构的未提交源码、探针和记录，本轮只在其后继续，不覆盖用户改动。
+- `PluginPanel.vb` 删除工作台总览页和处理程序占位页，纵列只保留超分、补帧、HDR 及原有功能页；`_navHeader` 作为 LakeUI 纵列顶部的固定控件槽，承载主开关和启用、关闭、缺失状态，`Text` 保持为空，因此不会触发导航过滤。透明横带高 32 DIP，顶部槽未恢复搜索输入框。
+- 纵列仍使用透明 `TabStripBackColor`、`BackgroundSource = ModernPanel1` 和三条半透明分隔线。为吸收顶部 `32 DIP` 控件带并让真实 9 pt 状态文字完整显示，分隔线由 16 收到 12 DIP；本机 144 DPI、`800×520` 的布局检查为 total 612 / viewport 621。
+- 删除独立 `_lblExe`。主开关右侧状态继续显示已启用、已关闭或程序缺失；完整处理程序路径放入状态的 `ToolTipText` 和底部 `_lblStatus` 提示。状态栏空闲时显示处理程序路径，临时操作或错误提示优先显示，清空或切页后恢复路径状态。
+- UI 探针同步为 14 个导航项、三条间隔线和三个工作台页，并明确禁止「工作台总览」「处理程序」项及 `_pageWorkbenchOverview`、`_lblExe` 字段。原生 144 DPI、`800×520` 下三个工作台页最大内容 675 / 视口 684；96/120/144/192 DPI 的缩放布局在 `960×640` 与 `1280×1000` 视口继续通过。
+- `dotnet build .\VideoEnhancerPlugin\VideoEnhancerPlugin.vbproj -c Release -p:DesignTimeBuild=true` 与 UI 探针项目构建均为 0 警告 0 错误。`--appearance` 输出 `transparent-vertical-nav|top-master-switch|three-dividers|three-workbench-pages|path-tooltip-and-status`；`--scroll`、`--dpi`、默认倍率、`--image`、`--tooltips` 全部通过。`git diff --check` 在规范 README 新增行换行后通过。
+- 关闭本机首轮预览宿主后仅替换 `C:/Program portable/3FUI/3FUI/Plugin/videoenhancer.3fui.dll`。安装前 DLL 为上一版 `14C0C7AF413A5EB4CC481CFBB8E2F629609D8CA39576A620B4B8A5CBB7DA52FF`，已备份到 `tmp/local-ui-preview-20261210/previous-preview-3/videoenhancer.3fui.dll`。新 DLL 为 `1.3.20.0`、387072 字节、SHA256 `8F41D35833DE118804DA6EDBEE20FE0C5C02FDCBADBC364F90DDC849610C5001`，安装前后哈希一致；随后启动 3FUI 进程 `3144`，6 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。下一步由用户实际查看顶部主开关、三页工作台、路径提示和状态栏效果。
+
+### 2026-12-10 22:29 取消状态栏常驻处理程序路径
+
+- 用户截图指出底部状态栏不需要显示“处理程序就绪：<完整路径>”。`SetIdleStatus` 改为正常时只输出“就绪”；只有处理程序缺失时才显示红色错误路径。完整路径仍保留在 `_lblMaster` 的悬停提示中，状态栏不再设置路径 `ToolTipText`，底部信息图标也随之消失。
+- 外观探针改为校验“正常时状态栏不包含路径，缺失时才包含路径”，并确认状态栏提示为空；四档 DPI 探针同步更新。`--appearance` 与 `--dpi` 全部通过，插件构建 0 警告 0 错误。
+- 关闭旧预览宿主后仅替换插件 DLL。替换前文件为 `8F41D35833DE118804DA6EDBEE20FE0C5C02FDCBADBC364F90DDC849610C5001`，已备份到 `tmp/local-ui-preview-20261210/previous-preview-4/videoenhancer.3fui.dll`。新 DLL 为 `1.3.20.0`、387072 字节、SHA256 `D4BF22D8F27DDC5A74E16092F98EE6382DA0D04C8C55B44B605A8906C4A3C62C`，安装前后哈希一致；随后启动 3FUI 进程 `13024`，6 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-10 23:06 合并重复页标题并恢复蓝色导航分组
+
+- 用户截图指出页面标题「超分参数」与下方首个分组标题「超分引擎」层级重复，并希望利用纵列空余空间恢复蓝色标题。已从旧版预览 DLL `previous-preview` 的 UTF-16 字符串中确认原四组标题为「超分工作台」「媒体处理」「模型管理」「扩展工具」，按原分组恢复。
+- 删除 `CreateWorkbenchPageHeading` 及三个工作台页的独立页面标题。超分页首个分组标题改为「超分引擎」，说明合并为“模型按后端过滤，彩色文字是参数名；输出倍率与 RTX VSR 在下方设置”；补帧页和 HDR 页的原页头说明也合入各自首个分组标题。
+- `PluginPanel.vb` 用四个 `IsDescription` 导航项替换三条间隔线，标题颜色显式设为 LakeUI 默认的 CornflowerBlue。新增 `ApplyNavDensity`：窗口足够高时使用 30 DIP 标题与 10 DIP 纵列留白；空间不足时切换为 18 DIP 标题和 0 上下留白。原生 144 DPI、`800×520` 下 total 636 / viewport 636，仍无滚动；`960×640` 较高窗口恢复 30 DIP 标准标题。
+- 三个工作台页取消重复页头后内容整体上移。原生 144 DPI、`800×520` 下超分/补帧/HDR 内容底部分别为 501、627、564，均小于视口 684；四档缩放布局和 `960×640`/`1280×1000` 检查继续通过。
+- `--appearance` 通过 `blue-nav-titles|merged-page-headings`；`--scroll` 通过 `blue-nav-titles|adaptive-nav-density|nav-native-800x520-fit`；`--dpi` 通过 `blue-nav-titles|merged-page-headings|text-fit`。插件与探针构建均 0 警告 0 错误，`git diff --check` 通过。
+- 本轮首次安装前的 `D4BF22D8F27DDC5A74E16092F98EE6382DA0D04C8C55B44B605A8906C4A3C62C` 已备份到 `previous-preview-5`；清理无引用常量并完成最终构建后，替换前的中间候选 `2D832C4FDFB8873FDDA349096553DBCC644026655CB7C787E2D26D22D2D1068D` 备份到 `previous-preview-6`。最终 DLL 为 `1.3.20.0`、387584 字节、SHA256 `5E8B8F67540F1973AAB32D2D4BF297449A36EC42C0A1FCC1FD8F29C1DDAA7AA2`，安装前后哈希一致；随后启动 3FUI 进程 `1704`，6 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-10 23:20 收窄纵列、恢复分界线并修复补帧开关
+
+- 用户截图要求二级纵列文字更靠近宿主一级菜单、整体列宽略收窄、恢复模块分界线、每页首组标题从顶端开始，并移除“彩色文字是参数名”的说明。`PluginPanel.vb` 将 `TabStripWidth` 从 210 调到 196 DIP，`TabItemTextPadding` 从 12 调到 6 DIP；顶部主开关行左内距不变，因此开关及标题起点不被这次文字左移影响。
+- 导航保留四个蓝色分组标题，并在「超分工作台」「媒体处理」「模型管理」之后各加一条半透明分界线。`ApplyNavDensity` 同时管理标题、条目和留白：高窗口项高 32 DIP、标题 30 DIP、上下留白 10 DIP；最小窗口项高 28 DIP、标题 18 DIP、上下留白 0。原生 144 DPI、`800×520` 下 total 624 / viewport 636。
+- `CreateWorkbenchLeadHeading` 将三个工作台页首组标题设为 32 DIP、无顶部内距，直接从页面内容顶端开始；后续分组仍保持 52 DIP 和 20 DIP 顶部留白。Upscale 页说明移除“彩色文字是参数名”，改为“模型按后端过滤；输出倍率与 RTX VSR 在下方设置”。
+- 补帧开关根因是 BasicVSR++ 后端会无条件把 `_switchInterp.Enabled` 设为 False。现改为仅由总开关控制可用性；当 BasicVSR++ 与视频超分同时开启时，打开补帧会调用 `ResolveBasicVsrCombinedInterpolation` 自动关闭视频超分并提示，反向开启视频超分则关闭补帧，避免无效组合。
+- `--appearance` 通过 `group-dividers|narrower-nav|basicvsr-interp-switch`；`--scroll` 通过 `group-dividers|narrower-nav|lead-heading-top|nav-native-800x520-fit`；`--dpi` 通过 `group-dividers|narrower-nav|lead-heading-top|text-fit`。插件与探针构建 0 警告 0 错误，`git diff --check` 通过。
+- 关闭旧预览宿主后仅替换插件 DLL。替换前的 `5E8B8F67540F1973AAB32D2D4BF297449A36EC42C0A1FCC1FD8F29C1DDAA7AA2` 已备份到 `tmp/local-ui-preview-20261210/previous-preview-7/videoenhancer.3fui.dll`。新 DLL 为 `1.3.20.0`、388608 字节、SHA256 `8EF061E7ACA507E2AC684569A3325B8093CD78565C83623CAEBEC946790AC246`，安装前后哈希一致；随后启动 3FUI 进程 `21720`，6 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-10 23:35 修正顶部信息图标与说明句号换行
+
+- 顶部“已启用”状态的信息图标此前因所在列过窄被挤到第二行。`PluginPanel.vb` 将主开关行内部两个固定间隙从 4 收到 2 DIP，纵列右内距从 10 收到 4 DIP，并把 `_lblMaster.InfoIconSizeRatio` 设为 `0.65`、`InfoIconTextGap` 设为 `2`。原生 144 DPI 下标签宽 93、首选宽 90，文字与图标处于同一行；完整路径悬停提示保持不变。
+- 用户确认分段页描述不需要改成悬停提示，只需去掉末句号。`CreateOfficialSectionHeading` 与 `CreateWorkbenchSectionHeading` 统一调用 `TrimDescriptionPeriod`，所有分组说明末尾句号在生成时裁掉，分段超分说明不再把最后一个句点挤到第二行。
+- 外观探针新增分组说明无末尾句号、主开关信息图标不与文字分行两类断言；`--appearance`、`--scroll`、`--dpi` 全部通过，插件与探针构建 0 警告 0 错误，`git diff --check` 通过。
+- 关闭旧预览宿主后仅替换插件 DLL。替换前文件为 `8EF061E7ACA507E2AC684569A3325B8093CD78565C83623CAEBEC946790AC246`，已备份到 `tmp/local-ui-preview-20261210/previous-preview-8/videoenhancer.3fui.dll`。新 DLL 为 `1.3.20.0`、388608 字节、SHA256 `A56A01FCC59C2C6D98285E6EEA9E160EB4962E3D9E490FE8138680C10533D5F1`，安装前后哈希一致；随后启动 3FUI 进程 `18660`，6 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 00:04 BasicVSR++ 冲突确认、统一页首与导航文字微调
+
+- 启动时读取 `AGENTS.md`、`docs/codex/INDEX.md` 和 `STATUS.md`；`git pull` 返回 Already up to date，`main` 与 `origin/main` 同基线 `66cd9216eb93332550994b74caaac3a362a9b295`。起始工作树保留了此前多轮 UI 重构的未提交源码、探针和记录，本轮只在其后继续，不覆盖用户改动。
+- 用户截图指出 BasicVSR++ 冲突时只改状态栏，实际会误关超分或补帧。`PluginPanel.UpscalePage.vb` 新增 `BasicVsrConflictResolution` 与两条冲突解析函数；补帧开关、超分开关和后端切到 BasicVSR++ 三条交互路径均改为阻塞式 `ShowLakeConfirm`，默认“否”。取消时补帧或超分开关恢复为关闭，配置和另一项保持原状；确认后才关闭冲突项。`_basicVsrConflictConfirm` 仅作为探针注入点，运行时始终走 LakeUI 确认框。
+- 用户截图要求各模块页首标题从 3FUI 的统一高度开始，导航文字仅右移约 2 px。`LakeParameterFormStandard` 新增 `PageTopInset = 8` 与 `PageLeadHeight = 32`；超分、补帧、HDR、实时预览、图片、分段、模型下载、模型转换、模型导入、右键超分共十页统一为顶端 8 DIP、标题高 32 DIP。模型下载页首行仍为 36 DIP，用标题底部 4 DIP 外距保持 32 DIP 标题，同时让“下载全部/刷新资源”按钮维持 28 DIP。`PluginPanel.vb` 将 `TabItemTextPadding` 从 6 调到 7 DIP，顶部主开关行和纵列宽度不变。
+- 探针同步更新：`--appearance` 校验双向 BasicVSR++ 冲突取消/确认语义及提示文案，输出 `basicvsr-confirm`；`--scroll` 在 96/120/144/192 DPI 校验十页标题均为 8/32，输出 `unified-page-tops`；`--dpi` 继续覆盖四档缩放、控件高度、文本完整显示和模型列表列宽。插件与探针构建均 0 警告 0 错误，`git diff --check` 通过（仅 Git 的 LF/CRLF 提示）。
+- `--appearance`、`--scroll`、`--dpi` 全部通过；`--image`、`--tooltips` 和默认回归也通过。`--image` 需使用 apphost `ModelMetadataUi.exe` 启动，使用 `dotnet ModelMetadataUi.dll` 时子进程 `Environment.ProcessPath` 指向 dotnet 宿主，会报找不到 `--echo-args`，属于调用方式问题，不是插件行为。
+- 安装前本机 3FUI 已退出。替换前 DLL `A56A01FCC59C2C6D98285E6EEA9E160EB4962E3D9E490FE8138680C10533D5F1` 已备份到 `tmp/local-ui-preview-20261210/previous-preview-9/videoenhancer.3fui.dll`；新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `5306DA8049C1403B74C480D7BEED61B77BEF2235D5E00D0F3395030F95F79842`，安装前后哈希一致。随后启动 `FFmpegFreeUI.exe` 进程 `1220`，8 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 00:29 修复 TensorRT 保存阶段 OOM 并预置 1080p×4 引擎缓存
+
+- 用户提供 3FUI 任务日志：`realesr-animevideov3` 在 RTX 3060 Laptop 6GB 上自动构建 1920×1080、4× TensorRT Engine，构建本身 29.89 秒成功，随后在 `convert_tensorrt.py` 的 `torch_tensorrt.save(..., output_format="torchscript")` 内触发 `torch.OutOfMemoryError: Tried to allocate 760.00 MiB`。堆栈显示 `torch.jit.trace` 的 `_check_trace` 再次运行模型并比较输出，第二遍占满显存；不是 TensorRT 编译或模型本身失败。
+- `cli/embedded-tools/convert_tensorrt.py` 新增 `save_torchscript()`：先 `gc.collect()` 和 `torch.cuda.empty_cache()`，再在 `torch.no_grad()` 下执行 `torch.jit.trace(module, example, check_trace=False)`，最后 `torch.jit.save`。PTH 与 ONNX 两条转换路径都改走该函数；PTH 保存前释放 `wrapper`、`model`、`handler` 引用。`cli/third-party/RVE/high-bit-depth/src/pytorch/TensorRTHandler.py` 的 `save_engine()` 同步改为单次 trace，避免其他自动构建入口复现同一问题。
+- 新增 `cli/tests/test_tensorrt_save.py`，用 AST 隔离 `save_torchscript` 验证 `check_trace=False`、只保存一次；同时禁止两个转换入口再出现 `torch_tensorrt.save(`。`test_tensorrt*.py` 共 8 项通过（1 项 GPU ONNX 默认跳过；单独设置 `VIDEOENHANCER_TEST_TRT=1` 后已通过）。`py_compile` 通过。
+- 使用本机便携 Python 按真实任务参数执行 `convert_tensorrt.py`：1920×1080、4×、FP16，146.08 秒完成并生成 2,402,556 字节 engine；实测 `torch.jit.load` 后输出 `(1,3,4320,7680)`，`torch.isfinite` 为真；`validate_tensorrt_engines.py --width 1920 --height 1080` 返回 `ENGINE_VALID`。临时产物保存在 `tmp/local-ui-preview-20261210/trt-fix-test/`。
+- 已备份并替换本机后端文件：备份在 `tmp/local-ui-preview-20261210/previous-backend-20261211/`（converter 原 `4DA42B66...`，handler 原 `D9490933...`）；安装后 converter `AEF19870FB8425D6EE3D7A7345798569F37639F581126F0E5F5794D8C23E93C1`、handler `07868585707BB19E04B7EE7A400B0681574A1C66940455FDB5F03C95834B4F05`。按前端缓存键计算并预置 `models/TensorRT-Cache/realesr-animevideov3__input-1920x1080__scale-4__tile-0__cfg-2e3ad79f51d5ac67595d__src-b8a837681107.engine`（SHA256 `2C1846F338314AD80924276061120121965A8CD5DE7E24AA13A078055515BD90`）；源权重 SHA256 前缀 `b8a837681107` 与日志一致，配置哈希复算为 `2e3ad79f51d5ac67595d`，同一任务重跑应直接命中缓存。
+- 用户此前未见此问题的原因：此前 TensorRT 任务可能已命中旧缓存、使用较小分块/分辨率，或走 ONNX 保存路径；本次是首个按整帧 1080p、4× 原生模型自动构建并保存的案例，保存阶段的一次额外 trace 是新增触发点。
+- 未使用 Computer Use 或主动截图。3FUI 曾由用户重启为进程 `18620`，随后用户已退出，当前未运行；版本号保持 `1.3.20`，未改 CLI、插件 DLL、模型、配置和远端资产。源码、后端补丁与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 08:07 主开关行间距两轮微调
+
+- 用户先指出顶部主开关行仍不够紧凑，随后又指出“两处没有同步收紧导致不对称”。`PluginPanel.vb` 的 `BuildNavHeader` 行由 `78/2/38/2/-1` 改为标签 62 DIP、标签→开关间隙 4 DIP、开关 38 DIP、开关→状态间隙 6 DIP、状态列 72 DIP，末尾用透明弹性占位列吸收剩余宽度；`_lblMaster.TextAlign` 改为 `MiddleLeft`，使状态文字紧跟开关而不是被右对齐拉远。
+- 探针同步增加三种主开关状态文字（已启用、已关闭、程序缺失）的宽度检查，并校验标签→开关与开关→状态的可视间隙都在 5–7 DIP 范围内。`--appearance`、`--scroll`、`--dpi` 全部通过，插件与探针构建 0 警告 0 错误。
+- 关闭旧预览宿主后替换 DLL。替换前 `C3173A13B78439E6148E5CF4087952A52B869CC0BB62C99E39CE7F6668AFE280` 已备份到 `tmp/local-ui-preview-20261210/previous-preview-13/videoenhancer.3fui.dll`；新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `D2302F70425C1BFDD16BFFD0B899C4E6A1C682F3F2A22D035525A4A266B92328`，安装前后哈希一致；随后启动 3FUI 进程 `3292`，8 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型和配置；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 08:35 非工作台模块第一批标准化与按钮文字标准
+
+- 用户要求继续深度重制其他模块，并新增“按钮文字必须完整显示”的界面标准。`LakeParameterFormStandard` 新增 `ButtonMinWidth`、`ButtonTextPadding` 和 `MeasureButtonWidth()`，按 96 DPI 设计字号测量文字后加 24 DIP 留白；`PluginPanel.vb` 新增 `ConfigureActionButton()`，统一字体、主题、最小宽度和 28 DIP 高度。图片、分段、右键、模型转换、模型下载和实时预览的动作按钮已改用该入口。
+- 修复了按钮被裁切的真实布局根因：`ModernHorizontalPanel` 在首次宽度为 0 时仍执行 `Anchor=None` 排版，会把按钮宽度写成 0；现在零宽布局直接返回，不再破坏控件的原始宽度。分段页“＋ 添加断点”等按钮的列宽也改为按测量结果生成。
+- 非工作台页面统一到工作台的 20 DIP 左右内容边距：实时预览、模型下载、模型转换、模型导入和右键超分直接加页面 Padding；图片超分与分段超分的绝对根节点按 20 DIP 计算 left/width。实时预览页删除自定义标题标签，改用 `CreateOfficialSectionHeading("实时预览", "队列画面监看")`。
+- 外观探针新增遍历十个模块的按钮文字完整性检查，当前全部通过；`--appearance`、`--scroll`、`--dpi`、`--image`、`--tooltips` 和默认回归全部通过，插件与探针构建 0 警告 0 错误。
+- 关闭 3FUI 后仅替换插件 DLL。替换前 `43ECE871724BFF501E892FC4C1C799CF898F5A45F93EBFFA164A478B695656BD` 已备份到 `tmp/local-ui-preview-20261210/previous-preview-15/videoenhancer.3fui.dll`；新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `BC6B8BC6EFE8636A220371A64D12AFF2B5D571115073618DF5CAA0E6C6855233`，安装前后哈希一致；随后启动 3FUI 进程 `4280`，8 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。当前完成的是非工作台模块的基础外壳、按钮与页面边距标准化；列表、分段表格等专有布局仍保留功能特例，后续可按页继续收敛字段行密度。版本号保持 `1.3.20`，源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 08:13 导航蓝线与文字间距确认 10 DIP
+
+- 用户指出截图中的“蓝线和按钮之间”应为“蓝线和文字之间”，并确认 10 DIP 的左内距合适。`PluginPanel.vb` 将 `TabItemTextPadding` 从 7 DIP 调到 10 DIP，扩大所选导航项蓝色竖线与文字的间距；`TabStripWidth`、顶部主开关行和所有页面布局未动。
+- 外观探针同步将 `TabItemTextPadding` 断言改为 10；`--appearance`、`--scroll`、`--dpi` 全部通过，插件与探针构建 0 警告 0 错误。
+- 关闭旧预览宿主后替换 DLL。替换前 `D2302F70425C1BFDD16BFFD0B899C4E6A1C682F3F2A22D035525A4A266B92328` 已备份到 `tmp/local-ui-preview-20261210/previous-preview-14/videoenhancer.3fui.dll`；新 DLL 为 `1.3.20.0`、389632 字节、SHA256 `43ECE871724BFF501E892FC4C1C799CF898F5A45F93EBFFA164A478B695656BD`，安装前后哈希一致；随后启动 3FUI 进程 `18476`，8 秒后仍响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型和配置；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 09:20 非工作台模块第二批重制、准备文件文案与单行页首回归
+
+- 启动时读取 `AGENTS.md`、`CLAUDE.md`、`docs/codex/INDEX.md` 和 `STATUS.md`；`git pull --ff-only` 返回 Already up to date，`main` 与 `origin/main` 同基线 `66cd9216eb93332550994b74caaac3a362a9b295`。起始工作树保留了此前 UI 重构、TensorRT 修复和记录改动，本轮只在其后继续，不覆盖已有修改。
+- 发现一处交接缺口：`STATUS.md` 最后记录为 08:35 / DLL `BC6B...`，但本机当时已安装未记录的 `2699E0...`，且 `tmp/local-ui-preview-20261210/previous-preview-16` 已存在。本轮先备份该未记录候选到 `previous-preview-17`，没有把未记录状态误当成已提交成果。
+- 新增共享 `CreateModuleRow`：42 DIP 行高、10 DIP 内容顶端、32 DIP 编辑器，供非工作台页面复用。模型转换的输入/输出/操作行、模型导入的来源/操作行、实时预览的任务/底栏行全部改为标准 42 DIP；模型下载标题+按钮行改为 42 DIP，标题保留 32 DIP，按钮垂直居中并保持 28 DIP。
+- 资源管理器右键超分从固定绝对布局改为响应式 `ModernGridPanel`：页首、双字段行、操作行、模型列表、底部应用行按网格分配，模型列表使用剩余高度，并补齐 `ItemSpacing` / `ContentPadding`。
+- 图片超分从固定 328 DIP 根高改为响应式网格：输入、输出、命名/格式、倍率/开始按钮统一 42 DIP，进度条使用标准行，错误状态固定 48 DIP 并位于页面底部。删除 `ImageContentHeight` 与 `SyncImageRootBounds`。命名方式、格式、输出倍率改为彩色中文前缀。
+- 分段超分从固定 656 DIP 页内滚动改为响应式网格：页首、准备文件、计数模式、两个开关、表头、分段表格、状态区按行分配，分段表格占满剩余高度并独立滚动。删除 `SegmentContentHeight` 与 `SyncSegmentedRootBounds`。准备文件、计数模式改为彩色中文前缀。
+- 用户截图询问“添加文件列表”是否指 3FUI 准备文件。核对 `RefreshSegmentedVideos()` → `QueueHook.GetCurrentPrepareFilePaths()` → `HostAccess.GetFileListView(Form_v6_准备文件)` → `_UltraDetailListView1`，确认来源就是 3FUI「准备文件」页，不是编码队列。标题说明、视频框前缀、占位文案、刷新按钮和空列表错误统一改为“3FUI「准备文件」页”，按钮改为“刷新准备文件”。
+- 第一版裁切修复曾把 `PageLeadHeight` 提到 64 DIP 以容纳两行说明。用户明确否决“两行标题的处理”，已完整回退为 32 DIP；随后改为压缩各模块说明到单行，并新增 `--scroll` 回归：96/120/144/192 DPI 所有模块页首说明必须保持单行、不换行裁切。下载页标题列、Shell 页说明也进一步缩短以适配窄视口。
+- 插件和探针构建均 0 警告 0 错误。最终 `--appearance`、`--scroll`、`--dpi`、`--image`、`--converter`、`--tooltips` 和默认回归全部通过；`--scroll` 输出新增 `module-field-rows|responsive-module-pages`，`--dpi` 验证响应式页面高度、32 DIP 编辑器、28 DIP 按钮和四档文字/列宽；`git diff --check` 仅提示既有 LF/CRLF 转换。
+- 本机预览已更新：先安装首批候选 `8159...`，备份未记录候选 `2699...` 到 `previous-preview-17`；再安装含 3FUI 文案与响应式页面的中间候选 `0CEE...`，备份 `8159...` 到 `previous-preview-18`；用户否决两行页首后，回退为 32 DIP 并压缩单行说明，最终 DLL 为 `1.3.20.0`、387584 字节、SHA256 `88C4F6DF77268DB718D67CB13D9A4C0359BAF0287ECE619B4CCCDDB94B9C00AF`。替换前 `0CEE...` 备份到 `previous-preview-19`，安装前后哈希一致；3FUI 已启动为进程 `31188`，8 秒后响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改 CLI、后端、模型、配置和远端资产；源码与记录尚未提交，Git 工作树非干净。根目录仍有先前遗留的空 `$log` 和 `cli/tests/test_tensorrt_save.py` 未跟踪文件，本轮未处理。
+
+### 2026-12-11 10:04 统一 TensorRT 与 RIFE 引擎缓存
+
+- 启动时读取 `AGENTS.md`、`docs/codex/INDEX.md` 和 `STATUS.md`；`git pull --ff-only` 返回 Already up to date，`main` 与 `origin/main` 同基线 `66cd9216eb93332550994b74caaac3a362a9b295`。起始工作树包含此前多轮 UI、TensorRT 和后端未提交改动，本轮在其后继续，不覆盖已有修改。用户明确说明旧缓存无需兼容，重新生成即可。
+- 新增并收敛 `EngineCacheLayout`：统一根目录为 `models\Engine-Cache`，自动超分为 `TensorRT-Auto`、手动转换为 `TensorRT-Personalized`、RIFE 为 `RIFE\<模型名>__<相对路径SHA256前12位>`；`Ensure()` 创建三分区并生成 `README.txt`，不扫描、不迁移旧目录。`Program.cs` 的自动 Engine 路径、Engine 验证扫描和 `--list_backends --engine_dir` 均改到新根目录；`ModelCapabilityCatalog` 改为只从 `Engine-Cache/TensorRT-Auto` 回溯源模型能力。
+- RIFE 缓存不再留在权重旁。正常任务和 `--prepare-interp-engine` 都会计算模型专属 RIFE 目录并设置 `VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR`；`prepare_rife_tensorrt.py` 新增 `--cache-dir`，若后端未按该目录落盘会直接失败。`EnsureRifeEngineCacheCompatibility()` 对 `InterpolateRIFE.py` 做幂等、定点的两处重写：`trt_cache_dir` 读取环境变量，`TorchTensorRTHandler` 使用该目录。独立外部后端也只改这一处缓存路径，其余 Python 文件不动。
+- UI 已按用户最初要求把“打开引擎缓存”放在“检查更新”左侧，按钮打开 `models\Engine-Cache`；模型转换页输出到 `Engine-Cache\TensorRT-Personalized`，右键超分补扫排除整个 `Engine-Cache` 并继续排除两个旧目录。模型下载页按钮文案改为说明 TensorRT 自动/手动和 RIFE Engine 都在同一根目录，可直接整体删除后重建。
+- 验证覆盖：CLI、插件、探针构建 0 警告 0 错误；七个 UI/回归模式全部通过；外观探针新增统一路径与 RIFE 稳定子目录断言；发布单文件 EXE 在临时外部后端夹具中执行真实 `--list-models`，确认补丁、目录、README 生效且旧目录未创建；补丁后的 Python 文件语法通过。
+- 本机部署：旧插件 DLL `88C4...`、旧 CLI 和旧 `InterpolateRIFE.py` 备份到 `tmp/local-engine-cache-preview-20261211/backup`；安装新插件 DLL `AEA4D10A6724BBE94DB19BFD310427B0E01C3D89E1ABB26FA398F1D98C970F4F`（388608 字节）与发布 CLI `726C47AA230ADF58735F210539AECD3632BAB411AA3DD3B13B6C7C6C9DFE27CB`（12,680,241 字节），安装前后哈希一致。运行安装版 CLI 触发真实后端补丁与 `Engine-Cache` 创建成功；旧 `models\TensorRT-Cache` 的 3 个 Engine（7,216,052 字节）已移到 `tmp/local-engine-cache-preview-20261211/legacy-models/TensorRT-Cache`。随后启动 `FFmpegFreeUI.exe`；用户确认该宿主是本人主动退出，当前未运行，不是异常，安装文件保留。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`，未改模型、用户配置、版本号或远端资产；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 10:31 右键超分模型池后端同步与计数提示
+
+- 用户要求继续看右键超分。读取实际配置发现 `ShellModels` 为空且注册表 `VideoEnhancer.Upscale` 菜单不存在，说明资源管理器右键菜单当前没有模型；页面模型下拉又固定默认 NCNN，忽略了用户配置中的 TensorRT 工作台后端，导致只看到 21 个而不是 TensorRT 的 69 个。这不是模型丢失。
+- `PluginPanel.ShellPage.vb` 新增六后端选项常量和 `PreferredShellBackendIndex()`：右键页首次构建时按 `_config.Backend` 选择后端，`rtxvsr`/空值回退 NCNN。加载完成后在状态栏显示“当前后端共 N 个可用模型”；TensorRT 等同时包含 PTH 与 ONNX 的列表增加 `PTH ·` / `ONNX ·` 来源前缀，避免同名项难区分。
+- `LoadShellModels()` 增加请求版本号，只有最后一次后端选择对应的目录结果能回填下拉框，避免快速切换后端时旧进程结果覆盖新结果。添加成功/重复添加现在都有明确状态提示；页首说明改为“添加并应用后显示在图片右键菜单”，明确资源管理器菜单只显示手动添加的模型。
+- 插件和探针构建 0 警告 0 错误；`--appearance` 新增默认后端跟随、RTX VSR 回退、BasicVSR++ 索引、来源前缀和页面说明断言并通过；`--dpi` 与 `--scroll` 通过。安装版 CLI 六后端目录实测计数已写入验证记录。
+- 候选 DLL `3C698C6EF9C2EE53045A5D6880DB54011EA2AEBC75C4C78F411915154EE6AE0E`（389632 字节）已构建。检查安装时 3FUI 正由用户运行（进程 `11640`），没有强关或热替换；当前安装哈希仍为 `AEA4...`，待用户退出后安装。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 11:03 修正“工作台模型”字段标题层级
+
+- 用户指出“工作台模型”标题比右侧内容更小。该行原使用 `CreateOfficialCaption` 的 9.0 pt Muted 样式，而内容 `HtmlColorLabel` 继承了偏大的默认字体。现标题改为 9.6 pt `Microsoft YaHei UI` / `UiTextSecondary`，内容包括空态提示固定为 9.0 pt YaHei，标题字号和视觉权重均高于内容。
+- 外观探针新增字段标题字号必须大于内容字号的断言；`--appearance`、`--dpi`、`--scroll` 全部通过，插件和探针构建 0 警告 0 错误。
+- 最终 DLL `A2008051C2075C19D6D87A3C61F8F5FE72B68168FC41044FA40505A5C24313F2`（389120 字节）已安装；上一版 `B1E6...` 备份到 `tmp/shell-caption-standard-20261211/backup`，安装前后哈希一致。3FUI 启动为进程 `29408`，10 秒后响应正常；收尾时已退出，近 15 分钟应用日志无 FFmpegFreeUI 相关异常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 10:56 右键超分改为复用工作台当前模型
+
+- 用户反馈右键页平铺模型太多、无法区分，要求复用超分工作台能力并把工作台里的模型直接加入。已删除右键页独立的后端/模型下拉框和 69 项目录加载，改为读取工作台当前 `_config.Backend`、`_config.Model`，并用 `_modelCatalog` 取可读名称；页面摘要显示“后端 · 来源 · 模型”，按钮为“加入当前工作台模型”。
+- `OnShellAdd()` 直接保存当前工作台模型到 `ShellModels`，同一后端+模型自动去重；RTX VSR 明确指出不支持图片右键超分。不同后端仍受支持：在工作台切换 CUDA/TensorRT/ONNX 等后端和模型，再次加入即可，每项在配置和注册表命令中保留自己的 `Backend`。
+- 移除 `LoadShellModels()`、`_shellCatalog`、`_shellModelLoadVersion` 和右键页专用模型选择控件，页签激活只刷新工作台摘要；空列表提示改为引导用户先在工作台选模型再点上方按钮。页首说明缩短为“工作台模型加入后显示在图片右键菜单”，四档 DPI 均保持单行。
+- `--appearance` 新增复用工作台模型测试：CUDA 与 TensorRT 两个模型先后加入成功，重复加入被拒绝，`ShellModels` 最终两项且后端/模型正确；测试后清空。`--dpi`、`--scroll`、`--shell` 全部通过，插件与探针构建 0 警告 0 错误。
+- 最终 DLL `B1E6BCD16154281F034CBC88B620838B1DBA75D72BE703C1FB1310EC19619936`（389120 字节）已安装；上一版 `2D7C...` 备份到 `tmp/shell-workbench-reuse-20261211/backup`，安装前后哈希一致。3FUI 已启动为进程 `17744`，响应正常。
+- 未使用 Computer Use 或主动截图。版本号保持 `1.3.20`；源码与记录尚未提交，Git 工作树非干净。
+
+### 2026-12-11 12:16 跨 Y 后端评估、集成和候选验证
+
+- 同工具接续。已读 AGENTS、INDEX、STATUS，执行 git pull、git status、git log。GitHub 发布/提交与 ModelScope 通道核对结果：TNTwise/REAL-Video-Enhancer 稳定版 2.4.1，v2-main 的 #260（fc511ca3）适用，refactor 仍在改包结构。maxzrb/RTXHDR-RTXVSR 的 rve-patches 2db5b025 已包含 Zennmn 1.0.2，领先 4 提交，模型仓库最新运行包为 RTXVideoRuntime_20261004.7z。PyPI 有新版 torch/torch-tensorrt、TensorRT、ORT 等，未整套替换。RIFE NCNN 包 1.4.5 无更新。
+- `cli/Program.cs` 用单调计时和暂停采样计算首条进度后的有效时间。主视频流以 ffprobe V:0 为准，缺失时只看 FFmpeg 视频描述。RTX 输入输出补传原色与传递函数，VSR 的 HLG 中间片沿用 HLG。旧 CLI 对 BT.709「测试 HLG PQ.mkv」误拦截已复现。两个 FFmpeg 构建仅写输出参数均出现 unknown，传入原始帧元数据后实测恢复。只核验标记、像素格式和帧数，未做 HDR 屏幕视觉标定。
+- `cli/third-party/RVE/high-bit-depth` 的 rve-backend.py、src/FFmpeg.py、FFmpegBuffers.py、utils/VideoInfo.py、ncnn/UpscaleFloat.py 及 `cli/embedded-tools/rve-image-backend.py` 增加暂停、元数据回退、NCNN 版本回报、自动选卡和模型/设备释放顺序。补充 README、核心说明、test_high_bit_depth_regressions.py、rtx_nvenc_regression.py。使用 PyPI CP312 win_amd64 wheel，SHA-256 见核心说明。按正式包基线整体替换 ncnn、ncnn.libs 和对应 dist-info 并锁定后端 requirements，重建 MANIFEST，包含本地既有 TensorRT 保存、RIFE 缓存修订。
+- `dotnet publish cli/VideoEnhancer.csproj -c Release --no-restore`，最终 EXE SHA256 2553D8122B8DCB573BEF60EC5EB0793A5F788B0319789886BEB44D63468F0880。隔离 Python 3.12.9、RTX 3060 Laptop + AMD Radeon，unittest 启用 VIDEOENHANCER_TEST_TRT=1，38+7 项通过（final-tests.log、extra-tests.log）。rtx_nvenc_regression.py 共 14 项通过（rtx.log，RTX 代码完成后仅调整 RVE 资源及测试）。CUDA HLG 超分 2560×1440 6 帧，RTX VSR PQ/HLG 1280×720 各 6 帧。NCNN 图片 RGB48、视频 3 帧，RIFE 单独和组合 5 帧。独立脚本旧新库均复现过清理异常，最终 verify21-0/1.log 两卡各 21 个模型 128×128 随机图块重复推理一致并正常退出。不同版本存在像素差异。带 RIFE 任务仍偶发清理异常，旧版组合复测也出现，尺寸和帧数校验成功。
+- `release/prepare-backend-update.ps1` 比对公开 2026.12.04.1 完整包（SHA256 bc2e5d04cb4e365b9a17e989fadeac94032d9f42236e819d0768e26e480e0f40）和候选，完整包 3,393,996,999 字节，SHA256 2d251c70801fd8dbea74ed34fdf5666666c09de62af1da5256229d54fcf2060b。使用快速压缩，发布前可按体积需求重压并重做审计。增量包 4,209,536 字节，SHA256 c8b7f5bf5b83a9de32f15551f5e535f99c1ecbcb6825c1c08829e69a6a1d32fb。保留 5 段链，`--apply-backend-patch` 和 `--backend-status` 实测 current；verify-upgrade.log 确认 8 加、17 替换、9 删及清单。自动审批策略拒绝清理隔离升级副本 `upgrade/python`，该验证目录保留。
+- 本轮改动 git diff --check 通过。全树普通检查另报已有 VideoEnhancerPlugin/README.md:125、cli/README.md:62 行末 CR，按 cr-at-eol 检查通过。Git main 非干净，未提交，版本迭代记录待正式版本切换。未使用 Computer Use。
+
+### 2026-12-11 12:51 本机安装跨 Y 后端候选
+
+- 用户要求安装候选包。同工具接续，复核 AGENTS、INDEX、STATUS 和 Git。安装前 3FUI 和后端均已退出，34 个补丁路径有 31 项符合旧版、3 个 TensorRT/RIFE 脚本已符合候选。核验安装源 EXE 和补丁 SHA256，备份旧 EXE、版本标记及已有目标文件共 28 份到 `tmp/backend-y-20261211/install-20261211-1247/backup`，操作清单为同级 backend-patch.json。
+- 在本机 `C:/Program portable/3FUI/3FUI/Plugin/videoenhancer` 原子替换 CLI（726C47AA… → 2553D8122B8DCB573BEF60EC5EB0793A5F788B0319789886BEB44D63468F0880），执行安装版 --apply-backend-patch，由 2026.12.04.1 升至 2026.12.11.1。--backend-status 指定本地候选通道为 current，NCNN 1.0.20261020。安装后、实测后补丁与清单均通过，DLL 及用户配置哈希一致。
+- 安装版 CLI 实测 NCNN AnimeVideoV3 2x 自动使用 RTX 3060，图片 256×192 rgb48be，视频 256×192 gbrp16le 3/3 帧。带 HLG PQ 文件名的 BT.709 素材经 RTX HDR 生成 640×360、10 位 BT.2020/PQ，6/6 帧。日志位于上述安装目录下的 apply.log、image.log、video.log、hdr.log。未启动 3FUI 窗口，未用 Computer Use。本次未重测 NCNN RIFE 偶发退出警告。
+- 更新 STATUS 与 version/工作进度.md。本机预览安装，后续仍需跨 Y 正式发布。未提交或推送，Git 工作树非干净。
+
+### 2026-12-11 19:19 升级 FFF API 20/LakeUI 5.508 并安装 1.4.0 候选
+
+- 同工具接续。用户确认新版应同步升级 FFF.Native 与 LakeUI，并要求先安装本机，待真机核验后再继续发布。已复核 AGENTS、INDEX、STATUS，执行 `git pull --ff-only`，`main` 与 `origin/main` 仍同步，起始工作树有跨轮未提交改动；本轮不覆盖既有改动。
+- FFF 最新正式版为 2026.12.9，API 20；LakeUI 最新 NuGet 版为 5.508.0。官方 FFF 容器 20,332,605 字节、SHA256 `3B14C14804B89B65F7851A90A5E6077336855E98083DB6F27792EB545DF5F30C`，从容器提取 16 个 DLL 并逐项锁定。FFF 源码提交 `51e9d11cc81a02aeaa0c386ed2410289ccfb28f0`，源码归档 2,746,660 字节、SHA256 `888DA6EC71DDEB437791AD320E1B8D0EDE400AE9470F2582A4A0D5732827ADA6`；LibRaw 0.22.3、FriBidi 1.0.16、vcpkg e03dc9b 源码哈希均通过。更新 `runtime.json`、许可证、SOURCE、安装目录 `bin/fff-native-20`、README、发布流程和第三方审计；AGENTS 新增每次发行必须刷新 FFF.Native API 与 LakeUI 的硬性要求。
+- `VideoEnhancerPlugin.vbproj` 与 CLI/UI 探针锁定 LakeUI 5.508.0；插件与 UI 探针目标框架为 net11。`dotnet restore` 与 `dotnet build VideoEnhancer.slnx -c Release --no-restore` 均 0 警告 0 错误，实际解析 LakeUI 5.508.0.0。反射实测 FFF 配置结构 112 字节、快照结构 608 字节；`FFF3FP_GetApiVersion` 实际返回 20。
+- LakeUI/UI 探针 `--appearance`、`--scroll`、`--dpi`、`--image`、`--converter`、`--tooltips`、`--shell` 和默认回归全部通过。首次 `--image` 经 `dotnet ModelMetadataUi.dll` 启动时因测试回读参数拿到 `dotnet.exe` 失败，改用项目 apphost 后完整通过，未修改产品代码。
+- 发布构建 `dotnet publish VideoEnhancer.slnx -c Release --no-restore` 成功，生成 Artifacts 中运行 EXE、手动安装 ZIP、安装器、便携载荷和 249 项独立源码包。GitHub 直链曾因证书吊销检查和 codeload 单连接限速受阻；改用 `--ssl-no-revoke`、HTTP/2 和 Range 下载后，`aria2-next` 2.8.3 的 EXE 与 41,412,730 字节源码归档均通过既有 SHA-256，未改变锁定的依赖版本。
+- `release/test-third-party-package.ps1` 171 项通过并实测 API 20；`test-native-archives.ps1` 40 项通过；下载集成第一次运行在“断点续传 Range”断言上出现一次瞬时失败，随后同一夹具完整 8 项通过；`test-backend-updater.ps1` 10 项、`test-backend-channel-history.ps1` 5 项、`test-release-gates.ps1` 5 项、安装器、最终 Burn 清理和自更新回滚全部通过。
+- 用隐藏 STA 窗口和最终安装目录中的 16 个 DLL 实测 FFF D3D12 API 20：320×180/8 秒 FFV1 素材打开成功，播放位置约 211 万 ticks，暂停状态 4，拖动到约 3051 ms 后继续播放成功。该测试同时确认 Config=112、Snapshot=608/version 23，未使用 Computer Use。
+- 后端最终全量包 3,393,999,368 字节、SHA256 `28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`，经解压逐文件验证与 `candidate/python` 一致。相对 2026.12.04.1 为 8 加、18 替换、9 删；新补丁 4,211,352 字节、SHA256 `8401a585de9f4c6485106b7b096dacf0b6b3481ba17f3d60d2257cf07cb1f958`，保留 5 段链。`channel.json` 2,951 字节、SHA256 `16192649094b76df398ea4851705370f2a2591e9459f365236489252d33951ca`。
+- 最终暂存发布资产：运行 EXE 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`；安装器 20,604,270 字节/`560a51be27026ad7da4dec569ba8e0c3dc6162c19784262865a87dba8560481a`；手动 ZIP 22,842,279 字节/`b44e6b5318f491a11f9946c9b7079b5b57e74eba66d5daf0069dda90ebe27b03`；源码 ZIP 66,390,574 字节/`01f356f6e31986fb8db6ed8457ebca04943b0954ecc64399909cfd76f5b6cbe4`；stable.json 1,094 字节/`19065f59a0e56d4c1df260da158afc2f5234e2fae12164109b6eafb0118f7ac5`。
+- 本机静默安装最终内部载荷到 `C:/Program portable/3FUI/3FUI`。安装期间无 3FUI 进程，旧 DLL `A2008051…13F2` 和旧 CLI `2553D812…0880` 及配置/后端目标备份到 `tmp/local-1.4.0-install-20261211/backup`。安装后插件 DLL `D51D8F3FD56AAB43513272E4831A2D20E7FCCFF3EFA01318753E8912C80EE9F0`、CLI `901DE597C4FDC1F7193FEE30FFA4EB6EDF5091FFAB953748ed6936bba7e2bd17`，CLI `--version` 返回 1.4.0；配置哈希保持 `285474BD…F209`，159 个模型文件保留，FFF 16 个 DLL 就位；后端标记为 2026.12.11.1，使用本地最终 channel 查询为 current。3FUI 已启动为进程 7988，8 秒后 `Responding=True`。
+- 未使用 Computer Use，未提交、未打标签、未上传 GitHub/ModelScope，也未发布任何公告。`release/release-notes.txt` 已新增“升级 FFF.Native 2026.12.9 API 20 与 LakeUI 5.508.0”，但当前 dist stable/source 仍是在该行追加前生成，用户核验通过后必须重新运行一次正式发布构建刷新五项资产及 stable notes，再执行提交、标签和双源发布。
+- Git 当前 `main` 与 origin 同步，但工作树非干净；`git -c core.whitespace=cr-at-eol diff --check` 通过。根目录仍有先前遗留的空 `$log`。下一步等待用户真机核验插件、预览、图片、视频、HDR 和后端处理。
+
+### 2026-12-11 19:36 冻结 1.4.0 最终资产
+
+- 用户确认本机 1.4.0 真机核验通过并授权继续发布。再次执行 `release/build-modelscope-release.ps1`，确保依赖升级说明进入最终 release notes、stable.json 和独立源码包。后端全量包再次逐文件解压核对，增量补丁与 channel 重新生成。
+- 最终发布资产：运行 EXE 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`；安装器 20,604,286 字节/`a20eaf52eb09beab42d70a87b03290d8ae4e507ade8d211d099a94a871dc7805`；手动 ZIP 22,842,279 字节/`c09c1a7fc484d3dec19dbc213fa9f8e1e72e8825ec577216657b8e6843d1eff1`；源码 ZIP 66,390,630 字节/`003295cfae9c0fe4d25f2fadfeb01f39fcc9777f28000df9a18a1770732956da`；stable.json 1,175 字节/`bad41174d75dfb9afcbcf00c6adba78e72aa279316f3bcc1621a1c5956c53b54`。
+- 最终后端资产：完整包 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`；补丁 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`；channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e`；审计 SHA256 `412fa9e9833c36edf63f4621871d18caef1015e47683a667bf559c8d25f64b69`。
+- 最终 API 20 预览通过：320×180 视频，播放位置约 189 万 ticks，暂停状态 4，拖动约 3047 ms。最终 Burn 清理也通过 success/invalid-root/rollback/plugin-error-log/no-default-log/no-package-cache/no-bundle-cache/no-registration。
+- 本机已安装的 EXE/DLL 哈希与最终发布构建相同，配置、159 个模型文件和后端 2026.12.11.1 保持。下一步提交全部源码与记录、推送 `main` 和注释标签 `v1.4.0`，随后按后端完整包、补丁、channel、GitHub 五资产、ModelScope 镜像顺序发布。

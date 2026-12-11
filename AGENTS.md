@@ -91,3 +91,5 @@ For papers, teaching designs, coursework, literature reviews, curriculum-standar
 ## Versioning
 
 Management workflow skills and templates used by this project must be released by explicit version number and follow version control principles.
+
+Every VideoEnhancer release must refresh the FFF.Native API package and LakeUI dependency to the latest published versions available at release time. Record the selected versions, API/snapshot compatibility, container and DLL hashes, and dependency verification in `docs/codex/STATUS.md` and the release notes. If either latest package cannot be used, stop the release and document the concrete compatibility or acquisition blocker instead of silently keeping an older dependency.

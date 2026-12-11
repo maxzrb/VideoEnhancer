@@ -32,12 +32,42 @@ class HighBitDepthRegressions(unittest.TestCase):
             writer.setPreviewFrame(bytes(6))
             writer.setFramesRendered(2)
             with patch.object(writer, "realTimePrint") as progress, \
-                 patch.object(writer.pausedManager, "pause_manager", return_value=True), \
                  patch("src.FFmpeg.time.sleep", side_effect=lambda _: writer.stopWriting()):
                 writer.writeOutInformation()
         self.assertIsNone(writer.previewFrame)
         self.assertIn("Current Frame: 2", progress.call_args.args[0])
-        self.assertTrue(writer.get_is_paused())
+
+    def test_pause_before_first_frame_and_repeated_pauses(self):
+        from unittest.mock import patch
+        from src.FFmpeg import InformationWriteOut
+        writer = InformationWriteOut(None, 3, None, 1, 1, 1, 1, 100)
+        writer.startTime = 0
+        messages = []
+        # 首帧前暂停 20 秒，渲染中再暂停 30 秒，恢复后累计运行 10 秒。
+        samples = iter([(0, True, 0), (20, False, 0), (25, False, 10),
+                        (28, True, 14), (45, True, 14), (58, False, 14), (60, False, 20)])
+
+        def advance():
+            sample = next(samples, None)
+            if sample is None:
+                writer.stopWriting()
+                return
+            clock.return_value, signal.return_value, frames = sample
+            writer.setFramesRendered(frames)
+
+        def tick(_):
+            self.assertEqual(writer.get_is_paused(), signal.return_value)
+            advance()
+
+        with patch("src.FFmpeg.time.monotonic") as clock, \
+             patch.object(writer.pausedManager, "pause_manager") as signal, \
+             patch.object(writer, "realTimePrint", messages.append), \
+             patch("src.FFmpeg.time.sleep", tick):
+            advance()
+            writer.writeOutInformation()
+        self.assertEqual(messages, ["FPS: 2 Current Frame: 10 ETA: 0:00:45",
+                                    "FPS: 2 Current Frame: 14 ETA: 0:00:49",
+                                    "FPS: 2 Current Frame: 20 ETA: 0:00:40"])
 
     def test_cuda_output_matches_sync_rgb48_and_flushes_last_frame(self):
         import queue
@@ -137,11 +167,43 @@ class HighBitDepthRegressions(unittest.TestCase):
         from src.utils.VideoInfo import FFMpegInfoWrapper
         info = FFMpegInfoWrapper.__new__(FFMpegInfoWrapper)
         info.ffmpeg_path = FFMPEG
-        info.ffmpeg_output_stripped = ""
         for pixel, depth in (("yuv420p", 8), ("yuv420p10le", 10), ("yuv444p12le", 12),
                              ("gbrp16le", 16), ("rgb48be", 16), ("rgba64be", 16), ("gray16le", 16)):
             info.stream_line = f"Stream #0:0: Video: rawvideo, {pixel}, 64x64"
             self.assertEqual(info.get_bit_depth(), depth, pixel)
+
+    def test_hdr_uses_primary_video_transfer_even_without_ffprobe(self):
+        import subprocess
+        from unittest.mock import patch
+        from src.utils.VideoInfo import FFMpegInfoWrapper
+        for transfer, hdr in (("bt709", False), ("smpte2084", True), ("arib-std-b67", True)):
+            with self.subTest(transfer=transfer):
+                detail = ("Input #0, from 'HLG PQ.mkv':\n"
+                          "  Stream #0:0: Video: mjpeg, yuvj420p, 32x32 (attached pic)\n"
+                          f"  Stream #0:1: Video: hevc (Main 10), yuv420p10le(tv, bt2020nc/bt2020/{transfer}), 640x360, 24 fps\n"
+                          "  Stream #0:2: Video: hevc, yuv420p10le(tv, bt2020nc/bt2020/smpte2084), 320x180")
+                result = subprocess.CompletedProcess([], 1, stderr=detail)
+                with patch("src.utils.VideoInfo.subprocess.run", side_effect=[FileNotFoundError(), result]):
+                    info = FFMpegInfoWrapper("HLG PQ.mkv", FFMPEG)
+                self.assertEqual(info.is_hdr(), hdr)
+                self.assertEqual(info.get_color_transfer(), transfer)
+                self.assertEqual(info.get_pixel_format(), "yuv420p10le")
+                self.assertEqual(info.get_width_x_height(), [640, 360])
+
+    def test_probe_supplies_timing_when_opencv_cannot_open_input(self):
+        import subprocess
+        from unittest.mock import patch
+        from src.utils.VideoInfo import OpenCVInfo
+        probe = b'{"streams":[{"width":640,"height":360,"avg_frame_rate":"24000/1001","nb_frames":"240","color_transfer":"arib-std-b67"}]}'
+        with patch("src.utils.VideoInfo.cv2.VideoCapture") as capture, \
+             patch("src.utils.VideoInfo.subprocess.run", return_value=subprocess.CompletedProcess([], 0, probe)):
+            capture.return_value.get.return_value = 0
+            info = OpenCVInfo("source.rm", ffmpeg_path=FFMPEG)
+        self.assertTrue(info.is_valid_video())
+        self.assertEqual(info.get_width_x_height(), [640, 360])
+        self.assertEqual(info.get_total_frames(), 240)
+        self.assertAlmostEqual(info.get_duration_seconds(), 10.01)
+        self.assertTrue(info.is_hdr())
 
     def test_input_format_is_not_promoted_as_output(self):
         args = ["-pix_fmt", "rgb48le", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt:v", "gbrp16le"]

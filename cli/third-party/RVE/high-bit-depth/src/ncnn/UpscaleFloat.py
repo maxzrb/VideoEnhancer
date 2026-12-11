@@ -1,4 +1,7 @@
 """通过浮点 NCNN Mat 处理高位深 RGB，避开原生包装器的 8bit 像素接口。"""
+import atexit
+import gc
+from functools import cache
 from pathlib import Path
 import numpy as np
 from ..utils.PixelFormat import to_uint16
@@ -37,9 +40,24 @@ def tiled_rgb(run_block, image: np.ndarray, scale: int, tile: int, pad: int) -> 
                   left:output.shape[1]-(extra_w+pad)*scale]
 
 
+@cache
+def load_ncnn():
+    import ncnn
+
+    # 等渲染线程结束、释放模型后再销毁 Vulkan，避免 Windows 卸载驱动时访问已释放的设备。
+    @atexit.register
+    def release_vulkan():
+        gc.collect()
+        ncnn.destroy_gpu_instance()
+
+    return ncnn
+
+
 class NCNNImageUpscaler:
-    def __init__(self, model_base: Path, scale: int, gpu_id: int = 0, tile: int = 256, pad: int = 10):
-        import ncnn
+    def __init__(self, model_base: Path, scale: int, gpu_id: int | None = None, tile: int = 256, pad: int = 10):
+        ncnn = load_ncnn()
+        if gpu_id is None:
+            gpu_id = ncnn.get_default_gpu_index()
         self.ncnn = ncnn
         self.scale = scale
         self.tile = tile or 256

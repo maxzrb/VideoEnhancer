@@ -16,38 +16,70 @@
 
 ## 使用
 
-页面采用 LakeUI `ModernTabControl` 六个顶栏标签；「对比工具」和独立「模型指南」已经移除，
-当前顺序为超分工作台、实时预览、模型下载、模型转换、模型导入、使用教程。
+页面采用 LakeUI `ModernTabListControl` 插件内左侧纵向导航，纵列底色透明并采样宿主背景。
+导航按 3FUI 参数面板的尺寸与文字层级组织，并把「超分工作台」独立成块：
 
 ```text
-┌ 超分工作台 │ 实时预览 │ 模型下载 │ 模型转换 │ 模型导入 │ 使用教程 ┐
-│                                  │
-│ [插件总开关]  BooleanSwitch       │
-│ [超分开关] BooleanSwitch          │
-│    [选择推理方式] ModernComboBox  │
-│    [放大模型] ModernComboBox      │
-│ [补帧开关] BooleanSwitch          │
-│    [补帧模型] ModernComboBox      │
-│    [补帧倍率] ModernComboBox      │
-└──────────────────────────────────┘
+┌─────────────────────────┬ 超分参数 / 补帧参数 / HDR 映射           ┐
+│ 插件总开关 [开关] 已启用│ 蓝色分组标题                             │
+│ 超分工作台              │ [彩色参数名] [编辑器]  栏外说明文字       │
+│ 超分参数                │                                          │
+│ 补帧参数                │ 对齐字段行，不使用内容滚动                │
+│ HDR 映射                │                                          │
+│ 媒体处理                │                                          │
+│ 实时预览 / 图片 / 分段  │                                          │
+│ 模型管理                │                                          │
+│ 模型下载 / 转换 / 导入  │                                          │
+│ 扩展工具                │                                          │
+│ 右键超分 / 使用教程     │                                          │
+└─────────────────────────┴──────────────────────────────────────────┘
 ```
 
-### 超分主界面
+纵列顶部只保留一条紧凑主开关控件区，直接显示启用、关闭或程序缺失状态；完整处理程序路径
+位于状态文字的悬停提示。状态栏空闲时只显示“就绪”，仅在处理程序缺失时显示错误路径。
+「超分工作台」依次包含超分参数、补帧参数和
+HDR 映射三个页面，不再保留工作台总览或处理程序占位页。导航恢复四组蓝色标题：
+「超分工作台」「媒体处理」「模型管理」「扩展工具」，不再保留搜索框。窗口较高时使用
+30 DIP 标准标题，`800×520` 最小视口自动压缩到 18 DIP，保证纵列仍不滚动。纵列宽
+196 DIP，条目文字使用 6 DIP 左内距，四组标题之间保留三条半透明分界线。
+三个工作台页均采用无滚动分组布局；本机 144 DPI、`800×520` 完整显示，96/120/144/192 DPI
+的缩放与 `960×640` 以上内容布局由 UI 探针覆盖。
 
-1. 「插件总开关」（BooleanSwitch，最上方）——打开时若未指定过 videoenhancer.exe，
-   会弹出文件选择框，请选择
-   `<主程序目录>\Plugin\videoenhancer\videoenhancer.exe`。
-   启用后：
+### LakeUI 参数页标准
+
+- 透明窗口样式下，插件内容根内边距取 3FUI 的 `10 DIP`，因此二级纵列紧贴宿主一级纵列；
+  页面内容仍保留 3FUI 参数页的 `20 DIP` 内边距。
+- 字段行高 `42 DIP`、控件高 `32 DIP`、字段顶部留白 `10 DIP`、多控件间隔 `10 DIP`；
+  每页首组标题从内容顶端开始并使用 `32 DIP` 高度，后续分组标题高 `52 DIP`，
+  与字段之间用 `20 DIP` 顶部留白拉开功能间隔。
+- 下拉框不照搬参考页适合短英文参数的 `180 DIP`。插件按“中文前缀宽度 + PrefixGap +
+  最长可见选项 + 左右内边距 + 下拉箭头”测量并统一为 `300 DIP`，同页所有选择控件同宽。
+- 说明文字紧跟控件单元格，使用 `2 DIP` Margin 与 `10 DIP` 左 Padding，不再额外叠加列间距。
+- 栏外说明使用 `9 pt` 次级字号，保证在窄页中单行完整显示。各页不再重复绘制页面标题，
+  只保留首个分组标题并承接原页头说明。
+- 分组说明末尾不追加句号，避免最后一个标点被挤到独立一行；顶部主开关状态继续保留
+  处理程序路径的信息图标与悬停提示。
+- 参数色由 `LakeParameterTone` 统一映射：推理 `Orange`、变换 `YellowGreen`、
+  时序 `MediumPurple`、HDR `Violet`；页面代码不直接散落颜色。
+- 分组标题、字段说明和下拉框都有独立探测：标题不可裁切、最长选项不可截断、三个工作台页
+  在四档 DPI 下均不得产生内容滚动。
+
+### 超分工作台
+
+1. 「插件总开关」（BooleanSwitch，纵列顶部）——处理程序固定为
+   `<主程序目录>\Plugin\videoenhancer\videoenhancer.exe`，完整路径可在右侧状态的
+   悬停提示查看；程序缺失时底部状态栏会显示错误路径。启用后：
    - 「准备文件 → 加入编码队列」按钮被钩子接管；
    - 主程序队列执行进程名被设置为 videoenhancer.exe
      （`设置_v6.实例对象.替代进程文件名`），队列不再直接调用 ffmpeg；
    - 关闭（再次点击）时停止对参数面板的 hook，队列恢复直接执行 ffmpeg。
 2. 「超分开关」（BooleanSwitch）——打开时启用放大（需先开启插件总开关，可与补帧组合）；
-   右侧「选择推理方式」支持 `NCNN (Vulkan)`（默认）、`CUDA (PyTorch)`、
-   `TensorRT (NVIDIA)` 和 `ONNX Runtime`；
+   右侧「推理后端」使用短名称 `NCNN`（默认）、`CUDA`、`TensorRT`、
+   `ONNX Runtime`、`FlashVSR`、`BasicVSR++` 和 `RTX VSR`；
    「放大模型」使用 LakeUI 原生二级菜单，调用 `--list-model-catalog` 获取结构化能力，
    按“架构大类 → 具体模型”显示；配置仍保存稳定的 models 相对路径。
 3. 「补帧开关」（BooleanSwitch）——打开时启用 RIFE、GIMM-VFI 或 GMFSS 补帧，可与超分组合；
+   选择 BasicVSR++ 且视频超分开启时，补帧开关仍可操作，打开补帧会自动关闭冲突的视频超分。
    「补帧模型」同样使用结构化二级菜单，按 RIFE、GMFSS、GIMM 等架构分组；
    「补帧倍率」下拉框（2/3/4/8 倍）直接保存并作为 `-interp-factor` 传给 videoenhancer.exe，不再弹出手动帧率提示。
 
@@ -90,7 +122,7 @@
 ### 模型转换器
 
 - 可选择或直接拖入 `.pth/.pt/.pkl`。页面会读取权重内部结构：普通 `.pth` 放大模型调用 `convert_tensorrt.py`，RIFE 权重调用独立的 flow/encode TensorRT 构建流程，不能互相混用。
-- 放大 Engine 输出到 `models\TensorRT-Personalized`；RIFE Engine 缓存在权重旁，并按分辨率、显卡和 TensorRT 运行时隔离。转换进度会实时显示在页面中。
+- 全部 Engine 统一存放在 `models\Engine-Cache`：自动超分为 `TensorRT-Auto`，手动转换为 `TensorRT-Personalized`，RIFE 补帧为 `RIFE`。缓存可整体删除后自动重建。
 - 页面说明 TensorRT 的推理效率优势、离线转换特性，以及 Engine 应在实际使用设备上重新编译。
 
 ### 模型导入
@@ -158,18 +190,18 @@ dotnet build .\VideoEnhancerPlugin\VideoEnhancerPlugin.vbproj -c Release
 ```
 
 项目会生成
-`VideoEnhancerPlugin\bin\Release\net10.0-windows10.0.17763.0\videoenhancer.dll`，
+`VideoEnhancerPlugin\bin\Release\net11.0-windows10.0.17763.0\videoenhancer.dll`，
 同时暂存为 `VideoEnhancerPlugin\obj\plugin-artifact\videoenhancer.3fui.dll`。
 CLI 发布时会将其作为 `videoenhancer.3fui.dll` 放入
 `Artifacts\VideoEnhancer.zip`。附加
 `"-p:PluginInstallDir=Artifacts\test-host\Plugin"` 或设置 `VIDEOENHANCER_PLUGIN_DIR` 可直接复制到测试宿主，
 不需要从 ZIP 中手动提取。
 
-构建只需要 .NET 10 SDK 和 NuGet 依赖，不需要宿主 DLL 或相邻源码仓库。
+构建只需要 .NET 11 SDK 和 NuGet 依赖，不需要宿主 DLL 或相邻源码仓库。
 `HostRuntime.vb` 在运行时访问进程内已加载的宿主，任务和进度写入直接作用于原对象。
 安装路径相对仓库根目录解析，未指定时不复制到任何宿主目录。
-LakeUI 编译引用通过 NuGet 固定为 `5.110.0`，
-目标平台为 Windows 10 1809 或更新版本。运行时由宿主提供 LakeUI `5.110` 或更新的 5.x，
+LakeUI 编译引用通过 NuGet 固定为 `5.508.0`，
+目标平台为 Windows 10 1809 或更新版本。运行时由宿主提供 LakeUI `5.508` 或更新的 5.x，
 插件包不附带 LakeUI。本项目按已取得的上游赞助许可证使用，独立发布者须自行满足适用授权，详见根目录 LICENSE-SCOPE.md。
 
 ### 页面代码结构
@@ -183,8 +215,9 @@ LakeUI 编译引用通过 NuGet 固定为 `5.110.0`，
 - 主面板以 96 DPI 创建完整控件树后启用 `AutoScaleMode.Dpi`，与 3FUI
   原生窗体保持一致。`LakeLayoutPanel.vb` 中的布局容器记录框架缩放比例，固定行列、
   字段标题和滚动内容高度据此换算，重新布局不会恢复为未缩放的像素尺寸。
-- 页面统一采用紧凑的 96 DPI 尺寸：常规控件高 28、字段行高 56、基础列间距 8，
-  保留原字号；共享比例定义在 `PluginPanel.vb`，各页面在对应 VB 文件中安排布局。
+- 常规页面沿用紧凑的 96 DPI 尺寸；超分工作台使用 42 高字段行、32 高编辑器和
+  10 的顶部留白，参数名按推理、倍率、补帧和 HDR 语义着色。共享比例定义在
+  `PluginPanel.vb`，各页面在对应 VB 文件中安排布局。
 - 旧安装中的同名布局 JSON 不再影响界面；安装器仍保留对已知旧文件的迁移清理能力。
 
 ## 宿主兼容说明
@@ -253,6 +286,6 @@ LakeUI 编译引用通过 NuGet 固定为 `5.110.0`，
   需要 `models\RIFE` 下的 `.pth` 补帧模型；修复补帧强行停止时输出文件被销毁的问题
   （CLI 进程快照枚举改为 Unicode，停止时等待 ffmpeg 写进程 EOF 收尾，已处理部分正常写盘）。
 
-预览使用独立安装的 `bin/fff-native-11` DLL；构建前获取官方 2026.8.19/API 11 固定容器并逐项校验。完整 ZIP/安装器分发十个 DLL 及其许可证说明，插件源文件不携带 Base64 DLL。只更新运行 EXE 保留已有组件，缺失时请使用完整安装包修复。
+预览使用独立安装的 `bin/fff-native-20` DLL；构建前获取官方 2026.12.9/API 20 固定容器并逐项校验。完整 ZIP/安装器分发十六个 DLL 及其许可证说明，插件源文件不携带 Base64 DLL。只更新运行 EXE 保留已有组件，缺失时请使用完整安装包修复。
 
 源码与二进制分开打包：VideoEnhancer-Source.zip 含项目源码及第三方对应源码，安装器与手动安装 ZIP 仅含运行文件、许可证和来源说明。

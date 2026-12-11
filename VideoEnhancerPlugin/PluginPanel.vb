@@ -110,7 +110,6 @@ Namespace videoenhancer
         Private Shared ReadOnly UiText As Color = Color.FromArgb(220, 220, 220)
         Private Shared ReadOnly UiTextSecondary As Color = Color.FromArgb(176, 220, 220, 220)
         Private Shared ReadOnly UiTextMuted As Color = Color.FromArgb(120, 255, 255, 255)
-
         ' 统一的 96 DPI 紧凑尺寸；字体保持不变，由布局容器负责换算实际 DPI。
         Private Const UiControlHeight As Integer = 28
         Private Const UiFieldHeight As Integer = 56
@@ -119,6 +118,8 @@ Namespace videoenhancer
         Private Const UiRowHeight As Integer = 36
         Private Const UiColumnGap As Integer = 8
         Private Const UiCornerRadius As Integer = 6
+        Private Const NavDescriptionHeightStandard As Integer = 30
+        Private Const NavDescriptionHeightCompact As Integer = 18
 
         Private ReadOnly _config As PluginConfig
         Friend ReadOnly Property Configuration As PluginConfig
@@ -128,11 +129,16 @@ Namespace videoenhancer
         End Property
 
         Private _uiReady As Boolean = False
-        ' ── 选项卡分栏：超分主界面 / 实时预览 / 高级功能 / 模型转换器 ──
-        Private ReadOnly _tabs As New ModernTabControl()
+        Private _statusSection As ModernGridPanel
+        Private _statusCleanupColumn As ColumnStyle
+        ' ── 页内纵向导航：把工作台参数按任务拆开，与其他功能分区 ──
+        Private ReadOnly _tabs As New ModernTabListControl()
+        Private ReadOnly _navHeader As New ModernPanel()
         ' 3FUI 通过字段名和控件名 ModernPanel1 绑定 LakeUI 背景穿透缓存。
         Private ReadOnly ModernPanel1 As New ModernPanel()
-        Private ReadOnly _pageUpscale As New SmoothScrollPanel()
+        Private ReadOnly _pageUpscale As New ModernPanel()
+        Private ReadOnly _pageInterpolation As New ModernPanel()
+        Private ReadOnly _pageHdr As New ModernPanel()
         Private ReadOnly _pagePreview As New ModernPanel()
         Private ReadOnly _pageDownloader As New ModernPanel()
         Private ReadOnly _pageConverter As New ModernPanel()
@@ -142,9 +148,15 @@ Namespace videoenhancer
         Private ReadOnly _markdownSources As New Dictionary(Of ModernPanel, String)()
         Private ReadOnly _markdownReady As New HashSet(Of ModernPanel)()
         ' 页签懒加载钩子索引：构建页签时按实际顺序捕获，插入新页后不再依赖固定数字。
-        Private _tabIndexDownloader As Integer = -1
-        Private _tabIndexImporter As Integer = -1
+        Private _tabIndexUpscale As Integer = -1
+        Private _tabIndexInterpolation As Integer = -1
+        Private _tabIndexHdr As Integer = -1
+        Private _tabIndexPreview As Integer = -1
+        Private _tabIndexImage As Integer = -1
         Private _tabIndexSegmented As Integer = -1
+        Private _tabIndexDownloader As Integer = -1
+        Private _tabIndexConverter As Integer = -1
+        Private _tabIndexImporter As Integer = -1
         Private _tabIndexShell As Integer = -1
         Private _tabIndexTutorial As Integer = -1
         ' ModernContextMenu 的菜单项不是 WinForms 控件，使用 LakeUI 的浮动提示窗显示当前悬停模型说明。
@@ -381,6 +393,7 @@ Namespace videoenhancer
             Public Property [Error] As String = ""
         End Class
         Private ReadOnly _statusClearTimer As New Timer() With {.Interval = 5000}
+        Private _statusHasTransientMessage As Boolean
         ''' <summary>插件面板实例（编码队列右键「预览输出」等外部入口使用）。</summary>
         Friend Shared Current As PluginPanel
 
@@ -426,8 +439,9 @@ Namespace videoenhancer
         End Sub
 
         Private Function PluginPages() As ModernPanel()
-            Return New ModernPanel() {_pageUpscale, _pageImage, _pagePreview, _pageDownloader,
-                _pageConverter, _pageImporter, _pageSegmented, _pageShell, _pageTutorial}
+            Return New ModernPanel() {_pageUpscale, _pageInterpolation, _pageHdr,
+                _pageImage, _pagePreview, _pageDownloader, _pageConverter, _pageImporter,
+                _pageSegmented, _pageShell, _pageTutorial}
         End Function
 
         Public ReadOnly Property IsEnabled As Boolean
@@ -454,7 +468,7 @@ Namespace videoenhancer
                 AddHandler _engine.FrameReady, AddressOf OnPreviewFrameReady
                 AddHandler _engine.StatusChanged, AddressOf OnPreviewStatusChanged
                 AddHandler _engine.TasksChanged, AddressOf OnPreviewTasksChanged
-                _engine.PreviewVisible = (_tabs.SelectedIndex = 1)
+                _engine.PreviewVisible = (_tabs.SelectedIndex = _tabIndexPreview)
                 _engine.Start()
             End If
             ' 上次退出时已启用且 exe 存在 → 自动恢复启用状态
@@ -563,7 +577,10 @@ Namespace videoenhancer
             ModernPanel1.Name = "ModernPanel1"
             ModernPanel1.Dock = DockStyle.Fill
             ModernPanel1.Margin = Padding.Empty
-            ModernPanel1.Padding = New Padding(20, 16, 20, 12)
+            ' 3FUI 透明窗口样式的页面根内边距为 10 DIP；插件纵列紧贴宿主一级纵列。
+            ModernPanel1.Padding = New Padding(
+                LakeParameterFormStandard.NavigationInset, LakeParameterFormStandard.NavigationInset,
+                LakeParameterFormStandard.NavigationInset, LakeParameterFormStandard.NavigationInset)
             ModernPanel1.BackColor = Color.Transparent
             ModernPanel1.BackColor1 = Color.Transparent
             ModernPanel1.BorderSize = 0
@@ -578,7 +595,7 @@ Namespace videoenhancer
             }
             root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
             ' 状态栏给按钮保留稳定的下边距，避免矮窗口中按钮白底贴住宿主底边。
-            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 44.0F))
+            root.RowStyles.Add(New RowStyle(SizeType.Absolute, 36.0F))
 
             _tabs.SuspendLayout()
             Try
@@ -590,14 +607,17 @@ Namespace videoenhancer
 
             Dim sectionStatus As New ModernGridPanel With {
                 .Dock = DockStyle.Fill,
-                .ColumnCount = 3,
+                .ColumnCount = 4,
                 .RowCount = 1,
                 .BackColor = Color.Transparent,
                 .Margin = Padding.Empty,
-                .Padding = New Padding(0, 4, 0, 4)
+                .Padding = Padding.Empty
             }
+            _statusSection = sectionStatus
             sectionStatus.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100.0F))
-            sectionStatus.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 132.0F))
+            sectionStatus.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 128.0F))
+            _statusCleanupColumn = New ColumnStyle(SizeType.Absolute, 0.0F)
+            sectionStatus.ColumnStyles.Add(_statusCleanupColumn)
             sectionStatus.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 152.0F))
             sectionStatus.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
             _lblStatus.AutoSize = False
@@ -605,7 +625,7 @@ Namespace videoenhancer
             _lblStatus.Margin = Padding.Empty
             _lblStatus.ForeColor = UiTextMuted
             _lblStatus.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
-            _lblStatus.Text = "<font color=#888888>就绪</font>"
+            SetIdleStatus()
             sectionStatus.AddAt(_lblStatus, 0, 0)
             _btnCheckUpdates.Text = "检查更新 v" & PluginUpdater.CurrentVersion
             _btnCheckUpdates.Dock = DockStyle.Fill
@@ -613,7 +633,7 @@ Namespace videoenhancer
             _btnCheckUpdates.Margin = New Padding(UiColumnGap, 4, 0, 4)
             ConfigureSecondaryButton(_btnCheckUpdates)
             AddHandler _btnCheckUpdates.Click, AddressOf OnCheckUpdates
-            sectionStatus.AddAt(_btnCheckUpdates, 2, 0)
+            sectionStatus.AddAt(_btnCheckUpdates, 3, 0)
             _btnCleanArchives.Text = "清理临时文件"
             _btnCleanArchives.Dock = DockStyle.Fill
             _btnCleanArchives.Margin = New Padding(UiColumnGap, 4, 0, 4)
@@ -627,17 +647,21 @@ Namespace videoenhancer
             _btnCleanArchives.PressedBackColor2 = Color.FromArgb(220, 160, 36, 36)
             _btnCleanArchives.Visible = False
             AddHandler _btnCleanArchives.Click, AddressOf OnCleanDownloadArchives
-            sectionStatus.AddAt(_btnCleanArchives, 1, 0)
+            sectionStatus.AddAt(_btnCleanArchives, 2, 0)
+            _btnOpenEngineCache.Text = "打开引擎缓存"
+            _btnOpenEngineCache.Dock = DockStyle.Fill
+            _btnOpenEngineCache.AutoSize = False
+            _btnOpenEngineCache.Margin = New Padding(UiColumnGap, 4, 0, 4)
+            ConfigureSecondaryButton(_btnOpenEngineCache)
+            AddHandler _btnOpenEngineCache.Click, AddressOf OnOpenEngineCache
+            sectionStatus.AddAt(_btnOpenEngineCache, 1, 0)
             root.AddAt(sectionStatus, 0, 1)
             ModernPanel1.Controls.Add(root)
             Controls.Add(ModernPanel1)
+            AddHandler _tabs.ClientSizeChanged, Sub(sender, e) ApplyNavDensity()
+            AddHandler _tabs.DpiChangedAfterParent, Sub(sender, e) ApplyNavDensity()
+            ApplyNavDensity()
             BindScrollableGpuBackgroundSources(root, ModernPanel1)
-            AddHandler ClientSizeChanged, Sub(sender, e)
-                                             SyncUpscaleRootBounds()
-                                             QueueUpscaleRootBounds()
-                                         End Sub
-            AddHandler Layout, Sub(sender, e) SyncUpscaleRootBounds()
-            QueueUpscaleRootBounds()
         End Sub
 
         ' ────────────────────────── 选项卡分栏 ──────────────────────────
@@ -645,30 +669,34 @@ Namespace videoenhancer
         Private Sub BuildTabs()
             _tabs.Dock = DockStyle.Fill
             _tabs.ContentBackColor = Color.Transparent
+            _tabs.ContentBorderColor = Color.Transparent
+            _tabs.ContentBorderWidth = 0
             _tabs.BackColor = Color.Transparent
+            _tabs.TabSide = ModernTabListControl.TabSideEnum.Left
+            _tabs.TabStripWidth = 196
             _tabs.TabStripBackColor = Color.Transparent
             _tabs.TabStripOverlayColor = Color.Transparent
-            _tabs.TabStripHeight = UiRowHeight
-            _tabs.TabStripPadding = New Padding(0, 1, 0, 2)
-            _tabs.TabItemTextPadding = 7
-            _tabs.TabItemSpacing = 4
-            _tabs.TabItemBorderRadius = UiCornerRadius
-            _tabs.TabItemForeColor = UiTextMuted
-            _tabs.TabItemSelectedForeColor = UiText
-            _tabs.TabItemSelectedBackColor = UiSurface
-            _tabs.TabItemHoverBackColor = UiSurfaceHover
-            _tabs.IndicatorColor = UiAccent
-            _tabs.IndicatorHeight = 2
-            _tabs.IndicatorBorderRadius = 1
-            _tabs.IndicatorPadding = 12
-            _tabs.SeparatorWidth = 0
-            _tabs.ContentBorderWidth = 0
-            _tabs.TabAlignment = ModernTabControl.TabAlignmentEnum.Left
+            _tabs.BackgroundSource = ModernPanel1
+            _tabs.TabStripPadding = New Padding(10, 10, 4, 10)
+            _tabs.TabItemHeight = 32
+            _tabs.DescriptionItemHeight = NavDescriptionHeightStandard
+            _tabs.DescriptionForeColor = Color.CornflowerBlue
+            _tabs.TabItemTextPadding = 10
+            _tabs.TabItemSpacing = 0
+            _tabs.TabItemSelectedBackColor = Color.FromArgb(80, 200, 200, 200)
+            _tabs.TabItemHoverBackColor = Color.FromArgb(40, 200, 200, 200)
+            ' 蓝色分组标题恢复旧版导航层级；空间不足时由 ApplyNavDensity 压缩标题高度。
+            _tabs.SeparatorHeight = 12
+            _tabs.SeparatorColor = Color.FromArgb(80, 200, 200, 200)
+            _tabs.ScrollBarWidth = 8
+            _tabs.ScrollBarTrackColor = Color.FromArgb(20, 200, 200, 200)
+            _tabs.ScrollBarThumbColor = Color.FromArgb(40, 200, 200, 200)
+            _tabs.ScrollBarThumbHoverColor = Color.FromArgb(80, 200, 200, 200)
             _tabs.Font = New Font("Microsoft YaHei UI", 10.0F)
             _tabs.AnimationDuration = 0
             _tabs.AnimationFPS = 30
 
-            BuildOfficialUpscalePage()
+            BuildOfficialWorkbenchPages()
             BuildOfficialImagePage()
             BuildOfficialPreviewPage()
             BuildOfficialModelDownloadPage()
@@ -677,6 +705,7 @@ Namespace videoenhancer
             BuildOfficialSegmentedPage()
             BuildOfficialShellPage()
             BuildMarkdownPage(_pageTutorial, BeginnerTutorialMarkdown())
+            BuildNavHeader()
 
             For Each page As ModernPanel In PluginPages()
                 page.BackColor = Color.Transparent
@@ -689,31 +718,139 @@ Namespace videoenhancer
                 page.BackgroundSource = ModernPanel1
             Next
 
-            Dim tabMain As New ModernTabControl.ModernTab("超分工作台") With {.BoundControl = _pageUpscale}
-            Dim tabPreview As New ModernTabControl.ModernTab("实时预览") With {.BoundControl = _pagePreview}
-            Dim tabImage As New ModernTabControl.ModernTab("图片超分") With {.BoundControl = _pageImage}
-            Dim tabDownloader As New ModernTabControl.ModernTab("模型下载") With {.BoundControl = _pageDownloader}
-            Dim tabConverter As New ModernTabControl.ModernTab("模型转换") With {.BoundControl = _pageConverter}
-            Dim tabImporter As New ModernTabControl.ModernTab("模型导入") With {.BoundControl = _pageImporter}
-            Dim tabSegmented As New ModernTabControl.ModernTab("分段超分") With {.BoundControl = _pageSegmented}
-            Dim tabShell As New ModernTabControl.ModernTab("右键超分") With {.BoundControl = _pageShell}
-            Dim tabTutorial As New ModernTabControl.ModernTab("使用教程") With {.BoundControl = _pageTutorial}
-            _tabs.Items.Add(tabMain)
-            _tabs.Items.Add(tabPreview)
-            _tabs.Items.Add(tabImage)
-            _tabs.Items.Add(tabDownloader)
-            _tabIndexDownloader = _tabs.Items.Count - 1
-            _tabs.Items.Add(tabConverter)
-            _tabs.Items.Add(tabImporter)
-            _tabIndexImporter = _tabs.Items.Count - 1
-            _tabs.Items.Add(tabSegmented)
-            _tabIndexSegmented = _tabs.Items.Count - 1
-            _tabs.Items.Add(tabShell)
-            _tabIndexShell = _tabs.Items.Count - 1
-            _tabs.Items.Add(tabTutorial)
-            _tabIndexTutorial = _tabs.Items.Count - 1
-            ' 每次打开插件都从超分主界面开始，避免保留上次停留在实时预览/高级功能页的状态。
-            _tabs.SelectedIndex = 0
+            AddNavDescription("超分工作台")
+            _tabIndexUpscale = AddNavPage("超分参数", _pageUpscale)
+            _tabIndexInterpolation = AddNavPage("补帧参数", _pageInterpolation)
+            _tabIndexHdr = AddNavPage("HDR 映射", _pageHdr)
+            AddNavSeparator()
+
+            AddNavDescription("媒体处理")
+            _tabIndexPreview = AddNavPage("实时预览", _pagePreview)
+            _tabIndexImage = AddNavPage("图片超分", _pageImage)
+            _tabIndexSegmented = AddNavPage("分段超分", _pageSegmented)
+            AddNavSeparator()
+
+            AddNavDescription("模型管理")
+            _tabIndexDownloader = AddNavPage("模型下载", _pageDownloader)
+            _tabIndexConverter = AddNavPage("模型转换", _pageConverter)
+            _tabIndexImporter = AddNavPage("模型导入", _pageImporter)
+            AddNavSeparator()
+
+            AddNavDescription("扩展工具")
+            _tabIndexShell = AddNavPage("右键超分", _pageShell)
+            _tabIndexTutorial = AddNavPage("使用教程", _pageTutorial)
+            ' 主开关固定在纵列顶部，打开插件直接进入超分参数。
+            _tabs.SelectedIndex = _tabIndexUpscale
+        End Sub
+
+        Private Sub BuildNavHeader()
+            _navHeader.SuspendLayout()
+            Try
+                _navHeader.Name = "navHeader"
+                _navHeader.Dock = DockStyle.None
+                _navHeader.Margin = Padding.Empty
+                _navHeader.Padding = Padding.Empty
+                _navHeader.BackColor = Color.Transparent
+                _navHeader.BackColor1 = Color.Transparent
+                _navHeader.BorderColor = Color.Transparent
+                _navHeader.BorderSize = 0
+                _navHeader.BorderRadius = 0
+                _navHeader.LayoutMode = ModernPanel.LayoutModeEnum.Absolute
+                _navHeader.ScrollBarMode = ModernPanel.ScrollMode.None
+                _navHeader.TransparentRenderMode = ModernPanel.TransparentRenderModeEnum.SkipWhenFullyTransparent
+                _navHeader.BackgroundSource = ModernPanel1
+                _navHeader.Text = String.Empty
+
+                Dim row As New ModernHorizontalPanel(62.0F, 4.0F, 38.0F, 6.0F, 72.0F, 0.0F, -1.0F) With {
+                    .Dock = DockStyle.Fill,
+                    .Margin = Padding.Empty,
+                    .Padding = Padding.Empty,
+                    .ContentTop = 0
+                }
+                Dim caption = CreateTextLabel("插件总开关", 9.0F, FontStyle.Regular, UiText)
+                caption.AutoSize = False
+                caption.Margin = Padding.Empty
+                caption.TextAlign = ContentAlignment.MiddleLeft
+
+                ConfigureDpiSwitch(_switchMaster)
+                _switchMaster.Checked = _config.Enabled
+                _switchMaster.Anchor = AnchorStyles.None
+                _switchMaster.Margin = Padding.Empty
+                AddHandler _switchMaster.CheckedChanged, AddressOf OnMasterSwitchChanged
+
+                _lblMaster.AutoSize = False
+                _lblMaster.Font = New Font("Microsoft YaHei UI", 9.0F, FontStyle.Regular)
+                _lblMaster.Margin = Padding.Empty
+                _lblMaster.Padding = Padding.Empty
+                _lblMaster.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
+                _lblMaster.InfoIconSizeRatio = 0.65F
+                _lblMaster.InfoIconTextGap = 2
+
+                row.AddColumn(caption, 0)
+                row.AddColumn(_switchMaster, 2)
+                row.AddColumn(_lblMaster, 4)
+                Dim spacer As New DpiLayoutPanel With {
+                    .BackColor = Color.Transparent,
+                    .BackColor1 = Color.Transparent,
+                    .BorderSize = 0,
+                    .Margin = Padding.Empty,
+                    .Padding = Padding.Empty
+                }
+                row.AddColumn(spacer, 6)
+                _navHeader.Controls.Add(row)
+            Finally
+                _navHeader.ResumeLayout(True)
+            End Try
+
+            ' SearchBoxControl 是 LakeUI 的纵列顶部固定槽；这里只承载主开关，Text 保持为空，不参与导航过滤。
+            _tabs.SearchBoxControl = _navHeader
+            _tabs.SearchBoxHeight = LakeParameterFormStandard.NavigationHeaderHeight
+            BindScrollableGpuBackgroundSources(_navHeader, ModernPanel1)
+        End Sub
+
+        Private Sub AddNavDescription(text As String)
+            _tabs.Items.Add(New ModernTabListControl.ModernTabPage(text) With {.IsDescription = True})
+        End Sub
+
+        Private Sub AddNavSeparator()
+            _tabs.Items.Add(New ModernTabListControl.ModernTabPage() With {.IsSeparator = True})
+        End Sub
+
+        Private Function AddNavPage(text As String, page As Control) As Integer
+            _tabs.Items.Add(New ModernTabListControl.ModernTabPage(text) With {.BoundControl = page})
+            Return _tabs.Items.Count - 1
+        End Function
+
+        ''' <summary>窗口足够高时使用标准蓝色标题；最小视口下压缩标题与上下留白以保持不滚动。</summary>
+        Private Sub ApplyNavDensity()
+            If _tabs Is Nothing OrElse _tabs.IsDisposed OrElse _tabs.ClientSize.Height <= 0 Then Return
+            Dim selectableCount = _tabs.Items.Where(
+                Function(item) Not item.IsSeparator AndAlso Not item.IsDescription).Count()
+            Dim descriptionCount = _tabs.Items.Where(Function(item) item.IsDescription).Count()
+            Dim separatorCount = _tabs.Items.Where(Function(item) item.IsSeparator).Count()
+            If selectableCount = 0 OrElse descriptionCount = 0 Then Return
+
+            Dim scale = _tabs.DeviceDpi / 96.0
+            Dim standardPadding = 10
+            Dim standardTotal = (standardPadding + descriptionCount * NavDescriptionHeightStandard +
+                separatorCount * _tabs.SeparatorHeight + selectableCount * 32 + standardPadding) * scale
+            Dim standardViewport = _tabs.ClientSize.Height -
+                (standardPadding + LakeParameterFormStandard.NavigationHeaderHeight) * scale
+            Dim useCompact = standardTotal > standardViewport
+            Dim descriptionHeight = If(useCompact, NavDescriptionHeightCompact, NavDescriptionHeightStandard)
+            Dim itemHeight = If(useCompact, 28, 32)
+            Dim verticalPadding = If(useCompact, 0, standardPadding)
+
+            If _tabs.TabItemHeight <> itemHeight Then
+                _tabs.TabItemHeight = itemHeight
+            End If
+            If _tabs.DescriptionItemHeight <> descriptionHeight Then
+                _tabs.DescriptionItemHeight = descriptionHeight
+            End If
+            Dim padding = New Padding(standardPadding, verticalPadding, 4, verticalPadding)
+            If _tabs.TabStripPadding <> padding Then
+                _tabs.TabStripPadding = padding
+            End If
         End Sub
 
         ' ────────────────────────── 超分主界面页 ──────────────────────────
@@ -1009,6 +1146,26 @@ Namespace videoenhancer
             applySize()
         End Sub
 
+        ''' <summary>统一动作按钮：按文字实际宽度决定按钮宽度，避免中文按钮被裁切。</summary>
+        Friend Shared Function ConfigureActionButton(button As ModernButton, text As String,
+                                                     primary As Boolean,
+                                                     Optional minimumWidth As Integer =
+                                                         LakeParameterFormStandard.ButtonMinWidth,
+                                                     Optional height As Integer = UiControlHeight) As Integer
+            button.AutoSize = False
+            button.Text = text
+            button.Font = New Font("Microsoft YaHei UI", 10.0F, FontStyle.Regular)
+            If primary Then
+                ConfigurePrimaryButton(button)
+            Else
+                ConfigureSecondaryButton(button)
+            End If
+            Dim width = LakeParameterFormStandard.MeasureButtonWidth(text, button.Font, minimumWidth)
+            button.MinimumSize = New Size(width, height)
+            button.Size = New Size(width, height)
+            Return width
+        End Function
+
         Private Shared Function EscapeHtml(text As String) As String
             If String.IsNullOrEmpty(text) Then
                 Return text
@@ -1079,6 +1236,7 @@ Namespace videoenhancer
         End Sub
 
         Private Sub SetStatus(text As String, error_ As Boolean)
+            _statusHasTransientMessage = True
             If error_ Then
                 _lblStatus.Text = "<font color=#E07878>" & EscapeHtml(text) & "</font>"
             Else
@@ -1091,6 +1249,17 @@ Namespace videoenhancer
                     _statusClearTimer.Start()
                 Catch
                 End Try
+            End If
+        End Sub
+
+        ''' <summary>状态栏空闲时恢复简洁状态；处理程序缺失时才显示路径，临时提示优先。</summary>
+        Private Sub SetIdleStatus()
+            Dim programMissing = Not File.Exists(_config.ExePath)
+            If programMissing Then
+                _lblStatus.Text = "<font color=#E07878>处理程序缺失：" &
+                    EscapeHtml(_config.ExePath) & "</font>"
+            Else
+                _lblStatus.Text = "<font color=#888888>就绪</font>"
             End If
         End Sub
 

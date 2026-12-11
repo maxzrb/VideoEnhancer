@@ -1,13 +1,15 @@
 # Project Status
 
-Last updated: 2026-12-11 19:36
+Last updated: 2026-12-11 19:53
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
 
-- 2026-12-11 19:36 用户真机核验通过，1.4.0 最终候选已重新发布构建并冻结。最终五项资产为运行 EXE 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`、安装器 20,604,286 字节/`a20eaf52eb09beab42d70a87b03290d8ae4e507ade8d211d099a94a871dc7805`、手动 ZIP 22,842,279 字节/`c09c1a7fc484d3dec19dbc213fa9f8e1e72e8825ec577216657b8e6843d1eff1`、源码 ZIP 66,390,630 字节/`003295cfae9c0fe4d25f2fadfeb01f39fcc9777f28000df9a18a1770732956da`、stable.json 1,175 字节/`bad41174d75dfb9afcbcf00c6adba78e72aa279316f3bcc1621a1c5956c53b54`。后端完整包仍为 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`，最终补丁 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`，channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e`。最终构建再次通过 171 项第三方包、安装器、自更新、API 20 真实预览和 Burn 清理。发布动作、提交、标签和远端核验尚未开始。
+- 2026-12-11 19:53 VideoEnhancer 1.4.0 已正式发布。GitHub Latest 为 [v1.4.0](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.4.0)，发行提交 `95a79a36`，注释标签 `v1.4.0`。五项 GitHub 资产的远端大小和 SHA-256 已通过 API 核对；ModelScope 本体镜像、四项运行资产和 Models 备用 EXE 已实际下载核对，双源 `stable.json` 都是 1,175 字节/`bad41174d75dfb9afcbcf00c6adba78e72aa279316f3bcc1621a1c5956c53b54`，版本 1.4.0，包路径、大小和哈希一致。后端完整包 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`、增量包 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`、channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e` 均已从远端回读。正式运行 EXE 为 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`，安装器为 20,604,286 字节/`a20eaf52eb09beab42d70a87b03290d8ae4e507ade8d211d099a94a871dc7805`，手动 ZIP 为 22,842,279 字节/`c09c1a7fc484d3dec19dbc213fa9f8e1e72e8825ec577216657b8e6843d1eff1`。
+
+- 2026-12-11 19:36 用户真机核验通过，1.4.0 最终候选已重新发布构建并冻结。最终五项资产为运行 EXE 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`、安装器 20,604,286 字节/`a20eaf52eb09beab42d70a87b03290d8ae4e507ade8d211d099a94a871dc7805`、手动 ZIP 22,842,279 字节/`c09c1a7fc484d3dec19dbc213fa9f8e1e72e8825ec577216657b8e6843d1eff1`、源码 ZIP 66,390,630 字节/`003295cfae9c0fe4d25f2fadfeb01f39fcc9777f28000df9a18a1770732956da`、stable.json 1,175 字节/`bad41174d75dfb9afcbcf00c6adba78e72aa279316f3bcc1621a1c5956c53b54`。后端完整包仍为 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`，最终补丁 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`，channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e`。该轮完成最终构建和 API 20 真实预览，随后提交 `95a79a36`、推送注释标签并完成正式双源发布，当前状态见上一条。
 
 - 2026-12-11 19:19 1.4.0 发布候选已构建并安装到本机 3FUI，等待用户真机核验后继续提交和发布。FFF.Native 已从 2026.8.19/API 11 升到最新 2026.12.9/API 20，LakeUI 已升到最新 5.508.0。API 20 容器 SHA256 3b14c148…f30c，16 个 DLL 与四份对应源码均通过 `runtime.json` 哈希；配置结构 112 字节、快照结构 608 字节/版本 23，真实 D3D12 预览完成打开、播放、暂停、快照和拖动。全解决方案与发布构建 0 警告 0 错误；八组 UI 回归、第三方包 171 项、归档 40 项、后端更新器 10 项、通道历史 5 项、发布门禁 5 项、安装/回滚/Burn/自更新均通过。最终暂存资产为运行 EXE `901de597…bd17`、安装器 `560a51be…481a`、手动 ZIP `b44e6b53…7b03`、源码 ZIP `01f356f6…cbe4`、stable.json `19065f59…7ac5`；后端完整包 `28138451…9111`、补丁 `8401a585…f958`、channel `16192649…51ca`。本机已保留配置哈希和 159 个模型文件，后端仍为 2026.12.11.1/current。发布尚未提交、打标签、上传或公告。当前阻断仅为等待用户真机核验。
 
@@ -1973,3 +1975,12 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 - 最终后端资产：完整包 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`；补丁 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`；channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e`；审计 SHA256 `412fa9e9833c36edf63f4621871d18caef1015e47683a667bf559c8d25f64b69`。
 - 最终 API 20 预览通过：320×180 视频，播放位置约 189 万 ticks，暂停状态 4，拖动约 3047 ms。最终 Burn 清理也通过 success/invalid-root/rollback/plugin-error-log/no-default-log/no-package-cache/no-bundle-cache/no-registration。
 - 本机已安装的 EXE/DLL 哈希与最终发布构建相同，配置、159 个模型文件和后端 2026.12.11.1 保持。下一步提交全部源码与记录、推送 `main` 和注释标签 `v1.4.0`，随后按后端完整包、补丁、channel、GitHub 五资产、ModelScope 镜像顺序发布。
+
+### 2026-12-11 19:53 正式发布 1.4.0
+
+- 同工具接续，用户确认本机真机核验通过并授权发布。`main` 发行提交 `95a79a36` 和注释标签 `v1.4.0` 已推送，标签未移动。
+- 后端完整包 `Backend/python_20261211_1.7z`、增量包 `Backend/patches/2026.12.04.1_to_2026.12.11.1.7z` 和 `Backend/channel.json` 已上传 ModelScope。远端 channel 与本地文件字节一致，包含完整包、5 段补丁和 5 个旧版基线。完整包与最新增量包均重新下载，大小和 SHA-256 分别为 `28138451…9111`、`cd73ca45…644c`，与冻结记录一致。
+- GitHub Release `v1.4.0` 已创建并成为 Latest，五项资产名称、大小和 API `digest` 全部与冻结值一致。源码 ZIP 仅发布在 GitHub；本体运行 EXE、安装器、手动 ZIP 和 `stable.json` 同时上传 [ModelScope Releases](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Releases)，Models 的 `Plugin/videoenhancer.exe` 已同步为同一正式 EXE。
+- ModelScope 远端实际下载复核通过：本体 EXE、安装器、手动 ZIP、`stable.json` 和 Models 备用 EXE 均与本地大小及 SHA-256 一致。双源 stable 清单版本为 1.4.0，包路径为 `releases/1.4.0/VideoEnhancer-1.4.0-win-x64.exe`，大小 12,847,973 字节，哈希 `901de597…bd17`。
+- 发布验证沿用冻结候选证据：全解决方案与发布构建 0 警告 0 错误；八组 UI 回归、第三方包 171 项、归档安全 40 项、下载集成 8 项、后端更新器 10 项、通道历史 5 项、发布门禁 5 项、安装器、自更新失败回滚、Burn 清理和 API 20 真实 D3D12 预览通过。首次下载集成曾出现一次瞬时 Range 断言失败，同一夹具重跑完整通过，产品代码未改。
+- 已知限制：许可证原文保留上游文件已有的空白差异，未改写许可证内容。下一步提交本次 STATUS、中文工作进度和版本迭代记录更新并推送；发布资产与标签不再重建或移动。

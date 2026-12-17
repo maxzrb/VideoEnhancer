@@ -14,6 +14,14 @@ Namespace videoenhancer
                 Throw New ArgumentException("不支持的 FFmpeg 工具名称", NameOf(fileName))
             End If
 
+            ' 读取宿主实时分配。未分配时不能把旧版插件的替代进程当作编码器。
+            Dim feature = HostSettings.EncodingFeature()
+            If feature IsNot Nothing Then
+                Dim tool = CStr(HostRuntime.InvokeShared("FFmpeg版本管理_v6", "获取进程文件名",
+                    Path.GetFileNameWithoutExtension(fileName), feature))
+                If Path.IsPathFullyQualified(tool) Then Return tool
+            End If
+
             Dim explicitFfmpeg = Environment.GetEnvironmentVariable("VIDEOENHANCER_FFMPEG")
             If Not String.IsNullOrWhiteSpace(explicitFfmpeg) Then
                 Dim candidatePath = explicitFfmpeg.Trim().Trim(""""c)
@@ -24,8 +32,8 @@ Namespace videoenhancer
                 If candidatePath <> "" AndAlso File.Exists(candidatePath) Then Return Path.GetFullPath(candidatePath)
             End If
 
-            ' 3FUI 可指定独立工作目录；读取宿主当前生效值而非进程当前目录。
-            Dim workingDirectory = HostSettings.GetWorkingDirectory()
+            ' 6.6.11 用功能分配取代了工作目录，未指定版本时继续查找宿主目录和 PATH。
+            Dim workingDirectory = If(feature Is Nothing, HostSettings.GetWorkingDirectory(), "")
             If Not String.IsNullOrWhiteSpace(workingDirectory) Then
                 Dim configuredTool = Path.Combine(workingDirectory, fileName)
                 If File.Exists(configuredTool) Then Return Path.GetFullPath(configuredTool)

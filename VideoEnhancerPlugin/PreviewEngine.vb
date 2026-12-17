@@ -146,6 +146,8 @@ Namespace videoenhancer
                 Return _visible
             End Get
             Set(value As Boolean)
+                ' 切回预览时重新读取宿主中刚切换的工具版本。
+                If value AndAlso Not _visible Then _ffmpeg = ""
                 _visible = value
                 If _visible Then
                     If _running AndAlso Not _timer.Enabled Then
@@ -197,8 +199,9 @@ Namespace videoenhancer
             _tickBusy = True
             Try
                 ResolveTools()
-                If _ffmpeg = "" Then
-                    RaiseStatus("未找到 ffmpeg.exe：请检查 3FUI 工作目录、程序目录或系统 PATH", True)
+                If Not File.Exists(_ffmpeg) Then
+                    RaiseStatus(If(_ffmpeg = "", "未找到 ffmpeg.exe，请检查 3FUI 的 FFmpeg 版本分配或系统 PATH",
+                                   "找不到主编码任务指定的 FFmpeg：" & _ffmpeg), True)
                     Return
                 End If
 
@@ -953,13 +956,9 @@ Private Function EstimateFpsByTime(taskId As String, seconds As Double) As Doubl
             If _ffmpeg <> "" AndAlso File.Exists(_ffmpeg) Then
                 Return
             End If
-            _ffmpeg = ""
-            _ffprobe = ""
-            Try
-                _ffmpeg = FfmpegToolResolver.Resolve("ffmpeg.exe")
-                _ffprobe = FfmpegToolResolver.Resolve("ffprobe.exe")
-            Catch
-            End Try
+            Dim encoder = FfmpegToolResolver.Resolve("ffmpeg.exe")
+            _ffprobe = FfmpegToolResolver.Resolve("ffprobe.exe")
+            _ffmpeg = encoder
         End Sub
 
     End Class

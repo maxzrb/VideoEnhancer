@@ -13,7 +13,7 @@ param(
     [string]$PatchRemotePath = '',
     [string[]]$SentinelPaths = @(),
     [string]$PreviousChannel = '',
-    [ValidateRange(1, 20)][int]$PatchRetentionCount = 5,
+    [ValidateRange(1, 20)][int]$PatchRetentionCount = 10,
     [switch]$DeferFullArchive,
     [string]$ArchiveTool = '',
     [string[]]$PatchExcludePaths = @()

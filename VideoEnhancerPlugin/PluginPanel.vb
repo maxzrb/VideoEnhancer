@@ -741,6 +741,16 @@ Namespace videoenhancer
             _tabIndexTutorial = AddNavPage("使用教程", _pageTutorial)
             ' 主开关固定在纵列顶部，打开插件直接进入超分参数。
             _tabs.SelectedIndex = _tabIndexUpscale
+
+            ' 5.602 首次挂入独立页面时会再次套用系统 DPI。让尚未打开的页面与
+            ' 首屏一起加入宿主缩放树，切页时由选项卡把页面移入内容区。
+            If DpiLayoutPanel.HasUiScale Then
+                Dim pendingPages As New Panel With {.Visible = False, .TabStop = False}
+                Controls.Add(pendingPages)
+                For Each page In PluginPages()
+                    If page.Parent Is Nothing Then pendingPages.Controls.Add(page)
+                Next
+            End If
         End Sub
 
         Private Sub BuildNavHeader()
@@ -830,7 +840,7 @@ Namespace videoenhancer
             Dim separatorCount = _tabs.Items.Where(Function(item) item.IsSeparator).Count()
             If selectableCount = 0 OrElse descriptionCount = 0 Then Return
 
-            Dim scale = _tabs.DeviceDpi / 96.0
+            Dim scale = CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(_tabs))
             Dim standardPadding = 10
             Dim standardTotal = (standardPadding + descriptionCount * NavDescriptionHeightStandard +
                 separatorCount * _tabs.SeparatorHeight + selectableCount * 32 + standardPadding) * scale
@@ -922,14 +932,32 @@ Namespace videoenhancer
                                                         switchControl As LakeUI.BooleanSwitch,
                                                         stateControl As Control,
                                                         Optional halfSwitch As LakeUI.BooleanSwitch = Nothing,
-                                                        Optional stateWidth As Single = 112.0F) As Control
+                                                        Optional stateWidth As Single = 112.0F,
+                                                        Optional trailingSwitch As LakeUI.BooleanSwitch = Nothing,
+                                                        Optional trailingLabel As HtmlColorLabel = Nothing) As Control
             Dim titleLabel = CreateTextLabel(title, 12.0F, FontStyle.Regular, UiText)
             titleLabel.Margin = Padding.Empty
             titleLabel.TextAlign = ContentAlignment.MiddleLeft
             Dim titleWidth = Math.Max(84, MeasureTextWidth96(title, titleLabel.Font) + 4)
             Dim row As ModernHorizontalPanel
             Dim halfLabel As LakeTextLabel = Nothing
-            If halfSwitch Is Nothing Then
+            If trailingSwitch IsNot Nothing Then
+                If trailingLabel Is Nothing Then
+                    trailingLabel = CreateWorkbenchHint("快速模式")
+                End If
+                trailingLabel.AutoSize = False
+                trailingLabel.Dock = DockStyle.Fill
+                trailingLabel.Margin = Padding.Empty
+                trailingLabel.Padding = Padding.Empty
+                trailingLabel.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleRight
+                trailingLabel.InfoIconPosition = HtmlColorLabel.InfoIconPositionEnum.End
+                trailingLabel.InfoIconTextGap = 6
+                Dim trailingLabelWidth = Math.Max(80,
+                    MeasureTextWidth96(trailingLabel.Text, trailingLabel.Font) + 34)
+                row = New ModernHorizontalPanel(
+                    CSng(titleWidth), CSng(UiColumnGap), 40.0F, -1.0F, 10.0F,
+                    CSng(trailingLabelWidth), 6.0F, 40.0F, 12.0F, CSng(stateWidth))
+            ElseIf halfSwitch Is Nothing Then
                 row = New ModernHorizontalPanel(
                     CSng(titleWidth), CSng(UiColumnGap), 40.0F, -1.0F, CSng(stateWidth))
             Else
@@ -995,7 +1023,14 @@ Namespace videoenhancer
             End If
             row.AddColumn(titleLabel, 0)
             row.AddColumn(switchControl, 2)
-            If halfSwitch Is Nothing Then
+            If trailingSwitch IsNot Nothing Then
+                trailingSwitch.Anchor = AnchorStyles.None
+                trailingSwitch.Margin = Padding.Empty
+                row.AddColumn(descriptionLabel, 3)
+                row.AddColumn(trailingLabel, 5)
+                row.AddColumn(trailingSwitch, 7)
+                row.AddColumn(stateControl, 9)
+            ElseIf halfSwitch Is Nothing Then
                 row.AddColumn(descriptionLabel, 3)
                 row.AddColumn(stateControl, 4)
             Else
@@ -1038,7 +1073,7 @@ Namespace videoenhancer
             Dim arrange As Action =
                 Sub()
                     If list.IsDisposed OrElse list.Columns.Count = 0 Then Return
-                    Dim scale = If(list.IsHandleCreated, list.DeviceDpi / 96.0R, 1.0R)
+                    Dim scale = If(list.IsHandleCreated, CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(list)), 1.0R)
                     list.BeginUpdate()
                     Try
                         Dim fixedWidth = 0

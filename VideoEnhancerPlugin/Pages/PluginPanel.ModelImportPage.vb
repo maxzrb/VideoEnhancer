@@ -627,7 +627,7 @@ Namespace videoenhancer
                     Sub()
                         If dialog.IsDisposed OrElse dialog.Disposing Then Return
                         Dim workingArea = Screen.FromControl(dialog).WorkingArea
-                        Dim chromeHeight = CInt(Math.Round((chrome.CaptionHeight + chrome.BorderSize * 2) * dialog.DeviceDpi / 96.0R))
+                        Dim chromeHeight = CInt(Math.Round((chrome.CaptionHeight + chrome.BorderSize * 2) * CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(dialog))))
                         dialog.ClientSize = New Size(Math.Min(grid.ScaleX(820), workingArea.Width - grid.ScaleX(16)),
                             Math.Min(grid.Height + Math.Max(chromeHeight, dialog.Padding.Vertical), workingArea.Height - grid.ScaleY(16)))
                     End Sub

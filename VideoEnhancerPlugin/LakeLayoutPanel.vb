@@ -88,11 +88,37 @@ Namespace videoenhancer
 
         Private _layoutScale As New SizeF(1.0F, 1.0F)
 
-        Friend ReadOnly Property LayoutScale As SizeF
+        ' 5.602 的界面倍率独立于 WinForms DPI，旧框架没有这个属性。
+        Friend Shared ReadOnly HasUiScale As Boolean = GetType(GlobalOptions).GetProperty("UIScale") IsNot Nothing
+        Private Shared ReadOnly ReadUiScale As Func(Of Single) = CreateUiScaleReader()
+
+        Private Shared Function CreateUiScaleReader() As Func(Of Single)
+            Dim getter = GetType(GlobalOptions).GetProperty("UIScale")?.GetMethod
+            If getter Is Nothing Then Return Function() 1.0F
+            Return getter.CreateDelegate(Of Func(Of Single))()
+        End Function
+
+        Friend ReadOnly Property DpiFactor As SizeF
             Get
                 Return _layoutScale
             End Get
         End Property
+
+        Friend ReadOnly Property LayoutScale As SizeF
+            Get
+                Dim zoom = ReadUiScale()
+                Return New SizeF(_layoutScale.Width * zoom, _layoutScale.Height * zoom)
+            End Get
+        End Property
+
+        Friend Sub PrepareDynamicRow(dpi As SizeF, owner As Control)
+            ' 新版 LakeUI 在挂到已创建窗口时自动处理子控件，仅同步手工列宽所需的 DPI。
+            If HasUiScale AndAlso owner.FindForm()?.IsHandleCreated = True Then
+                _layoutScale = dpi
+            Else
+                Scale(dpi)
+            End If
+        End Sub
 
         Friend Function ScaleX(value As Integer) As Integer
             Return CInt(Math.Round(value * CDbl(LayoutScale.Width)))
@@ -106,8 +132,8 @@ Namespace videoenhancer
             ' 必须在基类触发布局之前更新比例；窗口拉伸不会调用 DPI 缩放。
             ' WinForms 可能分开缩放位置与尺寸，只累计尺寸轴，避免同一轮缩放被计算两次。
             _layoutScale = New SizeF(
-                LayoutScale.Width * If((specified And BoundsSpecified.Width) <> 0, factor.Width, 1.0F),
-                LayoutScale.Height * If((specified And BoundsSpecified.Height) <> 0, factor.Height, 1.0F))
+                _layoutScale.Width * If((specified And BoundsSpecified.Width) <> 0, factor.Width, 1.0F),
+                _layoutScale.Height * If((specified And BoundsSpecified.Height) <> 0, factor.Height, 1.0F))
             MyBase.ScaleControl(factor, specified)
         End Sub
     End Class

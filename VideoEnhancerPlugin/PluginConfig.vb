@@ -57,14 +57,16 @@ Namespace videoenhancer
         Public Property ProcessOrder As String = "upscale-first"
         ''' <summary>对视频启用 NVIDIA RTX Video HDR 映射。</summary>
         Public Property RtxHdrEnabled As Boolean = False
+        ''' <summary>允许符合条件的 RTX HDR 任务使用 NVENC 显存直出；默认关闭，条件不满足时自动回退。</summary>
+        Public Property RtxHdrFastMode As Boolean = False
         ''' <summary>RTX HDR 对比度（0-200，默认 100）。</summary>
         Public Property RtxHdrContrast As Integer = 100
         ''' <summary>RTX HDR 饱和度（0-200，默认 100）。</summary>
         Public Property RtxHdrSaturation As Integer = 100
-        ''' <summary>RTX HDR 中灰度（10-100，默认 44）。</summary>
-        Public Property RtxHdrMiddleGray As Integer = 44
-        ''' <summary>RTX HDR 最大亮度（400-2000 nit，默认 1000）。</summary>
-        Public Property RtxHdrMaxLuminance As Integer = 1000
+        ''' <summary>RTX HDR 中灰度（10-100，默认 50）。</summary>
+        Public Property RtxHdrMiddleGray As Integer = 50
+        ''' <summary>RTX HDR 最大亮度（400-2000 nit，默认 650）。</summary>
+        Public Property RtxHdrMaxLuminance As Integer = 650
         ''' <summary>RTX VSR 输出规格：倍率或按横竖方向映射的目标边。</summary>
         Public Property RtxTarget As String = "2x"
         ''' <summary>RTX VSR 质量等级（1-4）。</summary>

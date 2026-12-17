@@ -51,9 +51,8 @@ partial class Program
         return preferred.Height <= label.Height + 1;
     }
 
-    static void RunDpiLayoutChecks(Assembly plugin)
+    static UserControl CreateLayoutPanel(Assembly plugin)
     {
-        // 在实际 WinForms 控件树上执行框架缩放；不改系统 DPI，也不启动宿主或后台任务。
         var config = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
         var videoConfig = Activator.CreateInstance(plugin.GetType("videoenhancer.SegmentedVideoConfig")!)!;
         Set(videoConfig, "Path", "dpi-layout-test.mp4");
@@ -68,7 +67,7 @@ partial class Program
         Set(secondSegment, "End", 200L);
         ((IList)Get(videoConfig, "Segments")).Add(secondSegment);
         ((IList)Get(config, "SegmentedVideos")).Add(videoConfig);
-        using var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
+        var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
         var modelItems = (IList)Get(Field(panel, "_cmbModel"), "Items");
         if (!modelItems.Cast<object>().Any(item => item?.ToString() == "realesr-animevideov3"))
             modelItems.Add("realesr-animevideov3");
@@ -78,6 +77,74 @@ partial class Program
         ((IList)Get(videoCombo, "Items")).Add("DPI 测试视频");
         Set(videoCombo, "SelectedIndex", 0);
         panel.GetType().GetField("_segmentSync", Flags)!.SetValue(panel, false);
+        return panel;
+    }
+
+    static void RunHostScaleChecks(Assembly plugin, PropertyInfo zoom)
+    {
+        // 模拟先启动宿主、设置放大倍率，再加载插件并逐页访问。
+        var original = (float)zoom.GetValue(null)!;
+        try
+        {
+            zoom.SetValue(null, 1.25f);
+            using var host = new Form { AutoScaleMode = AutoScaleMode.None };
+            _ = host.Handle;
+            using var panel = CreateLayoutPanel(plugin);
+            host.Controls.Add(panel);
+            _ = panel.Handle;
+            var tabs = (Control)Field(panel, "_tabs");
+            _ = tabs.Handle;
+            var pages = new[] { "Upscale", "Interpolation", "Hdr", "Preview", "Image", "Segmented",
+                                "Downloader", "Converter", "Importer", "Shell", "Tutorial" };
+            foreach (float ratio in new[] { 1.25f, 1f, 1.5f, 1.75f, 2f, 1.25f })
+            {
+                zoom.SetValue(null, ratio);
+                var scale = panel.DeviceDpi / 96f * ratio;
+                host.ClientSize = new Size(Pixels(980, scale), Pixels(620, scale));
+                var checkedEditors = 0;
+                foreach (var name in pages)
+                {
+                    Set(tabs, "SelectedIndex", Field(panel, "_tabIndex" + name));
+                    Application.DoEvents();
+                    ArrangeTree(host);
+                    var page = (Control)Field(panel, "_page" + name);
+                    if (!tabs.Contains(page)) throw new Exception($"没有切换到 {name}");
+                    if (name != "Tutorial" && (Math.Abs(page.Padding.Left - Pixels(20, scale)) > 1 ||
+                        Math.Abs(page.Padding.Top - Pixels(8, scale)) > 1))
+                        throw new Exception($"{name} 倍率 {ratio} 页边距异常 {page.Padding}");
+                    if (name == "Segmented")
+                    {
+                        Call(panel, "RenderSegmentRows");
+                        var rows = (Control)Field(panel, "_segmentRowsPanel");
+                        ArrangeTree(rows);
+                        var row = rows.Controls[0];
+                        Check(Math.Abs(row.Height - Pixels(36, scale)) <= 1 &&
+                              Math.Abs(row.Width - Math.Max(Pixels(720, scale), rows.ClientSize.Width - Pixels(24, scale))) <= 1,
+                              $"倍率 {ratio} 动态分段行仅缩放一次 {row.Bounds}");
+                    }
+                    var editors = Descendants(page).Where(c => c is LakeUI.ModernButton or LakeUI.ModernComboBox or LakeUI.ModernTextBox)
+                        .Where(c => { for (var p = c; p != page; p = p.Parent!) if (!OwnVisible(p)) return false; return true; })
+                        .ToArray();
+                    checkedEditors += editors.Length;
+                    foreach (var c in editors)
+                    {
+                        var parent = c.Parent!;
+                        if (c.Left < -1 || c.Top < -1 || c.Right > parent.ClientSize.Width + 1 ||
+                            c.Bottom > parent.ClientSize.Height + 1 ||
+                            editors.Any(other => other != c && other.Parent == parent && other.Bounds.IntersectsWith(c.Bounds)))
+                            throw new Exception($"{name} 倍率 {ratio} 控件裁切或重叠 {c.Text} {c.Bounds} 容器 {parent.ClientSize}");
+                    }
+                }
+                Check(checkedEditors > 0, $"首次加载和切页检查通过，11 页，{checkedEditors} 个可见输入控件和按钮，倍率 {ratio}");
+            }
+        }
+        finally { zoom.SetValue(null, original); }
+    }
+
+    static void RunDpiLayoutChecks(Assembly plugin)
+    {
+        // 在实际 WinForms 控件树上执行框架缩放；不改系统 DPI，也不启动宿主或后台任务。
+        using var panel = CreateLayoutPanel(plugin);
         Check(panel.AutoScaleMode == AutoScaleMode.Dpi, "插件启用 DPI 自动缩放");
         using var host = new Form { AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(1280, 1000) };
         host.Controls.Add(panel);
@@ -87,7 +154,7 @@ partial class Program
         var masterSwitch = (Control)Field(panel, "_switchMaster");
         var masterLabel = (Control)Field(panel, "_lblMaster");
         var statusLabel = (Control)Field(panel, "_lblStatus");
-        var exePath = (string)Get(config, "ExePath");
+        var exePath = (string)Get(Field(panel, "_config"), "ExePath");
         var navItems = ((IEnumerable)Get(tabs, "Items")).Cast<object>().ToArray();
         var selectableIndices = navItems.Select((item, index) => new { item, index })
             .Where(pair => !(bool)Get(pair.item, "IsSeparator") && !(bool)Get(pair.item, "IsDescription"))
@@ -339,6 +406,28 @@ partial class Program
             list.Width -= 120;
             Check(columns.Skip(1).Select(column => (int)Get(column, "Width")).SequenceEqual(widths),
                 $"模型列表窗口拉伸不会重复缩放固定列: {name}");
+        }
+
+        // 在 6.6.11 实际提供的 LakeUI 上验证全局倍率与系统 DPI 的叠加和还原。
+        if (typeof(LakeUI.GlobalOptions).GetProperty("UIScale") is PropertyInfo zoom)
+        {
+            var original = (float)zoom.GetValue(null)!;
+            var editor = (Control)Field(panel, "_cmbModel");
+            var initial = editor.Size;
+            try
+            {
+                foreach (float ratio in new[] { 1.5f, 1f })
+                {
+                    zoom.SetValue(null, ratio);
+                    Application.DoEvents();
+                    ArrangeTree(host);
+                    Check(Math.Abs(editor.Width - Pixels(initial.Width, ratio)) <= 1 &&
+                          Math.Abs(editor.Height - Pixels(initial.Height, ratio)) <= 1,
+                          $"宿主界面倍率 {ratio} 下模型框宽高同步变化 {initial} -> {editor.Size}");
+                }
+            }
+            finally { zoom.SetValue(null, original); }
+            RunHostScaleChecks(plugin, zoom);
         }
 
         Check(!plugin.GetManifestResourceNames().Contains("videoenhancer-layout.json"), "插件不再依赖布局 JSON 资源");

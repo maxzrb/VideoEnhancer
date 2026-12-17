@@ -31,6 +31,27 @@ var options = CliArgumentParser.Parse(["-scale", "4", "-output-scale", "3"]);
 Equal("4", options.ScaleOverride);
 Equal("3", options.OutputScale);
 Equal(true, options.HasScaleOverride);
+var fastModeOptions = CliArgumentParser.Parse(["-rtx-hdr", "-rtx-hdr-fast-mode"]);
+Equal(true, fastModeOptions.RtxHdr);
+Equal(true, fastModeOptions.RtxHdrFastMode);
+foreach (var (token, normalized, streamType, streamIndex) in new[]
+         {
+             ("-b:v:0", "b", "v", "0"),
+             ("-maxrate:v:0", "maxrate", "v", "0"),
+             ("-preset:v:0", "preset", "v", "0"),
+             ("-preset", "preset", "", ""),
+             ("-init_qpP", "init_qpP", "", ""),
+             ("-init_qpP:v:0", "init_qpP", "v", "0"),
+         })
+{
+    Equal(true, FfmpegOptionSpec.TryParse(token, out var spec));
+    Equal(normalized, spec.OptionName);
+    Equal(streamType, spec.StreamType);
+    Equal(streamIndex, spec.StreamIndex);
+}
+Equal(true, FfmpegOptionSpec.TryParse("-b:v:0=2500000", out var inlineOption));
+Equal("b", inlineOption.OptionName);
+Equal("2500000", inlineOption.InlineValue);
 // 数字第 0 路已明确指定视频编码器时，不能追加 SVT；仅指定音频时仍须兜底视频。
 foreach (var option in new[] { "-c:0", "-codec:0", "-c:v:0", "-codec:v:0", "-vcodec" })
 {

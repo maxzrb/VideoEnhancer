@@ -37,13 +37,6 @@ def _ffmpeg_help(ffmpeg_path, *args):
     return result.stdout + result.stderr
 
 
-@lru_cache(maxsize=32)
-def _encoder_formats(ffmpeg_path, encoder):
-    match = re.search(r"Supported pixel formats: ([^\r\n]+)",
-                      _ffmpeg_help(ffmpeg_path, "-h", f"encoder={encoder}"))
-    return set(match.group(1).split()) if match else set()
-
-
 @lru_cache(maxsize=8)
 def _pixel_depths(ffmpeg_path):
     # 从 FFmpeg 描述符读取通道位深，兼容 RGB48、XYZ12 和浮点等命名。
@@ -95,17 +88,10 @@ def high_depth_encoder_args(args, ffmpeg_path, default_format="yuv420p10le"):
     value = promoted.get(value, value)
     if _pixel_depths(str(ffmpeg_path)).get(value, 0) < 10:
         raise ValueError(f"输出像素格式必须至少为 10bit：{value}")
-    encoders = [args[i + 1] for i, token in enumerate(args[:-1])
-                if i >= start and _video_option(token, ("-c", "-codec", "-vcodec"))]
-    encoder = encoders[-1] if encoders else "libx264"
-    if not encoders:
-        args.extend(["-c:v", encoder])
-    supported = _encoder_formats(str(ffmpeg_path), encoder)
-    # 未指定输出布局时，同为 10bit 4:2:0 的 P010 可供只接收半平面格式的编码器使用。
-    if not formats and filter_format is None and value == "yuv420p10le" and value not in supported and "p010le" in supported:
-        value = "p010le"
-    if value not in supported:
-        raise ValueError(f"编码器 {encoder} 不支持 {value}；请选择支持对应位深的编码器和像素格式")
+    # 不再按编码器支持列表做白名单校验：等价格式（如 NVENC 的 yuv444p10msble）交给
+    # FFmpeg 自动转换，编码器做不了的格式由 FFmpeg 自行降级——这都是 FFmpeg 的既有行为。
+    # 白名单既难维护，又会误伤能被等价转换的标准格式；此函数只保留 8bit→10bit 名称提升
+    # （高画质优先）、scale_cuda→format 改写，以及上面的 ≥10bit 下限校验（与像素格式挂钩）。
     if formats:
         args[formats[-1]] = ("+" if strict else "") + value
     else:

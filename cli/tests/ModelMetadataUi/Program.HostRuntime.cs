@@ -113,6 +113,19 @@ partial class Program
             var host = Assembly.LoadFrom(Path.GetFullPath(hostPath));
             foreach (var name in new[] { "编码队列_v6", "编码任务_v6", "预设管理_v6", "预设数据_v6", "设置_v6", "Form_v6_参数面板" })
                 Check(host.GetType("FFmpegFreeUI." + name) != null, "真实宿主类型契约 " + name);
+            if (host.GetType("FFmpegFreeUI.FFmpeg功能_v6") is Type feature)
+            {
+                var manager = host.GetType("FFmpegFreeUI.FFmpeg版本管理_v6")!;
+                var queueType = host.GetType("FFmpegFreeUI.编码队列_v6")!;
+                Check(manager.GetMethod("获取指定目录", new[] { feature, typeof(bool) }) != null &&
+                      manager.GetMethod("设置功能目录", new[] { feature, typeof(string) }) != null &&
+                      manager.GetMethod("获取进程文件名", new[] { typeof(string), feature }) != null,
+                      "真实宿主支持独立 FFmpeg 功能目录");
+                Check(queueType.GetMethod("添加命令行任务", new[] { typeof(string), typeof(string), typeof(string),
+                      typeof(string), typeof(bool), feature }) != null &&
+                      host.GetType("FFmpegFreeUI.编码任务_v6")!.GetProperty("FFmpeg功能")?.PropertyType == feature,
+                      "真实命令行任务支持指定 FFmpeg 功能");
+            }
             var taskType = host.GetType("FFmpegFreeUI.编码任务_v6")!;
             foreach (var name in new[] { "ID", "输入文件", "输出文件", "命令行", "状态", "当前进程ID", "正在执行", "手动停止", "进度", "当前步骤" })
                 Check(taskType.GetProperty(name, Flags) != null || taskType.GetField(name, Flags) != null,

@@ -68,6 +68,7 @@ internal static class CliHelp
         writer.WriteLine("  -rtx-target <规格>  RTX VSR 输出规格：1x/1.5x/2x/3x/4x 或 1080p/1440p/2160p/4320p；最大 4x，输出边长取偶数");
         writer.WriteLine("  -rtx-quality <1-4>  RTX VSR 质量等级，默认 3");
         writer.WriteLine("  -rtx-hdr            启用 RTX Video HDR；输入已是 PQ/HLG 时会拒绝重复映射");
+        writer.WriteLine("  -rtx-hdr-fast-mode  仅在符合条件的 HEVC/AV1 NVENC 预设上启用显存直出，否则自动回退");
         writer.WriteLine("  -rtx-hdr-contrast <0-200>       RTX HDR 对比度，默认 100，可输入范围内任意整数");
         writer.WriteLine("  -rtx-hdr-saturation <0-200>     RTX HDR 饱和度，默认 100，可输入范围内任意整数");
         writer.WriteLine("  -rtx-hdr-middle-gray <10-100>   RTX HDR 中灰度，默认 44，可输入范围内任意整数");

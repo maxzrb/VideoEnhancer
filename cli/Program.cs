@@ -104,7 +104,7 @@ internal static class Program
         var candidates = new List<string>();
         var suppliedPath = fileName.Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase)
             ? FfmpegPathOverride : FfprobePathOverride;
-        if (!string.IsNullOrWhiteSpace(suppliedPath)) candidates.Add(suppliedPath);
+        if (!string.IsNullOrWhiteSpace(suppliedPath)) return Path.GetFullPath(suppliedPath);
         var explicitFfmpeg = Environment.GetEnvironmentVariable("VIDEOENHANCER_FFMPEG")?.Trim().Trim('"');
         if (!string.IsNullOrWhiteSpace(explicitFfmpeg))
         {
@@ -343,7 +343,7 @@ internal static class Program
         string pauseShm, StopWatcher? stopWatcher, string? interpModel, string? interpFactor,
         string upscaleBackend, string interpBackend, string processOrder, string? hdrTransfer, bool dynamicOpticalFlow,
         double sceneThreshold, int tileSize, string requestedUpscalePrecision, string requestedInterpPrecision,
-        bool rtxVsr, bool rtxHdr, string rtxTarget, int rtxQuality,
+        bool rtxVsr, bool rtxHdr, bool rtxHdrFastMode, string rtxTarget, int rtxQuality,
         int rtxHdrContrast, int rtxHdrSaturation, int rtxHdrMiddleGray, int rtxHdrMaxLuminance)
     {
         var outputDir = Path.GetDirectoryName(outputFile);
@@ -407,7 +407,9 @@ internal static class Program
                 Console.WriteLine($"[RTX VSR] 输出映射：{sourceWidth}x{sourceHeight} × {resolvedScale.ToString("0.###", CultureInfo.InvariantCulture)} → {outputWidth}x{outputHeight}；质量 {rtxQuality}");
             }
             var codec = SelectRtxCodec(customEncoder, rtxHdr);
-            var encoderOptions = ParseRtxEncoderOptions(customEncoder);
+            var supportedEncoderOptions = GetSupportedRtxEncoderOptions(capabilities, codec);
+            var hostEncoder = NormalizeRtxHostEncoder(customEncoder, rtxHdr);
+            var encoderOptions = ParseRtxEncoderOptions(customEncoder, supportedEncoderOptions);
             var pixelFormat = ParseRtxPixelFormat(customEncoder, rtxHdr);
             if (pixelFormat == "p010le"
                 && customEncoder.Contains("h264_nvenc", StringComparison.OrdinalIgnoreCase))
@@ -418,6 +420,27 @@ internal static class Program
             {
                 Console.WriteLine("[RTX Video] 3FUI 编码参数：" + string.Join("，", encoderOptions.Select(o => o.Key + "=" + o.Value)));
             }
+            if (rtxHdrFastMode &&
+                TryBuildRtxDirectNvencPlan(
+                    customEncoder, rtxHdr, supportedEncoderOptions, out var directNvencPlan))
+            {
+                Console.WriteLine("[RTX Video] 编码路径：NVENC 直出（处理后纹理留在显存）");
+                outputTouched = true;
+                var directExit = RunRtxDirectNvenc(
+                    client, input, rveInput, outputFile, overwrite, rtxVsr, rtxQuality, resolvedScale,
+                    rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance,
+                    directNvencPlan, encoderOptions, audioStreamIndices, subtitleStreamIndices,
+                    pauseShm, stopWatcher, cancellation.Token);
+                if (directExit == 0)
+                {
+                    finalOutputCompleted = true;
+                    Console.WriteLine("[完成] RTX Video 输出：" + outputFile);
+                }
+                return directExit;
+            }
+            Console.WriteLine(rtxHdrFastMode
+                ? "[RTX Video] 编码路径：通用帧管道（快速模式条件不满足，已自动回退）"
+                : "[RTX Video] 编码路径：通用帧管道");
             // RTX SDK 只产出处理后的原始帧；最终编码、映射和封装统一交回 3FUI FFmpeg。
             outputTouched = true;
             if (overwrite && File.Exists(outputFile)) File.Delete(outputFile);
@@ -429,13 +452,21 @@ internal static class Program
                 pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous, 4 * 1024 * 1024, 4 * 1024 * 1024);
             using var ffmpeg = StartRtxHostEncoder(
-                input, outputFile, customEncoder, overwrite, rawPixelFormat,
+                input, outputFile, hostEncoder, overwrite, rawPixelFormat,
                 outputWidth, outputHeight, frameRate, rtxHdr ? "smpte2084" : hdrTransfer,
                 audioStreamIndices, subtitleStreamIndices);
             Console.WriteLine("[RTX Video] 最终编码：3FUI FFmpeg（" + ffmpeg.StartInfo.FileName + "）");
             var ffmpegErrorTask = ffmpeg.StandardError.ReadToEndAsync();
             using var relayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
             var relayTask = RelayRtxFramesAsync(framePipe, ffmpeg.StandardInput.BaseStream, relayCancellation.Token);
+            var hostEncoderFailed = false;
+            bool HostEncoderFailed()
+            {
+                if (!ffmpeg.HasExited && !relayTask.IsFaulted) return false;
+                if (ffmpeg.HasExited && ffmpeg.ExitCode == 0) return false;
+                hostEncoderFailed = true;
+                return true;
+            }
             RtxVideoBackendClient.JobResult result;
             try
             {
@@ -445,6 +476,7 @@ internal static class Program
                     new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                     audioStreamIndices, subtitleStreamIndices, pipePath,
                     () => stopWatcher?.IsStopRequested() == true,
+                    HostEncoderFailed,
                     () => ReadShmByte(pauseShm) == 1,
                     cancellation.Token).GetAwaiter().GetResult();
                 if (!result.Succeeded)
@@ -457,7 +489,11 @@ internal static class Program
                         // 只有仍未退出时才强制终止，避免把可读取的部分输出误删。
                         try
                         {
-                            if (!ffmpeg.HasExited && !ffmpeg.WaitForExit(8000))
+                            if (!ffmpeg.HasExited && hostEncoderFailed)
+                            {
+                                ffmpeg.Kill(entireProcessTree: true);
+                            }
+                            else if (!ffmpeg.HasExited && !ffmpeg.WaitForExit(8000))
                             {
                                 ffmpeg.Kill(entireProcessTree: true);
                             }
@@ -502,7 +538,15 @@ internal static class Program
                 Console.WriteLine("[RTX Video] 警告：" + warning);
             }
             if (!result.Succeeded)
+            {
+                if (result.Canceled && hostEncoderFailed
+                    && stopWatcher?.IsStopRequested() != true)
+                {
+                    var hostError = ffmpegErrorTask.GetAwaiter().GetResult().Trim();
+                    return Fail("3FUI FFmpeg 编码失败（宿主进程提前退出）：" + hostError, 1);
+                }
                 return result.Canceled ? 130 : Fail("RTX Video 处理失败：" + result.Error, 1);
+            }
             var ffmpegError = ffmpegErrorTask.GetAwaiter().GetResult();
             if (ffmpeg.ExitCode != 0)
                 return Fail("3FUI FFmpeg 编码失败（退出码 " + ffmpeg.ExitCode + "）：" + ffmpegError.Trim(), 1);
@@ -529,37 +573,303 @@ internal static class Program
         }
     }
 
+    private sealed record RtxDirectNvencPlan(string Codec, IReadOnlyList<string> RemuxArguments);
+
+    /// <summary>
+    /// 仅对能够无损映射的 NVENC 预设启用显存直出。scale_cuda=p010le 在这里只是
+    /// 最终编码格式，上游 NVENC 可直接接收 TrueHDR 的 RGB10 纹理，因此无需经过
+    /// 系统内存。其他滤镜、编码参数或编码器继续走通用帧管道。
+    /// </summary>
+    private static bool TryBuildRtxDirectNvencPlan(
+        string customEncoder, bool rtxHdr,
+        IReadOnlyCollection<string> supportedEncoderOptions,
+        out RtxDirectNvencPlan plan)
+    {
+        plan = null!;
+        if (!rtxHdr || string.IsNullOrWhiteSpace(customEncoder)) return false;
+
+        var tokens = Tokenize(customEncoder);
+        var remuxArguments = new List<string>();
+        var supportedOptions = supportedEncoderOptions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string? codec = null;
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (!FfmpegOptionSpec.TryParse(token, out var option))
+            {
+                remuxArguments.Add(token);
+                continue;
+            }
+
+            var name = option.OptionName.ToLowerInvariant();
+            var optionName = option.OptionName;
+            var videoScoped = option.IsVideoScoped;
+            var knownEncoderName = RtxKnownEncoderOptionNames.Contains(
+                optionName, StringComparer.OrdinalIgnoreCase);
+            var knownEncoderOption = knownEncoderName &&
+                (option.StreamType == "v" || (option.StreamType.Length == 0 && option.StreamIndex.Length == 0));
+            if (name == "b" && option.StreamType == "a")
+            {
+                remuxArguments.Add(token);
+                continue;
+            }
+            if (knownEncoderOption && !supportedOptions.Contains(optionName))
+            {
+                return false;
+            }
+            if (knownEncoderName && !knownEncoderOption)
+            {
+                return false;
+            }
+            if (RtxVideoPipelineOnlyOptionNames.Contains(
+                    optionName, StringComparer.OrdinalIgnoreCase)
+                && (option.StreamType.Length == 0 || option.StreamType == "v"))
+            {
+                return false;
+            }
+            if (!videoScoped && !knownEncoderOption && name == "filter" && option.StreamType == "a")
+            {
+                remuxArguments.Add(token);
+                continue;
+            }
+            if (!videoScoped && !knownEncoderOption &&
+                name is not ("vf" or "filter" or "pix_fmt" or "filter_complex" or "lavfi" or "map"))
+            {
+                remuxArguments.Add(token);
+                continue;
+            }
+
+            string value;
+            if (option.InlineValue.Length > 0)
+            {
+                value = option.InlineValue;
+            }
+            else
+            {
+                if (i + 1 >= tokens.Count) return false;
+                value = tokens[++i];
+            }
+            if (name == "vf" || (videoScoped && name == "filter"))
+            {
+                var filters = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (filters.Length == 0 || filters.Any(filter =>
+                    !filter.Equals("hwupload_cuda", StringComparison.OrdinalIgnoreCase) &&
+                    !filter.Equals("scale_cuda=format=p010le", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (name is "filter" or "filter_complex" or "lavfi" or "map") return false;
+            if (name is "c" or "codec")
+            {
+                if (value.Equals("hevc_nvenc", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (codec is not null && codec != "hevc") return false;
+                    codec = "hevc";
+                }
+                else if (value.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (codec is not null && codec != "av1") return false;
+                    codec = "av1";
+                }
+                else
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (name == "pix_fmt")
+            {
+                if (!value.Equals("p010le", StringComparison.OrdinalIgnoreCase) &&
+                    !value.Equals("yuv420p10le", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (name == "profile")
+            {
+                if (!value.Equals("main10", StringComparison.OrdinalIgnoreCase) &&
+                    !value.Equals("2", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (name == "tier")
+            {
+                if (!value.Equals("main", StringComparison.OrdinalIgnoreCase)) return false;
+                continue;
+            }
+            if (knownEncoderOption) continue;
+            if (videoScoped || name == "pix_fmt") return false;
+        }
+
+        if (codec is null) return false;
+        plan = new RtxDirectNvencPlan(codec, remuxArguments);
+        return true;
+    }
+
+    private static int RunRtxDirectNvenc(
+        RtxVideoBackendClient client, string input, string rveInput, string outputFile,
+        bool overwrite, bool rtxVsr, int rtxQuality, double resolvedScale,
+        int rtxHdrContrast, int rtxHdrSaturation, int rtxHdrMiddleGray, int rtxHdrMaxLuminance,
+        RtxDirectNvencPlan plan, IReadOnlyDictionary<string, string> encoderOptions,
+        IReadOnlyList<int>? audioStreamIndices, IReadOnlyList<int>? subtitleStreamIndices,
+        string pauseShm, StopWatcher? stopWatcher, CancellationToken cancellationToken)
+    {
+        var directVideo = PortablePaths.CreateWorkFilePath("rtx-direct-video", ".mkv");
+        try
+        {
+            try { if (File.Exists(directVideo)) File.Delete(directVideo); } catch { }
+            RtxVideoBackendClient.JobResult result;
+            try
+            {
+                result = client.RunAsync(
+                    rveInput, directVideo, rtxVsr, rtxQuality, resolvedScale,
+                    true, rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance,
+                    plan.Codec, "matroska", "none", "p010le", encoderOptions,
+                    Array.Empty<int>(), Array.Empty<int>(), null,
+                    () => stopWatcher?.IsStopRequested() == true,
+                    null,
+                    () => ReadShmByte(pauseShm) == 1,
+                    cancellationToken).GetAwaiter().GetResult();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException)
+            {
+                return Fail("RTX Video NVENC 直出失败：" + ex.Message, 1);
+            }
+
+            foreach (var warning in result.Warnings)
+                Console.WriteLine("[RTX Video] 警告：" + warning);
+            if (!result.Succeeded)
+            {
+                if (result.Canceled)
+                {
+                    Console.WriteLine("[停止] NVENC 直出任务已取消；后端未提交部分视频文件。");
+                    return 130;
+                }
+                return FailDirectNvencPreset(result.Error);
+            }
+            if (!File.Exists(directVideo) || new FileInfo(directVideo).Length == 0)
+                return Fail("RTX Video NVENC 直出未生成有效视频：" + directVideo, 1);
+
+            return RemuxRtxDirectNvenc(input, directVideo, outputFile, overwrite,
+                plan.RemuxArguments, audioStreamIndices, subtitleStreamIndices);
+        }
+        finally
+        {
+            try { if (File.Exists(directVideo)) File.Delete(directVideo); }
+            catch (Exception ex) { Console.Error.WriteLine("[警告] 无法清理 RTX 直出临时视频：" + ex.Message); }
+        }
+    }
+
+    /// <summary>
+    /// 快速模式不会修改或删除预设参数。NVENC 拒绝预设时明确提示用户关闭快速模式，
+    /// 由 3FUI FFmpeg 按原预设执行，避免静默改写编码语义。
+    /// </summary>
+    private static int FailDirectNvencPreset(string detail)
+    {
+        Console.Error.WriteLine();
+        Console.Error.WriteLine("[错误] RTX Video NVENC 直出失败：" + detail);
+        Console.Error.WriteLine(
+            "[提示] 快速模式严格按预设执行，不会修改或删除任何编码参数。" +
+            "若该预设不被 NVENC 接受，请关闭“NVENC 快速模式”后重试，" +
+            "让 3FUI FFmpeg 按原预设编码。");
+        return 1;
+    }
+
+    private static int RemuxRtxDirectNvenc(
+        string sourceInput, string directVideo, string outputFile, bool overwrite,
+        IReadOnlyList<string> remuxArguments,
+        IReadOnlyList<int>? audioStreamIndices, IReadOnlyList<int>? subtitleStreamIndices)
+    {
+        if (overwrite && File.Exists(outputFile)) File.Delete(outputFile);
+        var start = new ProcessStartInfo
+        {
+            FileName = FfmpegExe,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+        };
+        PortablePaths.ConfigureChildProcess(start);
+        foreach (var value in new[]
+        {
+            "-hide_banner", "-loglevel", "warning", "-nostats", "-nostdin",
+            "-i", directVideo, "-i", sourceInput,
+            "-map", "0:v:0", "-c:v:0", "copy",
+        }) start.ArgumentList.Add(value);
+        AddRtxHostMaps(start.ArgumentList, "a", audioStreamIndices);
+        AddRtxHostMaps(start.ArgumentList, "s", subtitleStreamIndices);
+        foreach (var value in remuxArguments) start.ArgumentList.Add(value);
+        start.ArgumentList.Add(outputFile);
+        start.ArgumentList.Add(overwrite ? "-y" : "-n");
+
+        Console.WriteLine("[RTX Video] 封装：3FUI FFmpeg（复制 NVENC 视频流，处理音轨和字幕）");
+        using var process = new Process { StartInfo = start };
+        if (!process.Start()) return Fail("无法启动 RTX 直出封装 FFmpeg：" + FfmpegExe, 1);
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            return Fail("RTX 直出封装失败（退出码 " + process.ExitCode + "）：" + error.Trim(), 1);
+        if (!File.Exists(outputFile) || new FileInfo(outputFile).Length == 0)
+            return Fail("RTX 直出封装未生成有效文件：" + outputFile, 1);
+        return 0;
+    }
+
     /// <summary>
     /// 从 ffmpeg-settings 提取常见编码选项用于控制台摘要。RTX 帧管道不会把这些
     /// 选项交给 sidecar；完整参数由宿主 FFmpeg 原样执行。忽略流指示后缀
     /// （如 -preset:v:0）以及 -c:v、-pix_fmt、-map、-y 等非摘要项。
     /// </summary>
-    private static readonly string[] RtxEncoderOptionNames =
+    private static readonly string[] BaselineRtxEncoderOptionNames =
     {
-        "preset", "tune", "rc", "cq", "qp", "b:v", "maxrate", "bufsize",
-        "spatial-aq", "temporal-aq", "aq-strength", "rc-lookahead", "multipass", "g",
+        "preset", "tune", "rc", "cq", "qp",
+        "spatial-aq", "temporal-aq", "aq-strength", "rc-lookahead", "multipass",
     };
 
-    private static Dictionary<string, string> ParseRtxEncoderOptions(string customEncoder)
+    private static readonly string[] RtxKnownEncoderOptionNames =
+    {
+        "preset", "tune", "rc", "cq", "qp", "b", "maxrate", "bufsize", "g", "bf",
+        "qmin", "qmax", "spatial-aq", "temporal-aq", "aq-strength", "rc-lookahead",
+        "multipass", "b_ref_mode", "b_adapt", "lookahead_level", "tf_level",
+        "no-scenecut", "forced-idr", "nonref_p", "strict_gop", "zerolatency",
+        "surfaces", "delay", "init_qpI", "init_qpP", "init_qpB", "qp_cb_offset",
+        "qp_cr_offset", "weighted_pred", "dpb_size", "ldkfs", "intra-refresh",
+        "tile-rows", "tile-columns", "cbr_padding", "timing-info", "aud", "bluray-compat",
+    };
+
+    private static readonly string[] RtxVideoPipelineOnlyOptionNames =
+    {
+        "color_primaries", "color_trc", "colorspace", "color_range", "level",
+        "s", "r", "vsync", "fps_mode", "fps_max", "frames", "vframes",
+        "ss", "t", "to", "vn", "copyts", "start_at_zero",
+    };
+
+    private static IReadOnlyCollection<string> GetSupportedRtxEncoderOptions(
+        RtxVideoBackendClient.Capabilities capabilities, string codec)
+    {
+        if (capabilities.DirectNvencEncoderOptions.TryGetValue(codec, out var advertised)
+            && advertised.Length > 0)
+            return advertised;
+        return BaselineRtxEncoderOptionNames;
+    }
+
+    private static Dictionary<string, string> ParseRtxEncoderOptions(
+        string customEncoder, IReadOnlyCollection<string> supportedEncoderOptions)
     {
         var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(customEncoder)) return options;
+        var supported = supportedEncoderOptions.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var tokens = Tokenize(customEncoder);
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            if (!token.StartsWith('-') || token.Length < 2) continue;
-            var name = token.TrimStart('-');
-            string? value = null;
-            var equals = name.IndexOf('=');
-            if (equals >= 0)
-            {
-                value = name[(equals + 1)..];
-                name = name[..equals];
-            }
-            var colon = name.IndexOf(':');
-            if (colon > 0) name = name[..colon];
-            if (Array.IndexOf(RtxEncoderOptionNames, name) < 0) continue;
+            if (!FfmpegOptionSpec.TryParse(token, out var option)) continue;
+            var optionName = option.OptionName;
+            string? value = option.InlineValue.Length > 0 ? option.InlineValue : null;
+            if (!supported.Contains(optionName)) continue;
             if (value is null)
             {
                 if (i + 1 >= tokens.Count) break;
@@ -567,10 +877,41 @@ internal static class Program
             }
             if (value.Length > 0 && value.Length <= 64)
             {
-                options[name] = value;
+                options[optionName] = value;
             }
         }
         return options;
+    }
+
+    /// <summary>
+    /// RTX HDR 已输出 10-bit RGB 原始帧。3FUI 预设直接使用 scale_cuda
+    /// 时缺少从系统内存上传到 CUDA 的步骤，会在首帧后死锁。只在用户滤镜前补上
+    /// hwupload_cuda，完整保留预设的滤镜链、像素格式和编码参数。
+    /// </summary>
+    private static string NormalizeRtxHostEncoder(string customEncoder, bool rtxHdr)
+    {
+        if (!rtxHdr || string.IsNullOrWhiteSpace(customEncoder)) return customEncoder;
+        var tokens = Tokenize(customEncoder);
+        for (var i = 0; i + 1 < tokens.Count; i++)
+        {
+            if (!tokens[i].Equals("-filter:v", StringComparison.OrdinalIgnoreCase)
+                && !tokens[i].Equals("-vf", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var filters = tokens[i + 1]
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToList();
+            var scaleIndex = filters.FindIndex(filter => filter.Equals(
+                "scale_cuda=format=p010le", StringComparison.OrdinalIgnoreCase));
+            if (scaleIndex < 0) continue;
+            if (!filters.Take(scaleIndex).Any(filter => filter.Equals(
+                "hwupload_cuda", StringComparison.OrdinalIgnoreCase)))
+            {
+                filters.Insert(scaleIndex, "hwupload_cuda");
+            }
+            tokens[i + 1] = string.Join(",", filters);
+        }
+        return string.Join(" ", tokens);
     }
 
     private static Process StartRtxHostEncoder(
@@ -1435,7 +1776,8 @@ internal static class Program
             return RunVideoWithRtx(input, outputFile, model, customEncoder, o.FfmpegSettings, overwrite, scale,
                 o.PauseShm, stopWatcher, interpModel, interpFactor, o.Backend, o.InterpBackend,
                 o.ProcessOrder, hdrTransfer, o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision,
-                o.InterpPrecision, o.Backend == "rtxvsr" && useUpscale, o.RtxHdr, o.RtxTarget, rtxQuality,
+                o.InterpPrecision, o.Backend == "rtxvsr" && useUpscale, o.RtxHdr, o.RtxHdrFastMode,
+                o.RtxTarget, rtxQuality,
                 rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance);
         }
         return RunVideoPipeline(input, outputFile, model, customEncoder, overwrite, scale,

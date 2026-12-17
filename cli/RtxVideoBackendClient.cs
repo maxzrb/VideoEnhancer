@@ -17,6 +17,7 @@ internal sealed class RtxVideoBackendClient : IDisposable
         bool NvencH264Available,
         bool NvencHevcMain10Available,
         bool NvencAv1Available,
+        IReadOnlyDictionary<string, string[]> DirectNvencEncoderOptions,
         string[] Messages);
 
     internal sealed record JobResult(bool Succeeded, bool Canceled, string Error, IReadOnlyList<string> Warnings);
@@ -124,9 +125,30 @@ internal sealed class RtxVideoBackendClient : IDisposable
             ReadBoolean(root, "nvencH264Available"),
             ReadBoolean(root, "nvencHevcMain10Available"),
             ReadBoolean(root, "nvencAv1Available"),
+            ReadDirectEncoderOptions(root),
             root.TryGetProperty("messages", out var messages) && messages.ValueKind == JsonValueKind.Array
                 ? messages.EnumerateArray().Select(item => item.GetString() ?? "").Where(value => value.Length > 0).ToArray()
                 : Array.Empty<string>());
+    }
+
+    private static IReadOnlyDictionary<string, string[]> ReadDirectEncoderOptions(JsonElement root)
+    {
+        var result = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        if (!root.TryGetProperty("directNvencEncoderOptions", out var options)
+            || options.ValueKind != JsonValueKind.Object)
+            return result;
+
+        foreach (var property in options.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.Array) continue;
+            result[property.Name] = property.Value.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetString() ?? "")
+                .Where(value => value.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        return result;
     }
 
     internal async Task<JobResult> RunAsync(
@@ -149,6 +171,7 @@ internal sealed class RtxVideoBackendClient : IDisposable
         IReadOnlyList<int>? subtitleStreamIndices,
         string? framePipePath,
         Func<bool> stopRequested,
+        Func<bool>? hostEncoderFailed,
         Func<bool>? isPaused,
         CancellationToken token)
     {
@@ -183,6 +206,14 @@ internal sealed class RtxVideoBackendClient : IDisposable
                     }
                     lastPause = paused;
                 }
+            }
+            if (hostEncoderFailed?.Invoke() == true)
+            {
+                return new JobResult(
+                    false,
+                    true,
+                    "3FUI FFmpeg 宿主进程提前退出",
+                    warnings);
             }
             if (stopRequested() && !cancelSent)
             {

@@ -28,11 +28,11 @@ class Program {
    Check(!File.Exists(Path.Combine(trace,"model.started")),mode+": models wait for backend");
    var button=Field(panel,"_btnDownloadPluginUpdate");Check((string)button.GetType().GetProperty("Text")!.GetValue(button)! == "停止全部","download-all becomes stop-all");
    if(mode=="cancel"){
-    var request=((IDictionary)Field(panel,"_downloadCancellations"))["Backend/probe.7z"]!;Call(request,"Cancel");
+    var request=((IDictionary)Field(panel,"_downloadCancellations"))["Backend/update"]!;Call(request,"Cancel");
    }else if(mode=="stop-install"){
-    Wait(()=>{var request=((IDictionary)Field(panel,"_downloadCancellations"))["Backend/probe.7z"];return request!=null&&(bool)request.GetType().GetProperty("Installing",f)!.GetValue(request)!;});
+    Wait(()=>{var request=((IDictionary)Field(panel,"_downloadCancellations"))["Backend/update"];return request!=null&&(bool)request.GetType().GetProperty("Installing",f)!.GetValue(request)!;});
     Call(panel,"OnDownloadAllClick",panel,EventArgs.Empty);
-    var request=((IDictionary)Field(panel,"_downloadCancellations"))["Backend/probe.7z"]!;
+    var request=((IDictionary)Field(panel,"_downloadCancellations"))["Backend/update"]!;
     Check(!(bool)request.GetType().GetProperty("Requested",f)!.GetValue(request)!,"stop-all preserves backend transaction");
     Check((bool)Field(panel,"_downloadAllBusy"),"stop-all waits for transaction");
     File.WriteAllText(Path.Combine(trace,"release"),"");

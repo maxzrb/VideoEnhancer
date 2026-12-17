@@ -41,7 +41,12 @@ Namespace videoenhancer
             Try
                 Dim config = PluginConfig.Load()
                 ' 主开关已关闭时也清除旧会话保存的插件替代路径，避免原生工具继续走中转器。
-                If Not config.Enabled Then HostSettings.ClearPluginProcessOverride(config.ExePath)
+                If Not config.Enabled OrElse HostSettings.EncodingFeature() IsNot Nothing Then HostSettings.ClearPluginProcessOverride(config.ExePath)
+                Try
+                    QueueHook.PrepareQueueFeature(config.ExePath, restoring:=True)
+                Catch ex As Exception
+                    System.Diagnostics.Trace.WriteLine("[VideoEnhancer] 恢复队列入口失败：" & ex.Message)
+                End Try
                 BackendProgress.Attach(_subscribeQueueEvents)
                 Dim panel As New PluginPanel(config)
                 If _addCustomWinformPanel IsNot Nothing Then

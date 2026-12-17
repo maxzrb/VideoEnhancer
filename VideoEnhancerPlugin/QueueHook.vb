@@ -17,7 +17,7 @@ Namespace videoenhancer
     ''' 把 3fui 所有"添加文件到编码队列"的入口改为 videoenhancer.exe 中转：
     ''' 1) "准备文件 - 加入编码队列"按钮；2) 编码队列页拖入文件；3) 编码队列右键菜单"添加文件到队列"。
     ''' 每个任务生成 -i / -modelpath / -ffmpeg-settings / -pause-shm / -stop-shm 参数，
-    ''' 由 设置_v6.替代进程文件名 指向 videoenhancer.exe 执行。
+    ''' 新宿主按功能目录启动中转器，旧宿主使用替代进程。
     ''' 同时 hook 队列页的"暂停/恢复"按钮与空格键：先把暂停字节写入后端共享内存，
     ''' 再交给 3fui 原逻辑（原逻辑挂起/恢复的是中转进程本身，对真正的 python 后端无效）。
     ''' </summary>
@@ -748,6 +748,21 @@ Namespace videoenhancer
                 Return
             End If
 
+            Dim feature As Object
+            Dim ffmpeg As String
+            Dim ffprobe As String
+            Try
+                ffmpeg = FfmpegToolResolver.Resolve("ffmpeg.exe")
+                ffprobe = FfmpegToolResolver.Resolve("ffprobe.exe")
+                For Each tool In {ffmpeg, ffprobe}
+                    If tool <> "" AndAlso Not File.Exists(tool) Then Throw New FileNotFoundException("请检查 3FUI 主编码版本，缺少 " & tool)
+                Next
+                feature = PrepareQueueFeature(cfg.ExePath)
+            Catch ex As Exception
+                ShowTip("无法准备增强任务：" & ex.Message)
+                Return
+            End Try
+
             Dim preset = HostPresetAccess.从面板创建预设(panel)
             Dim reserved As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
             Dim added As Integer = 0
@@ -784,8 +799,13 @@ Namespace videoenhancer
                     effectiveHdr = False
                 End If
                 Dim allowMixedSegmentBackends = segmentConfig IsNot Nothing AndAlso segmentConfig.AllowMixedModelBackends
-                Dim args = BuildCliArgs(input, output, effectiveModel, settings, pauseShm, stopShm, effectiveUpscale, cfg.InterpModel, effectiveInterp, effectiveBackend, cfg.InterpFactor, cfg.ProcessOrder, cfg.InterpBackend, cfg.InterpDynamicScaledOpticalFlow, cfg.SceneDetectThreshold, cfg.UpscaleTileSize, cfg.UpscaleHalfPrecision, cfg.InterpHalfPrecision, effectiveHdr, cfg.RtxTarget, cfg.RtxQuality, segmentsBase64, cfg.RtxHdrContrast, cfg.RtxHdrSaturation, cfg.RtxHdrMiddleGray, cfg.RtxHdrMaxLuminance, allowMixedSegmentBackends, FfmpegToolResolver.Resolve("ffmpeg.exe"), FfmpegToolResolver.Resolve("ffprobe.exe"), cfg.OutputScale)
-                AddQueueTask(args, Path.GetFileName(input), output, input)
+                Dim args = BuildCliArgs(input, output, effectiveModel, settings, pauseShm, stopShm, effectiveUpscale, cfg.InterpModel, effectiveInterp, effectiveBackend, cfg.InterpFactor, cfg.ProcessOrder, cfg.InterpBackend, cfg.InterpDynamicScaledOpticalFlow, cfg.SceneDetectThreshold, cfg.UpscaleTileSize, cfg.UpscaleHalfPrecision, cfg.InterpHalfPrecision, effectiveHdr, cfg.RtxTarget, cfg.RtxQuality, segmentsBase64, cfg.RtxHdrContrast, cfg.RtxHdrSaturation, cfg.RtxHdrMiddleGray, cfg.RtxHdrMaxLuminance, allowMixedSegmentBackends, ffmpeg, ffprobe, cfg.OutputScale, cfg.RtxHdrFastMode)
+                Try
+                    AddQueueTask(args, Path.GetFileName(input), output, input, feature)
+                Catch ex As Exception
+                    ShowTip($"已添加 {added} 个任务，加入队列失败：{ex.Message}")
+                    Return
+                End Try
                 added += 1
             Next
 
@@ -814,15 +834,46 @@ Namespace videoenhancer
                 End Function)
         End Function
 
-        Private Shared Sub AddQueueTask(args As String, name As String, output As String, input As String)
-            Try
-                If HostAddMissionToQueueWithArgs IsNot Nothing Then
-                    HostAddMissionToQueueWithArgs(args, name, output, input)
-                Else
-                    HostRuntime.InvokeShared("插件管理", "使用命令行添加任务到编码队列", args, name, output, input)
-                End If
-            Catch
-            End Try
+        ' 6.6.11 按功能目录固定启动 ffmpeg.exe。用独立的数值键保留任务路由，
+        ' 不覆盖用户分配，也不在并发执行或队列恢复时临时切换主编码目录。
+        Friend Shared Function PrepareQueueFeature(exePath As String, Optional restoring As Boolean = False) As Object
+            Dim main = HostSettings.EncodingFeature()
+            If main Is Nothing Then Return Nothing
+            Dim feature = [Enum].ToObject(main.GetType(), &H56454E48)
+            Dim folder = Path.Combine(Path.GetDirectoryName(exePath), ".queue")
+            Dim previous = CStr(HostRuntime.InvokeShared("FFmpeg版本管理_v6", "获取指定目录", feature, False))
+            Dim target = Path.Combine(folder, "ffmpeg.exe")
+            ' 异常退出时队列可能已经落盘，但宿主设置尚未写回。
+            If restoring AndAlso String.IsNullOrEmpty(previous) AndAlso Not File.Exists(target) Then Return Nothing
+            Directory.CreateDirectory(folder)
+            If Not File.Exists(target) OrElse Not FileDigest(exePath).SequenceEqual(FileDigest(target)) Then
+                Dim staging = Path.Combine(folder, Guid.NewGuid().ToString("N") & ".tmp")
+                Try
+                    File.Copy(exePath, staging)
+                    File.Move(staging, target, True)
+                Finally
+                    File.Delete(staging)
+                End Try
+            End If
+            HostRuntime.InvokeShared("FFmpeg版本管理_v6", "设置功能目录", feature, folder)
+            Return feature
+        End Function
+
+        Private Shared Function FileDigest(fileName As String) As Byte()
+            Using stream = File.OpenRead(fileName)
+                Return System.Security.Cryptography.SHA256.HashData(stream)
+            End Using
+        End Function
+
+        Private Shared Sub AddQueueTask(args As String, name As String, output As String, input As String, feature As Object)
+            If feature IsNot Nothing Then
+                Dim task = HostRuntime.InvokeShared("编码队列_v6", "添加命令行任务", args, name, output, input, True, feature)
+                If task Is Nothing Then Throw New InvalidOperationException("宿主未创建编码任务")
+            ElseIf HostAddMissionToQueueWithArgs IsNot Nothing Then
+                HostAddMissionToQueueWithArgs(args, name, output, input)
+            Else
+                HostRuntime.InvokeShared("插件管理", "使用命令行添加任务到编码队列", args, name, output, input)
+            End If
         End Sub
 
         Public Shared Function GetCurrentPrepareFilePaths() As List(Of String)
@@ -903,9 +954,9 @@ Namespace videoenhancer
         ' ────────────────────────── 命令构建 ──────────────────────────
 
         ''' <summary>构建 videoenhancer.exe 的参数：-i / -modelpath / -ffmpeg-settings / -pause-shm / -stop-shm / -interp-model / -no-upscale。</summary>
-        Public Shared Function BuildCliArgs(input As String, output As String, model As String, ffmpegSettings As String, Optional pauseShm As String = "", Optional stopShm As String = "", Optional upscaleOn As Boolean = True, Optional interpModel As String = "", Optional interpOn As Boolean = False, Optional backend As String = "ncnn", Optional interpFactor As Double = 2.0, Optional processOrder As String = "upscale-first", Optional interpBackend As String = "ncnn", Optional dynamicOpticalFlow As Boolean = False, Optional sceneThreshold As Double = 4.0, Optional tileSize As Integer = 0, Optional upscaleHalfPrecision As Boolean = True, Optional interpHalfPrecision As Boolean = True, Optional rtxHdr As Boolean = False, Optional rtxTarget As String = "2x", Optional rtxQuality As Integer = 3, Optional segmentsBase64 As String = "", Optional rtxHdrContrast As Integer = 100, Optional rtxHdrSaturation As Integer = 100, Optional rtxHdrMiddleGray As Integer = 44, Optional rtxHdrMaxLuminance As Integer = 1000, Optional allowMixedSegmentBackends As Boolean = False, Optional ffmpegPath As String = "", Optional ffprobePath As String = "", Optional outputScale As Integer = 0) As String
+        Public Shared Function BuildCliArgs(input As String, output As String, model As String, ffmpegSettings As String, Optional pauseShm As String = "", Optional stopShm As String = "", Optional upscaleOn As Boolean = True, Optional interpModel As String = "", Optional interpOn As Boolean = False, Optional backend As String = "ncnn", Optional interpFactor As Double = 2.0, Optional processOrder As String = "upscale-first", Optional interpBackend As String = "ncnn", Optional dynamicOpticalFlow As Boolean = False, Optional sceneThreshold As Double = 4.0, Optional tileSize As Integer = 0, Optional upscaleHalfPrecision As Boolean = True, Optional interpHalfPrecision As Boolean = True, Optional rtxHdr As Boolean = False, Optional rtxTarget As String = "2x", Optional rtxQuality As Integer = 3, Optional segmentsBase64 As String = "", Optional rtxHdrContrast As Integer = 100, Optional rtxHdrSaturation As Integer = 100, Optional rtxHdrMiddleGray As Integer = 44, Optional rtxHdrMaxLuminance As Integer = 1000, Optional allowMixedSegmentBackends As Boolean = False, Optional ffmpegPath As String = "", Optional ffprobePath As String = "", Optional outputScale As Integer = 0, Optional rtxHdrFastMode As Boolean = False) As String
             Dim sb As New StringBuilder()
-            Return QueueCommandBuilder.BuildCliArgs(New QueueJobOptions With {.input = input, .output = output, .model = model, .ffmpegSettings = ffmpegSettings, .pauseShm = pauseShm, .stopShm = stopShm, .upscaleOn = upscaleOn, .interpModel = interpModel, .interpOn = interpOn, .backend = backend, .interpFactor = interpFactor, .processOrder = processOrder, .interpBackend = interpBackend, .dynamicOpticalFlow = dynamicOpticalFlow, .sceneThreshold = sceneThreshold, .tileSize = tileSize, .upscaleHalfPrecision = upscaleHalfPrecision, .interpHalfPrecision = interpHalfPrecision, .rtxHdr = rtxHdr, .rtxTarget = rtxTarget, .rtxQuality = rtxQuality, .segmentsBase64 = segmentsBase64, .rtxHdrContrast = rtxHdrContrast, .rtxHdrSaturation = rtxHdrSaturation, .rtxHdrMiddleGray = rtxHdrMiddleGray, .rtxHdrMaxLuminance = rtxHdrMaxLuminance, .allowMixedSegmentBackends = allowMixedSegmentBackends, .ffmpegPath = ffmpegPath, .ffprobePath = ffprobePath, .outputScale = outputScale})
+            Return QueueCommandBuilder.BuildCliArgs(New QueueJobOptions With {.input = input, .output = output, .model = model, .ffmpegSettings = ffmpegSettings, .pauseShm = pauseShm, .stopShm = stopShm, .upscaleOn = upscaleOn, .interpModel = interpModel, .interpOn = interpOn, .backend = backend, .interpFactor = interpFactor, .processOrder = processOrder, .interpBackend = interpBackend, .dynamicOpticalFlow = dynamicOpticalFlow, .sceneThreshold = sceneThreshold, .tileSize = tileSize, .upscaleHalfPrecision = upscaleHalfPrecision, .interpHalfPrecision = interpHalfPrecision, .rtxHdr = rtxHdr, .rtxHdrFastMode = rtxHdrFastMode, .rtxTarget = rtxTarget, .rtxQuality = rtxQuality, .segmentsBase64 = segmentsBase64, .rtxHdrContrast = rtxHdrContrast, .rtxHdrSaturation = rtxHdrSaturation, .rtxHdrMiddleGray = rtxHdrMiddleGray, .rtxHdrMaxLuminance = rtxHdrMaxLuminance, .allowMixedSegmentBackends = allowMixedSegmentBackends, .ffmpegPath = ffmpegPath, .ffprobePath = ffprobePath, .outputScale = outputScale})
         End Function
 
         Public Shared Function BuildFfmpegSettings(preset As HostPreset, input As String, output As String) As String

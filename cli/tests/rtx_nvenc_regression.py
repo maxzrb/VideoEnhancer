@@ -1,6 +1,7 @@
 """实机回归：UHQ 初始化、B 帧重排和 MP4 尾帧完整性。"""
 
 import argparse
+from fractions import Fraction
 import json
 from pathlib import Path
 import shutil
@@ -38,17 +39,115 @@ def verify_hdr_transfer(cli, ffmpeg, ffprobe, folder):
         args = [cli, "-i", str(source), "-backend", "rtxvsr", "-ffmpeg-settings", settings]
         hdr_args = args + ["-no-upscale", "-rtx-hdr"]
         if transfer == "bt709":
-            run(hdr_args)
+            # 3FUI 的 NVENC-HEVC-Fast 预设包含这条 CUDA 色彩滤镜。RTX HDR
+            # 已产出 10-bit RGB 原始帧，CLI 应补上 hwupload_cuda 并保持全 CUDA。
+            hdr_settings = (
+                '-c:v hevc_nvenc '
+                f'-filter:v "scale_cuda=format=p010le" "{target}" -y'
+            )
+            hdr_args = [
+                cli,
+                "-i",
+                str(source),
+                "-backend",
+                "rtxvsr",
+                "-no-upscale",
+                "-rtx-hdr",
+                "-ffmpeg-settings",
+                hdr_settings,
+            ]
+            generic_log = run(hdr_args)
+            assert "[RTX Video] 编码路径：通用帧管道" in generic_log, generic_log
+            fast_target = folder / "hdr-fast-mode.mkv"
+            fast_settings = hdr_settings.replace(f'"{target}"', f'"{fast_target}"')
+            fast_log = run([
+                cli, "-i", str(source), "-backend", "rtxvsr", "-no-upscale",
+                "-rtx-hdr", "-rtx-hdr-fast-mode", "-ffmpeg-settings", fast_settings,
+            ])
+            assert "[RTX Video] 编码路径：NVENC 直出" in fast_log, fast_log
+            cbr_target = folder / "hdr-fast-cbr-stream-index.mkv"
+            cbr_settings = (
+                '-c:v:0 hevc_nvenc -preset:v:0 p2 -tune:v:0 hq '
+                '-rc:v:0 cbr -b:v:0 2M -maxrate:v:0 2M -bufsize:v:0 4M '
+                f'-filter:v "scale_cuda=format=p010le" "{cbr_target}" -y'
+            )
+            cbr_log = run([
+                cli, "-i", str(source), "-backend", "rtxvsr", "-no-upscale",
+                "-rtx-hdr", "-rtx-hdr-fast-mode", "-ffmpeg-settings", cbr_settings,
+            ])
+            assert "[RTX Video] 编码路径：NVENC 直出" in cbr_log, cbr_log
+            advanced_target = folder / "hdr-fast-advanced-options.mkv"
+            advanced_settings = (
+                '-c:v:0 hevc_nvenc -preset:v:0 p7 -tune:v:0 hq '
+                '-rc:v:0 vbr -cq:v:0 28 -b:v:0 4M -maxrate:v:0 6M -bufsize:v:0 8M '
+                '-qmin 8 -qmax 51 -bf 3 -b_ref_mode middle -b_adapt 1 '
+                '-multipass fullres -spatial-aq 1 -temporal-aq 1 -aq-strength 8 '
+                '-lookahead_level 15 -rc-lookahead 32 -g 48 '
+                f'-filter:v "scale_cuda=format=p010le" "{advanced_target}" -y'
+            )
+            advanced_log = run([
+                cli, "-i", str(source), "-backend", "rtxvsr", "-no-upscale",
+                "-rtx-hdr", "-rtx-hdr-fast-mode", "-ffmpeg-settings", advanced_settings,
+            ])
+            assert "[RTX Video] 编码路径：NVENC 直出" in advanced_log, advanced_log
+            # 实际预设 预设-20260823-004450 使用 p7/uhq，但不显式覆盖 B 帧。
+            # UHQ 会自动采用 4 个 B 帧，这里验证原样直出。
+            uhq_target = folder / "hdr-fast-uhq-preset.mkv"
+            uhq_settings = (
+                '-c:v:0 hevc_nvenc -preset:v:0 p7 -tune:v:0 uhq '
+                '-rc:v:0 2 -cq:v:0 28 -pix_fmt p010le '
+                f'"{uhq_target}" -y'
+            )
+            uhq_log = run([
+                cli, "-i", str(source), "-backend", "rtxvsr", "-no-upscale",
+                "-rtx-hdr", "-rtx-hdr-fast-mode", "-ffmpeg-settings", uhq_settings,
+            ])
+            assert "[RTX Video] 编码路径：NVENC 直出" in uhq_log, uhq_log
+            # UHQ 时域滤波要求至少 4 个 B 帧。显式 bf=3 时快速模式必须
+            # 忠实提交原预设并失败，同时提示用户关闭快速模式，不能静默改写。
+            rejected_target = folder / "hdr-fast-uhq-bf3-rejected.mkv"
+            rejected_settings = (
+                '-c:v:0 hevc_nvenc -preset:v:0 p7 -tune:v:0 uhq '
+                '-rc:v:0 vbr -cq:v:0 28 -bf 3 '
+                f'-filter:v "scale_cuda=format=p010le" "{rejected_target}" -y'
+            )
+            rejected_log = run_expect_failure([
+                cli, "-i", str(source), "-backend", "rtxvsr", "-no-upscale",
+                "-rtx-hdr", "-rtx-hdr-fast-mode", "-ffmpeg-settings", rejected_settings,
+            ])
+            assert "RTX Video NVENC 直出失败" in rejected_log, rejected_log
+            assert "关闭“NVENC 快速模式”" in rejected_log, rejected_log
+            assert not rejected_target.exists(), rejected_target
+            fallback_target = folder / "hdr-fast-fallback-x265.mkv"
+            fallback_settings = (
+                '-c:v libx265 -preset ultrafast -crf 40 -pix_fmt yuv420p10le '
+                f'"{fallback_target}" -y'
+            )
+            fallback_log = run([
+                cli, "-i", str(source), "-backend", "rtxvsr", "-no-upscale",
+                "-rtx-hdr", "-rtx-hdr-fast-mode", "-ffmpeg-settings", fallback_settings,
+            ])
+            assert "快速模式条件不满足，已自动回退" in fallback_log, fallback_log
         else:
             assert "已经是 PQ/HLG" in run_expect_failure(hdr_args)
             assert not target.exists()
             run(args + ["-rtx-target", "2x"])
-        stream = json.loads(run([ffprobe, "-v", "error", "-select_streams", "V:0",
-                                 "-count_frames", "-show_streams", "-of", "json", str(target)]))["streams"][0]
         expected = "smpte2084" if transfer == "bt709" else transfer
-        assert stream.get("color_transfer") == expected, stream
-        assert stream.get("color_primaries") == "bt2020" and stream.get("color_space") == "bt2020nc", stream
-        assert int(stream["nb_read_frames"]) == 6 and "10" in stream["pix_fmt"], stream
+        outputs = (
+            [target, fast_target, cbr_target, advanced_target, uhq_target,
+             fallback_target]
+            if transfer == "bt709" else [target]
+        )
+        for output in outputs:
+            stream = json.loads(run([ffprobe, "-v", "error", "-select_streams", "V:0",
+                                     "-count_frames", "-show_streams", "-of", "json",
+                                     str(output)]))["streams"][0]
+            assert stream.get("color_transfer") == expected, stream
+            assert stream.get("color_primaries") == "bt2020" and stream.get("color_space") == "bt2020nc", stream
+            assert int(stream["nb_read_frames"]) == 6 and "10" in stream["pix_fmt"], stream
+            target_rate = 24 if output.suffix == ".mkv" and "hdr-fast" in output.name else None
+            if target_rate is not None:
+                assert float(Fraction(stream["avg_frame_rate"])) == target_rate, stream
         print(f"PASS RTX {transfer} → {expected}，10-bit 6/6 帧", flush=True)
 
 

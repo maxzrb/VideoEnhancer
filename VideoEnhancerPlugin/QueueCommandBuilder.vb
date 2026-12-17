@@ -27,6 +27,7 @@ Namespace videoenhancer
             Dim upscaleHalfPrecision = options.upscaleHalfPrecision
             Dim interpHalfPrecision = options.interpHalfPrecision
             Dim rtxHdr = options.rtxHdr
+            Dim rtxHdrFastMode = options.rtxHdrFastMode
             Dim rtxTarget = options.rtxTarget
             Dim rtxQuality = options.rtxQuality
             Dim segmentsBase64 = options.segmentsBase64
@@ -81,6 +82,7 @@ Namespace videoenhancer
             End If
             If rtxHdr Then
                 sb.Append(" -rtx-hdr")
+                If rtxHdrFastMode Then sb.Append(" -rtx-hdr-fast-mode")
                 sb.Append(" -rtx-hdr-contrast ").Append(PluginConfig.ClampRtxHdrContrast(rtxHdrContrast).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 sb.Append(" -rtx-hdr-saturation ").Append(PluginConfig.ClampRtxHdrSaturation(rtxHdrSaturation).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 sb.Append(" -rtx-hdr-middle-gray ").Append(PluginConfig.ClampRtxHdrMiddleGray(rtxHdrMiddleGray).ToString(System.Globalization.CultureInfo.InvariantCulture))

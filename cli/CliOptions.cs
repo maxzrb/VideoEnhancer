@@ -33,6 +33,7 @@ internal sealed class CliOptions
         public bool HasInterpFactor;
         public bool NoUpscale;
         public bool RtxHdr;
+        public bool RtxHdrFastMode;
         public string RtxTarget = "2x";
         public string RtxQuality = "3";
         public string RtxHdrContrast = "100";

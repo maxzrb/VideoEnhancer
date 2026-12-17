@@ -209,23 +209,32 @@ class HighBitDepthRegressions(unittest.TestCase):
         args = ["-pix_fmt", "rgb48le", "-i", "pipe:0", "-c:v", "ffv1", "-pix_fmt:v", "gbrp16le"]
         self.assertEqual(self.pixel.high_depth_encoder_args(args, FFMPEG), args)
 
-    def test_rgb48_nvenc_preserves_p010_and_later_filters(self):
-        from unittest.mock import patch
+    def test_rgb48_nvenc_preserves_scale_and_later_filters(self):
         raw = ["-f", "rawvideo", "-pix_fmt", "rgb48le", "-i", "-"]
         encoder = ["-c:v:0", "hevc_nvenc"]
         scale = ",scale=3840:2160:flags=lanczos"
         audio = ["-filter:a", "aresample=48000"]
-        with patch.object(self.pixel, "_encoder_formats", return_value={"p010le", "gbrp16le"}):
-            args = raw + ["-filter:v", "scale_cuda=format=p010le" + scale] + audio + encoder
-            expected = raw + ["-filter:v", "format=p010le" + scale] + audio + encoder
-            self.assertEqual(self.pixel.high_depth_encoder_args(args, FFMPEG), expected + ["-pix_fmt", "p010le"])
-            self.assertEqual(self.pixel.high_depth_encoder_args(raw + encoder, FFMPEG),
-                             raw + encoder + ["-pix_fmt", "p010le"])
-            hardware = raw + ["-filter:v", "hwupload_cuda,scale_cuda=format=p010le"] + encoder
-            hardware += ["-pix_fmt:v", "p010le"]
-            self.assertEqual(self.pixel.high_depth_encoder_args(hardware, FFMPEG), hardware)
-            explicit = raw + encoder + ["-pix_fmt:v", "gbrp16le"]
-            self.assertEqual(self.pixel.high_depth_encoder_args(explicit, FFMPEG), explicit)
+        # 带 scale_cuda=format=p010le 的预设：软件 RGB48 管道里改为软件 format=p010le。
+        args = raw + ["-filter:v", "scale_cuda=format=p010le" + scale] + audio + encoder
+        expected = raw + ["-filter:v", "format=p010le" + scale] + audio + encoder
+        self.assertEqual(self.pixel.high_depth_encoder_args(args, FFMPEG), expected + ["-pix_fmt", "p010le"])
+        # 未显式指定像素格式时保留标准 10bit 4:2:0，由 FFmpeg 自行协商（如转 p010le）。
+        self.assertEqual(self.pixel.high_depth_encoder_args(raw + encoder, FFMPEG),
+                         raw + encoder + ["-pix_fmt", "yuv420p10le"])
+        hardware = raw + ["-filter:v", "hwupload_cuda,scale_cuda=format=p010le"] + encoder
+        hardware += ["-pix_fmt:v", "p010le"]
+        self.assertEqual(self.pixel.high_depth_encoder_args(hardware, FFMPEG), hardware)
+        explicit = raw + encoder + ["-pix_fmt:v", "gbrp16le"]
+        self.assertEqual(self.pixel.high_depth_encoder_args(explicit, FFMPEG), explicit)
+
+    def test_encoder_pixel_format_is_not_whitelisted(self):
+        # hevc_nvenc 能力表登记 yuv444p10msble 而非 yuv444p10le；旧白名单会误报
+        # “编码器 hevc_nvenc 不支持 yuv444p10le”。移除白名单后应原样透传，交由 FFmpeg 转换。
+        args = ["-c:v:0", "hevc_nvenc", "-pix_fmt:v:0", "yuv444p10le"]
+        self.assertEqual(self.pixel.high_depth_encoder_args(args, FFMPEG), args)
+        # 4:4:4 10bit 名称也应保留，不因编码器未登记而报错。
+        explicit = ["-c:v:0", "libx265", "-pix_fmt:v", "yuv444p10le"]
+        self.assertEqual(self.pixel.high_depth_encoder_args(explicit, FFMPEG), explicit)
 
     def test_ncnn_rife_compatibility_is_explicitly_eight_bit(self):
         np = self.np

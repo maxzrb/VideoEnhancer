@@ -50,6 +50,8 @@ Namespace videoenhancer
         Private ReadOnly _switchRtxHdr As New LakeUI.BooleanSwitch()
         ' RTX HDR 状态使用无换行的 LakeUI 文本按钮，避免 HtmlColorLabel 按空格拆成两行。
         Private ReadOnly _lblSwitchRtxHdr As New ModernButton()
+        Private ReadOnly _switchRtxHdrFastMode As New LakeUI.BooleanSwitch()
+        Private ReadOnly _lblRtxHdrFastMode As New HtmlColorLabel()
         Private ReadOnly _cmbRtxHdrMode As New WheelLockedComboBox()
         Private ReadOnly _numRtxHdrContrast As New RtxHdrNumericUpDown()
         Private ReadOnly _numRtxHdrSaturation As New RtxHdrNumericUpDown()
@@ -81,6 +83,7 @@ Namespace videoenhancer
         Private _syncingUpscaleHalfSwitch As Boolean = False
         Private _syncingInterpHalfSwitch As Boolean = False
         Private _syncingRtxHdrSwitch As Boolean = False
+        Private _syncingRtxHdrFastMode As Boolean = False
         Private _syncingRtxHdrParameters As Boolean = False
         Private _modelsLoaded As Boolean = False
         Private _loadingModels As Boolean = False
@@ -254,6 +257,28 @@ Namespace videoenhancer
             UpdateHookState()
         End Sub
 
+        Private Sub OnRtxHdrFastModeSwitchChanged(sender As Object, e As EventArgs)
+            If _syncingRtxHdrFastMode Then Return
+            If _switchRtxHdrFastMode.Checked AndAlso
+               (Not _config.Enabled OrElse Not _config.RtxHdrEnabled) Then
+                _switchRtxHdrFastMode.Checked = False
+                ShowStatus("请先开启「插件总开关」和「RTX Video HDR」", True)
+                Return
+            End If
+            Dim previous = _config.RtxHdrFastMode
+            _config.RtxHdrFastMode = _switchRtxHdrFastMode.Checked
+            If Not _config.TrySave() Then
+                _config.RtxHdrFastMode = previous
+                _syncingRtxHdrFastMode = True
+                _switchRtxHdrFastMode.Checked = previous
+                _syncingRtxHdrFastMode = False
+                ShowStatus("快速模式保存失败，已恢复原状态；请检查配置文件是否被占用或不可写。", True)
+                Return
+            End If
+            UpdateAdvancedControlState()
+            UpdateHookState()
+        End Sub
+
         Private Sub OnRtxHdrContrastChanged(sender As Object, e As EventArgs)
             If _syncingRtxHdrParameters Then Return
             _config.RtxHdrContrast = PluginConfig.ClampRtxHdrContrast(CInt(_numRtxHdrContrast.Value))
@@ -319,7 +344,11 @@ Namespace videoenhancer
                     ShowStatus("未能挂载""加入编码队列""按钮，请确认 3FUI 版本兼容", True)
                     Return
                 End If
-                HostSettings.AlternativeProcessPath = _config.ExePath
+                If HostSettings.EncodingFeature() Is Nothing Then
+                    HostSettings.AlternativeProcessPath = _config.ExePath
+                Else
+                    HostSettings.ClearPluginProcessOverride(_config.ExePath)
+                End If
                 ShowStatus("已启用：编码队列将通过 videoenhancer.exe 中转执行", False)
             Else
                 Try
@@ -550,7 +579,7 @@ Namespace videoenhancer
             If menu Is Nothing OrElse anchor Is Nothing OrElse menu.Items.Count = 0 Then Return
             Dim popupPoint = anchor.PointToScreen(New Point(0, anchor.Height + 2))
             Dim workingArea = Screen.FromPoint(popupPoint).WorkingArea
-            Dim dpiScale = Math.Max(1.0R, anchor.DeviceDpi / 96.0R)
+            Dim dpiScale = Math.Max(1.0R, CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(anchor)))
             Dim availableLogicalHeight = Math.Max(0.0R,
                 (workingArea.Bottom - popupPoint.Y - 12) / dpiScale)
             Dim fixedLogicalHeight = menu.MenuPadding.Vertical + 4
@@ -1550,9 +1579,11 @@ Namespace videoenhancer
                                                        switchControl As LakeUI.BooleanSwitch,
                                                        stateControl As Control,
                                                        Optional halfSwitch As LakeUI.BooleanSwitch = Nothing,
-                                                       Optional stateWidth As Single = 112.0F) As Control
+                                                       Optional stateWidth As Single = 112.0F,
+                                                       Optional trailingSwitch As LakeUI.BooleanSwitch = Nothing,
+                                                       Optional trailingLabel As HtmlColorLabel = Nothing) As Control
             Dim row = DirectCast(BuildOfficialModeHeader(title, description, switchControl, stateControl,
-                                                        halfSwitch, stateWidth), ModernHorizontalPanel)
+                                                        halfSwitch, stateWidth, trailingSwitch, trailingLabel), ModernHorizontalPanel)
             row.Dock = DockStyle.Top
             row.Height = WorkbenchRowHeight
             row.Margin = Padding.Empty
@@ -1752,9 +1783,32 @@ Namespace videoenhancer
             _syncingRtxHdrSwitch = False
             _switchRtxHdr.Enabled = _config.Enabled
             AddHandler _switchRtxHdr.CheckedChanged, AddressOf OnRtxHdrSwitchChanged
+
+            ConfigureDpiSwitch(_switchRtxHdrFastMode)
+            _syncingRtxHdrFastMode = True
+            _switchRtxHdrFastMode.Checked = _config.RtxHdrFastMode
+            _syncingRtxHdrFastMode = False
+            _switchRtxHdrFastMode.Enabled = _config.Enabled AndAlso _config.RtxHdrEnabled
+            AddHandler _switchRtxHdrFastMode.CheckedChanged, AddressOf OnRtxHdrFastModeSwitchChanged
+            _lblRtxHdrFastMode.AutoSize = False
+            _lblRtxHdrFastMode.Font = New Font("Microsoft YaHei UI", 10.0F, FontStyle.Regular)
+            _lblRtxHdrFastMode.ForeColor = LakeParameterFormStandard.ToneColor(LakeParameterTone.Hdr)
+            _lblRtxHdrFastMode.InfoIconPosition = HtmlColorLabel.InfoIconPositionEnum.End
+            _lblRtxHdrFastMode.InfoIconColor = UiTextSecondary
+            _lblRtxHdrFastMode.InfoIconSizeRatio = 0.85F
+            _lblRtxHdrFastMode.InfoIconTextGap = 6
+            _lblRtxHdrFastMode.ToolTipMaxWidth = 620
+            _lblRtxHdrFastMode.ToolTipText =
+                "启用后，只有当前输出预设满足下列条件时才会走 NVENC 显存直出：" & Environment.NewLine &
+                "1. 输出编码器为 HEVC NVENC 或 AV1 NVENC。" & Environment.NewLine &
+                "2. 输出为 10-bit P010，且视频滤镜只包含 hwupload_cuda 与 scale_cuda=format=p010le。" & Environment.NewLine &
+                "3. 不包含其他视频滤镜或复杂 filter_complex。" & Environment.NewLine &
+                "H.264、x265、SVT-AV1 或条件不满足时会自动回退当前通用帧管道；预设、音轨和字幕参数不会被删除或改写。"
+            _lblRtxHdrFastMode.Text = "快速模式"
             Dim modeRow = CreateWorkbenchModeRow(
                 "RTX Video HDR", "需要 RTX 20 系及以上显卡", _switchRtxHdr, _lblSwitchRtxHdr,
-                stateWidth:=170.0F)
+                stateWidth:=170.0F, trailingSwitch:=_switchRtxHdrFastMode,
+                trailingLabel:=_lblRtxHdrFastMode)
 
             _cmbRtxHdrMode.Items.Add("RTX Video HDR")
             _cmbRtxHdrMode.SelectedIndex = 0
@@ -1983,6 +2037,10 @@ Namespace videoenhancer
             _switchRtxHdr.Checked = _config.RtxHdrEnabled
             _syncingRtxHdrSwitch = False
             _switchRtxHdr.Enabled = _config.Enabled
+            _syncingRtxHdrFastMode = True
+            _switchRtxHdrFastMode.Checked = _config.RtxHdrFastMode
+            _syncingRtxHdrFastMode = False
+            _switchRtxHdrFastMode.Enabled = _config.Enabled AndAlso _config.RtxHdrEnabled
             SyncRtxHdrNumericControls()
             ' 补帧开关：仅主开关开启时可操作
             If String.Equals(_config.Backend, "basicvsrpp", StringComparison.OrdinalIgnoreCase) AndAlso
@@ -2114,6 +2172,7 @@ Namespace videoenhancer
             _numRtxHdrSaturation.Enabled = hdrParametersEnabled
             _numRtxHdrMiddleGray.Enabled = hdrParametersEnabled
             _numRtxHdrMaxLuminance.Enabled = hdrParametersEnabled
+            _switchRtxHdrFastMode.Enabled = hdrParametersEnabled
             _cmbModel.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso Not rtxVsr
             _cmbInterp.Enabled = _config.Enabled AndAlso _config.InterpEnabled
             _cmbDynamicOpticalFlow.Enabled = _config.Enabled AndAlso _config.InterpEnabled AndAlso String.Equals(_config.InterpBackend, "cuda", StringComparison.OrdinalIgnoreCase)

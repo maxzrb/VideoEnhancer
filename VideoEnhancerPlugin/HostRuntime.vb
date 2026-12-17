@@ -347,6 +347,12 @@ Namespace videoenhancer
             End If
         End Sub
 
+        Friend Shared Function EncodingFeature() As Object
+            Dim feature = HostRuntime.ResolveType("FFmpeg功能_v6", False)
+            If feature Is Nothing Then Return Nothing
+            Return [Enum].Parse(feature, "主要编码任务")
+        End Function
+
         Friend Shared Function GetWorkingDirectory() As String
             If HostRuntime.ResolveType("设置_v6", False) Is Nothing Then Return ""
             Return CStr(HostRuntime.InvokeShared("设置_v6", "获取有效工作目录"))

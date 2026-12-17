@@ -17,11 +17,12 @@ def read_plugin_panel_sources():
 class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
     def test_hdr_config_defaults_and_clamp_contract(self):
         config = (PLUGIN / "PluginConfig.vb").read_text(encoding="utf-8-sig")
+        self.assertRegex(config, r"Property RtxHdrFastMode As Boolean = False")
         expected = {
             "RtxHdrContrast": "100",
             "RtxHdrSaturation": "100",
-            "RtxHdrMiddleGray": "44",
-            "RtxHdrMaxLuminance": "1000",
+            "RtxHdrMiddleGray": "50",
+            "RtxHdrMaxLuminance": "650",
         }
         for name, default in expected.items():
             self.assertRegex(config, rf"Property {name} As Integer = {default}")
@@ -46,12 +47,21 @@ class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
         self.assertIn("control.DividerSize = 0", panel)
         self.assertIn("control.Padding = New Padding(10, 0, 10, 0)", panel)
         self.assertIn("_config.Enabled AndAlso _config.RtxHdrEnabled", panel)
-        self.assertIn("_rtxHdrContrastField, 592, UiFieldHeight", panel)
-        self.assertIn("_rtxHdrMaxLuminanceField, 652, UiFieldHeight", panel)
-        self.assertIn("Dim rootTop As Integer = root.Top", panel)
-        self.assertIn("Dim contentHeight = root.ScaleY(UpscaleContentHeight)", panel)
-        self.assertIn("root.SetBounds(rootLeft, rootTop, width, contentHeight)", panel)
-        self.assertNotIn("root.SetBounds(0, 0, width, contentHeight)", panel)
+        self.assertIn("Private ReadOnly _switchRtxHdrFastMode As New LakeUI.BooleanSwitch()", panel)
+        self.assertIn("trailingSwitch:=_switchRtxHdrFastMode", panel)
+        self.assertIn("trailingLabel:=_lblRtxHdrFastMode", panel)
+        self.assertIn("_lblRtxHdrFastMode.InfoIconPosition = HtmlColorLabel.InfoIconPositionEnum.End", panel)
+        self.assertIn("_lblRtxHdrFastMode.ToolTipText =", panel)
+        self.assertIn("输出编码器为 HEVC NVENC 或 AV1 NVENC", panel)
+        self.assertIn("自动回退当前通用帧管道", panel)
+        self.assertIn("_switchRtxHdrFastMode.Enabled = hdrParametersEnabled", panel)
+        self.assertIn("_numRtxHdrContrast, Nothing", panel)
+        self.assertIn("_numRtxHdrMaxLuminance, Nothing", panel)
+        self.assertIn("AddWorkbenchStack(_pageHdr,", panel)
+        self.assertIn("contrastRow,", panel)
+        self.assertIn("saturationRow,", panel)
+        self.assertIn("middleGrayRow,", panel)
+        self.assertIn("maxLuminanceRow)", panel)
 
     def test_cli_validates_all_hdr_ranges_and_serializes_json_fields(self):
         program = (CLI / "Program.cs").read_text(encoding="utf-8-sig") + (
@@ -67,6 +77,7 @@ class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
         for variable, bound in ranges.items():
             self.assertIn(f"{variable} is < {bound}", program)
         for option in (
+            "--rtx-hdr-fast-mode",
             "--rtx-hdr-contrast",
             "--rtx-hdr-saturation",
             "--rtx-hdr-middle-gray",
@@ -75,6 +86,31 @@ class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
             self.assertIn(option, program)
         for field in ("contrast", "saturation", "middleGray", "maxLuminance"):
             self.assertRegex(client, rf'WriteNumber\("{field}", hdr')
+
+    def test_fast_mode_is_opt_in_and_falls_back_when_plan_does_not_qualify(self):
+        program = (CLI / "Program.cs").read_text(encoding="utf-8-sig")
+        builder = (PLUGIN / "QueueCommandBuilder.vb").read_text(encoding="utf-8-sig")
+        option_spec = (CLI / "FfmpegOptionSpec.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("rtxHdrFastMode &&", program)
+        self.assertIn("快速模式条件不满足，已自动回退", program)
+        self.assertIn("FfmpegOptionSpec.TryParse", program)
+        self.assertIn('"-b:v:0", "b", "v", "0"', (CLI / "tests/ModelMetadata/Program.cs").read_text(encoding="utf-8-sig"))
+        self.assertIn("InlineValue", option_spec)
+        self.assertIn("directNvencEncoderOptions", (CLI / "RtxVideoBackendClient.cs").read_text(encoding="utf-8-sig"))
+        self.assertIn('"b_ref_mode"', program)
+        self.assertIn('"qmin"', program)
+        self.assertIn("快速模式严格按预设执行", program)
+        self.assertIn("关闭“NVENC 快速模式”", program)
+        self.assertIn('"color_primaries"', program)
+        self.assertIn('If rtxHdrFastMode Then sb.Append(" -rtx-hdr-fast-mode")', builder)
+
+    def test_rtx_hdr_keeps_cuda_pixel_format_conversion_on_gpu(self):
+        program = (CLI / "Program.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("NormalizeRtxHostEncoder(customEncoder, rtxHdr)", program)
+        self.assertIn('"scale_cuda=format=p010le"', program)
+        self.assertIn('filters.Insert(scaleIndex, "hwupload_cuda")', program)
+        self.assertIn('tokens[i + 1] = string.Join(",", filters)', program)
+        self.assertNotIn("tokens.RemoveAt(i + 1)", program)
 
     def test_queue_access_does_not_bind_old_list_getter(self):
         sources = [
@@ -137,6 +173,14 @@ class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
         self.assertIn("WaitForExit(8000)", cli)
         self.assertIn("WriteGracefulStopMarker", cli)
         self.assertIn("finalOutputCompleted = true", cli)
+
+    def test_rtx_host_encoder_failure_cancels_stalled_sidecar(self):
+        program = (CLI / "Program.cs").read_text(encoding="utf-8-sig")
+        client = (CLI / "RtxVideoBackendClient.cs").read_text(encoding="utf-8-sig")
+        self.assertIn("HostEncoderFailed", program)
+        self.assertIn("3FUI FFmpeg 编码失败（宿主进程提前退出）", program)
+        self.assertIn("Func<bool>? hostEncoderFailed", client)
+        self.assertIn("3FUI FFmpeg 宿主进程提前退出", client)
 
 
 if __name__ == "__main__":

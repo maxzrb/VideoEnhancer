@@ -7,8 +7,16 @@ namespace VideoEnhancer;
 /// </summary>
 internal static class PortablePaths
 {
-    internal static string CoreRoot { get; } = AppContext.BaseDirectory.TrimEnd(
-        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    internal static string CoreRoot { get; } = ResolveCoreRoot();
+
+    private static string ResolveCoreRoot()
+    {
+        // 3FUI 6.6.11 的功能目录只能启动名为 ffmpeg.exe 的队列入口。
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        return directory.Name.Equals(".queue", StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(Path.GetFileName(Environment.ProcessPath), "ffmpeg.exe", StringComparison.OrdinalIgnoreCase)
+            ? directory.Parent!.FullName : directory.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
 
     internal static string CacheRoot => Path.Combine(CoreRoot, "cache");
     internal static string WorkRoot => Path.Combine(CoreRoot, ".work");

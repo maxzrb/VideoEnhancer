@@ -666,7 +666,8 @@ Namespace videoenhancer
                     AddHandler deleteButton.Click, AddressOf OnDeleteSegment
 
                     Dim rowPanel = CreateSegmentGridPanel()
-                    rowPanel.Anchor = AnchorStyles.Top Or AnchorStyles.Left Or AnchorStyles.Right
+                    ' 行宽由 OnSegmentRowsPanelResized 统一计算，避免右锚点还原挂载前的宽度。
+                    rowPanel.Anchor = AnchorStyles.Top Or AnchorStyles.Left
                     For Each textBox In New ModernTextBox() {row.StartBox, row.EndBox, row.WidthBox, row.HeightBox}
                         textBox.Dock = DockStyle.Fill
                         textBox.Margin = New Padding(0, 4, 0, 4)
@@ -679,13 +680,13 @@ Namespace videoenhancer
                     rowPanel.AddColumn(row.WidthBox, 6)
                     rowPanel.AddColumn(row.HeightBox, 8)
                     rowPanel.AddColumn(deleteButton, 10)
-                    ' 懒加载创建的行不经过初始自动缩放，加入页面前按当前比例缩放一次。
-                    rowPanel.Scale(_segmentRowsPanel.LayoutScale)
-                    rowPanel.SetBounds(
+                    rowPanel.PrepareDynamicRow(_segmentRowsPanel.DpiFactor, _segmentRowsPanel)
+                    _segmentRowsPanel.Controls.Add(rowPanel)
+                    ' 挂入后使用设备像素设置边界，避免新行被再次放大。
+                    DirectCast(rowPanel, Control).SetBounds(
                         _segmentRowsPanel.ScaleX(8), _segmentRowsPanel.ScaleY(8 + index * SegmentRowPitch),
                         Math.Max(_segmentRowsPanel.ScaleX(720), _segmentRowsPanel.ClientSize.Width - _segmentRowsPanel.ScaleX(24)),
                         _segmentRowsPanel.ScaleY(SegmentRowHeight))
-                    _segmentRowsPanel.Controls.Add(rowPanel)
                 Next
                 _segmentRowsPanel.AutoScrollMinSize = New Size(0, _segmentRowsPanel.ScaleY(16 + config.Segments.Count * SegmentRowPitch))
             Finally

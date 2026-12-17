@@ -11,7 +11,7 @@ internal static class FfmpegPassthrough
         return !args.Any(arg => arg.StartsWith('-') && arg.Split('=', 2)[0].TrimStart('-') is
             "ffmpeg-settings" or "modelpath" or "model" or "output-scale" or "scale" or
             "pause-shm" or "stop-shm" or "interp-model" or "interp-modelpath" or "interp-factor" or
-            "no-upscale" or "rtx-hdr" or "rtx-target" or "rtx-quality" or "rtx-hdr-contrast" or
+            "no-upscale" or "rtx-hdr" or "rtx-hdr-fast-mode" or "rtx-target" or "rtx-quality" or "rtx-hdr-contrast" or
             "rtx-hdr-saturation" or "rtx-hdr-middle-gray" or "rtx-hdr-max-luminance" or
             "backend" or "interp-backend" or "process-order" or "upscale-precision" or
             "interp-precision" or "scene-threshold" or "dynamic-optical-flow" or "tile-size");

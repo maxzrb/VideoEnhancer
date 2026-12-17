@@ -21,7 +21,7 @@ foreach ($directory in @($base, $target)) {
 Write-TestText (Join-Path $base 'backend\rve-image-backend.py') 'old'
 Write-TestText (Join-Path $target 'backend\rve-image-backend.py') 'new'
 
-$previousPatches = @(0..5 | ForEach-Object {
+$previousPatches = @(0..11 | ForEach-Object {
     [ordered]@{
         baseVersion = "v$_"
         targetVersion = 'v' + ($_ + 1)
@@ -30,7 +30,7 @@ $previousPatches = @(0..5 | ForEach-Object {
         sha256 = ('a' * 64)
     }
 })
-$previousBaselines = @(0..5 | ForEach-Object {
+$previousBaselines = @(0..11 | ForEach-Object {
     [ordered]@{
         version = "v$_"
         sentinels = @([ordered]@{
@@ -41,7 +41,7 @@ $previousBaselines = @(0..5 | ForEach-Object {
 })
 $previous = [ordered]@{
     schemaVersion = 1
-    latestVersion = 'v6'
+    latestVersion = 'v12'
     full = [ordered]@{ path = 'Backend/old.7z'; size = 100; sha256 = ('a' * 64) }
     patches = $previousPatches
     legacyBaselines = $previousBaselines
@@ -53,18 +53,21 @@ $archive = Join-Path $root 'full.7z'
 if ($LASTEXITCODE -ne 0) { throw '测试完整包创建失败' }
 
 & (Join-Path $PSScriptRoot 'prepare-backend-update.ps1') `
-    -BaseRoot $base -TargetRoot $target -BaseVersion 'v6' -TargetVersion 'v7' `
+    -BaseRoot $base -TargetRoot $target -BaseVersion 'v12' -TargetVersion 'v13' `
     -FullArchive $archive -OutputRoot $output -ArchiveTool $ArchiveTool `
     -PreviousChannel $previousPath -SentinelPaths 'backend/rve-backend.py' | Out-Host
 
 $channel = Get-Content -Raw -Encoding UTF8 (Join-Path $output 'channel.json') | ConvertFrom-Json
 $actual = @($channel.patches | ForEach-Object { "$($_.baseVersion)->$($_.targetVersion)" })
-$expected = @('v2->v3', 'v3->v4', 'v4->v5', 'v5->v6', 'v6->v7')
+$expected = @(
+    'v3->v4', 'v4->v5', 'v5->v6', 'v6->v7', 'v7->v8',
+    'v8->v9', 'v9->v10', 'v10->v11', 'v11->v12', 'v12->v13'
+)
 if (($actual -join ',') -ne ($expected -join ',')) {
-    throw "最近五代补丁链错误：$($actual -join ',')"
+    throw "最近十代补丁链错误：$($actual -join ',')"
 }
 $baselines = @($channel.legacyBaselines | ForEach-Object { $_.version })
-if (($baselines -join ',') -ne ('v2,v3,v4,v5,v6')) {
+if (($baselines -join ',') -ne ('v3,v4,v5,v6,v7,v8,v9,v10,v11,v12')) {
     throw "旧版哨兵窗口错误：$($baselines -join ',')"
 }
 $core = Join-Path $root 'core'
@@ -74,16 +77,16 @@ Copy-Item -LiteralPath $ArchiveTool -Destination $exe
 Write-TestText (Join-Path $core 'python\python\python.exe') 'python'
 Write-TestText (Join-Path $core 'python\backend\rve-backend.py') 'stable'
 $markerPath = Join-Path $core 'python\.videoenhancer-backend.json'
+Write-TestText $markerPath '{"version":"v3"}'
+$status = (& $exe --backend-status --backend-channel (Join-Path $output 'channel.json') --json |
+    Select-Object -Last 1) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $status.mode -ne 'patch' -or $status.patchCount -ne 10) {
+    throw '十代前的后端未选择完整补丁链'
+}
 Write-TestText $markerPath '{"version":"v2"}'
 $status = (& $exe --backend-status --backend-channel (Join-Path $output 'channel.json') --json |
     Select-Object -Last 1) | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0 -or $status.mode -ne 'patch' -or $status.patchCount -ne 5) {
-    throw '五代前的后端未选择完整补丁链'
-}
-Write-TestText $markerPath '{"version":"v1"}'
-$status = (& $exe --backend-status --backend-channel (Join-Path $output 'channel.json') --json |
-    Select-Object -Last 1) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $status.mode -ne 'full' -or $status.patchCount -ne 0) {
-    throw '超过五代窗口的后端未回退完整包'
+    throw '超过十代窗口的后端未回退完整包'
 }
-Write-Output 'BACKEND_CHANNEL_HISTORY_TESTS_PASS|5'
+Write-Output 'BACKEND_CHANNEL_HISTORY_TESTS_PASS|10'

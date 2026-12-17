@@ -206,6 +206,10 @@ internal static class CliArgumentParser
                 case "--rtx-hdr":
                     o.RtxHdr = true;
                     break;
+                case "-rtx-hdr-fast-mode":
+                case "--rtx-hdr-fast-mode":
+                    o.RtxHdrFastMode = true;
+                    break;
                 case "-rtx-target":
                 case "--rtx-target":
                     o.RtxTarget = TakeValue(args, ref i, name, inlineValue);

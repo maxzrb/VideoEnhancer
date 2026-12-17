@@ -211,6 +211,19 @@ partial class Program
               ((LakeUI.ModernComboBox)Field(panel, "_cmbSceneThreshold")).PrefixForeColor == Color.MediumPurple &&
               ((LakeUI.ModernComboBox)Field(panel, "_cmbRtxHdrMode")).PrefixForeColor == Color.Violet,
             "参数名沿用 3FUI 的 Orange/YellowGreen/MediumPurple/Violet 前缀色");
+        var hdrFastModeSwitch = (LakeUI.BooleanSwitch)Field(panel, "_switchRtxHdrFastMode");
+        var hdrFastModeLabel = (LakeUI.HtmlColorLabel)Field(panel, "_lblRtxHdrFastMode");
+        var hdrRequirementLabel = Descendants(panel).OfType<LakeUI.HtmlColorLabel>()
+            .Single(label => label.Text == "需要 RTX 20 系及以上显卡");
+        Check(hdrFastModeSwitch.Parent == hdrRequirementLabel.Parent &&
+              hdrFastModeLabel.Left >= hdrRequirementLabel.Right &&
+              hdrFastModeSwitch.Left > hdrFastModeLabel.Left,
+            "RTX HDR 快速模式位于显卡要求文字右侧并沿用标准开关行");
+        Check(!hdrFastModeSwitch.Checked &&
+              hdrFastModeLabel.InfoIconPosition == LakeUI.HtmlColorLabel.InfoIconPositionEnum.End &&
+              hdrFastModeLabel.ToolTipText.Contains("HEVC NVENC 或 AV1 NVENC") &&
+              hdrFastModeLabel.ToolTipText.Contains("自动回退当前通用帧管道"),
+            "RTX HDR 快速模式默认关闭，条件由带圈感叹号悬停说明");
         var layouts = Descendants(panel).OfType<LakeUI.ModernPanel>()
             .Where(control => control.GetType().Name is "ModernGridPanel" or "ModernHorizontalPanel").ToArray();
         Check(layouts.Length > 0 && layouts.All(control => control.TransparentRenderMode ==

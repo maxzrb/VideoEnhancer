@@ -1,11 +1,51 @@
 # Project Status
 
-Last updated: 2026-12-11 19:53
+Last updated: 2026-12-18 00:06
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
+
+- 2026-12-18 00:06 1.4.1 正式候选已构建并完成发布前门禁，待提交、打标签和双源发布。按发行门禁复查：FFF_Project 最新正式版仍为 2026.12.9 / API 20，LakeUI 最新 NuGet 已从 5.508.0 升到 5.601.0；项目、测试探针、第三方声明和文档已同步 5.601.0。FFF.Native 容器 20,332,605 字节 / SHA256 `3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c`，16 个 DLL 哈希与 `runtime.json` 一致，配置结构 112 字节、快照结构 608 字节/版本 23；LakeUI 5.601.0 NuGet 包为 `4b564313fc0996545c3017150c2b96c2b5d2d4fa795f434a7bad70d10a02f097`，`net11.0-windows` 编译 DLL 为 `dcaab3eb9edd57abda1aa50464caa24c4c0a5c995c6028335eb290ed67035ee2`。预构建候选：运行 EXE 12,854,492 字节 / `b92f7e443e4e399d8085d273965d3cec19256f1c4e457d81c396e576e7d433d2`、安装器 20,614,152 / `75539001a2350b22828fbf1de38147a87bb1951d1c74c2c63f3bd30283ae59b3`、手动 ZIP 22,850,548 / `778050ac72f3f4e0f9b29bde7d77a1858a241926d392c51a28c4aa3cbab228cf`、源码 ZIP 66,403,214 / `560d22d3e3f5cc9b9acf52c7d411ed3b0860aa7ce5f2111f486a30b4af87e48b`、stable.json 1,678 / `dd2f6122e2e9952fa371e309c93957555f9ce8bb5f596c28813400a2a3f5f1e5`；插件 DLL 394,240 / `a0cd81875824c43262e63c363cca21fc785f05bb1f5cb44a4419dbcb14ccdd16`。后端以本机已发布且线上最新 `2026.12.13.2` 目录逐文件审计，0 加/0 替换/0 删，`--backend-status` 返回 current，本次不重传后端通道。Release 构建与发布前门禁通过：第三方包 171 项/API20、归档 40 项、发布门禁 5 项、安装器、更新器回滚、Burn 8 项、后端更新器 10 项、通道历史 10 项、下载队列 11 项、组件状态 23 项、下载队列 UI、像素预览 5.601.0、ModelMetadataUi 7 组（5.601 编译与真实宿主 5.602）、Python 9/10 项及高色深 22 项在无对应硬件时跳过。修复 `DownloadQueueUi` 过时测试键 `Backend/probe.7z` → `Backend/update`（产品从 1.4.0 起使用统一后端项）。尚未提交、打标签、推送或上传。
+
+- 2026-12-17 23:31 已修复并安装 3FUI 6.6.11 跨页重复缩放、动态分段行放大及预览误报 FFmpeg 缺失。保持 1.4.1。真实 LakeUI 5.602 控件树逐页检查通过，完整宿主文字渲染待目视确认。
+
+- 2026-12-17 23:10 已按用户最新指示安装 3FUI 6.6.11 适配版 VideoEnhancer 1.4.1。仅替换 DLL 和 EXE，保留配置、模型和后端。两项 SHA256 与测试产物一致，安装版 --version 返回 1.4.1。未启动宿主或执行视频增强，未发布。
+
+- 2026-12-17 23:03 适配 3FUI 6.6.11，增强任务单独登记功能目录，跟随主编码版本，LakeUI 5.602 界面倍率及宿主队列跨进程恢复已在 tmp 验证。保持 1.4.1，用户要求暂不安装或发布。主分支有既有改动，未提交。仍需完整宿主视频增强实测，升级宿主时复核数值键兼容性。
+
+- 2026-12-13 14:23 线上后端增量通道已从 5 段回填到 10 段，覆盖 `2026.08.25.1 → 2026.12.13.1` 的连续路径。`Backend/channel.json` 现存 10 个补丁和 10 个旧版基线，大小 5,514 字节、SHA256 `6601ecfd69bf68d6c5bffbe72e3aa162f47103bc5a0e7ffe06245701bbfccf80`，远端下载与本地候选完全一致。10 个补丁文件均实际下载并与 ModelScope tree 的 size/SHA256 对齐；逐个基线跑 `--backend-status` 均能识别正确旧版本并返回 10 到 1 段补丁路线，最老的 `2026.08.25.1` 预计下载 4,445,768 字节，不再回退 2.79 GB 完整包。本机安装后端 `2026.12.11.1` 实测 `update-available`、`patch`、1 段、2,541 字节。只更新了 channel，未改完整包或历史补丁；产品版本和 Git 均未提交。
+
+- 2026-12-13 13:59 后端增量补丁保留窗口已从最近 5 代扩大到最近 10 代。`release/prepare-backend-update.ps1` 的默认 `PatchRetentionCount` 改为 10，`release/test-backend-channel-history.ps1` 改为构造 12 段旧链并验证保留最后 10 段、第 10 段可增量、第 11 段回退完整包；发布流程文档同步更新。`BACKEND_CHANNEL_HISTORY_TESTS_PASS|10` 与 `BACKEND_UPDATER_TESTS_PASS|10` 均通过，两个脚本 PowerShell AST 解析通过。未提升产品版本、未重建发布资产、未提交或推送。
+
+- 2026-12-12 18:40 RTX 后端已增加 Windows Job Object 子进程统一回收。`vsr_backend.exe` 启动后创建带 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 的作业对象并把自身加入，作业句柄保持到进程退出，后端正常退出、异常退出或被强杀时，Windows 会一起结束 `nvngx_update.exe` 等全部后代进程。另注册 `atexit` 兜底，正常返回时递归枚举并终止后代进程。新增 `backend/src/platform/process_guard.{h,cpp}` 并纳入 `vsr_backend_core`，`main.cpp` 在日志初始化后、RTX 进程创建前安装。硬件后端构建成功，`vsr_backend.exe` 971,264 字节/`17574F13E185687C92A70A24C1D34CAC21B3E0905301303AA898C10DC21312B4`，`ctest` 93/93。实机强杀验证：Job Object 后端启动后出现 8 个 `nvngx_update.exe`，`taskkill /F` 杀掉 `vsr_backend` 5 秒后计数 0；正常 6 帧任务结束后也为 0。安装路径同样通过。已替换本机后端，旧版 `AD39942E…2F1` 备份为 `tmp/rtx-fastmode-generalization-20261212/install-backup/vsr_backend.before-job-cleanup.exe`。当前无 `nvngx_update`/`vsr_backend` 残留，系统可用内存 32.49 GiB。Git 工作树非干净，尚未提交。
+
+- 2026-12-12 17:56 排查大量 `nvngx_update.exe` 占用内存。它们是 NVIDIA 驱动在 `vsr_backend.exe` 初始化 NGX VSR/TrueHDR 时拉起的特性更新子进程，每个后端实例会生成 16 个（4 个 cmsid × dlss/dlssd/truehdr/vsr 四类）。正常应很快退出。本轮 17:16、17:34–17:43、17:46–17:47 的多次短生命周期后端烟测造成父进程退出后更新进程持续存活，累计 1,073 个，工作集 35.4 GiB、私有内存 24.92 GiB。已用 `tmp/nvenc-bisect-20261212/cleanup_ngx.ps1 -Apply` 清理 1,041 个孤儿进程，保留 32 个属于当前活动任务和 3FUI 的进程；系统可用内存由 8.89 GiB 回到 34.03 GiB。当前用户任务 `videoenhancer` 31752、`vsr_backend` 61068、`ffmpeg` 52560 仍在运行且响应正常。后续避免短时间内反复启动短生命周期 `vsr_backend`，需要多次烟测时复用同一个后端实例并在结束阶段检查孤儿 NGX 更新进程。18:28 复核该正常整片任务已在 17:56:39 完成，输出 1,276,472,528 字节、1080p HEVC Main10、6667.661 秒；相关 `videoenhancer`、`vsr_backend`、`ffmpeg` 和全部 `nvngx_update` 已退出，可用内存 32.78 GiB，正常单任务不会永久残留。
+
+- 2026-12-12 17:44 快速模式的失败策略已按用户要求定为忠实预设、拒绝即报错，不做自动改写或静默降级。查清 P7/UHQ 与 B 帧冲突的根因是 UHQ 会启用 NVENC 时域滤波，要求 `frameIntervalP >= 5`，也就是省略 `-bf` 时自动使用 4 个 B 帧，显式 `-bf 4/5` 也可通过；`-bf 1/2/3/6/7/8` 都会被 NVENC 以 `Invalid argument` 拒绝，换 `rc=vbr/cbr/constqp`、`multipass`、`b_ref_mode disabled`、`b_adapt 0`、`zerolatency`、`rc-lookahead` 均无法救回。FFmpeg 上游只在 `libavcodec/nvenc.c` 打印 `Temporal filtering needs at least 4 B-Frames (-bf 4).` 警告后继续提交，不会自动纠正这条组合。快速模式现在严格原样提交预设，NVENC 拒绝时明确提示关闭“NVENC 快速模式”后让 3FUI FFmpeg 按原预设执行。`FfmpegOptionSpec` 已改为保留选项名大小写，`init_qpP/init_qpB/init_qpI` 可原样转发，仅流类型比较使用小写。全解决方案 Release 构建 0 警告 0 错误；后端 93/93；`test_rtx_hdr_controls` 10/10；ModelMetadata 通过；`rtx_nvenc_regression.py` 14 组 PASS，新增实际 `p7/uhq/rc=2/cq28/p010le` 直出、安全 `p7/hq + bf/qmin/qmax/AQ/lookahead/GOP` 直出，以及 `p7/uhq + bf=3` 原样拒绝且不留下输出文件。本机已安装新 CLI 12,685,815 字节/`775F9C09FF1704E36A8A461AC7AC7B0BE359245893A885FA372B7F49C56FA07D` 和新后端 966,144 字节/`AD39942E192E17140DCB3B24DF0C70FA0EF0DD4486E1AA06BCB88FD3D5B0F2F1`，备份 SHA256 分别为 `B4C6D743…A283` 和 `690B0801…6983`。安装路径实测 `uhq` 默认、`uhq + bf4` 全参数、`-b:v:0` CBR 和 HEVC Fast 均直出通过，`uhq + bf3` 以明确提示失败。Git 工作树非干净，尚未提交。
+
+- 2026-12-12 16:40 用户已用快速模式完成《缎带英雄》整片真机任务。源视频 111 分 07.87 秒、159,864 个视频包；输出 111 分 07.66 秒、7,157,038,756 字节、159,864 个视频包，视频为 HEVC Main10、3840×2160、BT.2020/PQ。源与输出的有序 PTS 间隔分布完全一致（41/42 ms），DTS 单调、无负 DTS，尾部 seek 解码退出码 0。任务从 16:06:40 到 16:36:15 约 29 分 35 秒，平均约 90.1 fps，相对旧路径 7–8 fps 约 11 倍，相对实时约 3.76 倍。峰值时 P0、整卡约 72–81 W、约 86°C，NVENC 98–99%、3D 89–92%、硬解 20–22%，`SW Thermal Slowdown` 激活但没有硬件热降频。输出按实际预设映射保留一路日语音轨并转为双声道 Opus，没有字幕流；这与生成命令仅 `-map 0:a:0?` 的选择一致。任务结束后无 RTX 直出临时文件残留。
+
+- 2026-12-12 16:40 RTX 快速模式推广范围已完成源码审计和首轮参数实测。当前上游 `vsr_backend` 对 `encoderOptions` 的硬白名单为 `preset/tune/rc/cq/qp/b:v/maxrate/bufsize/spatial-aq/temporal-aq/aq-strength/rc-lookahead/multipass/g`；HEVC P7/UHQ/P010 以及带 multipass、AQ、lookahead、GOP 的组合已在本机直出成功。现有本机 5 个 NVENC 预设中，HEVC Fast、HEVC P7/UHQ 和两个简单 AV1 NVENC 预设属于可推广的简单编码器组合；`AV1 单文件高画质` 还含 `qmin/qmax/bf/b_ref_mode/b_adapt/lookahead_level` 及 SDR 色彩标签，当前后端不接受，不能直接开放。实测还发现 `-b:v:0` 被现有解析器拆成 `b`/`v`/`0`，导致 CBR 组合错误回退；控制台参数解析与直出判定需要统一支持流类型和后缀索引。后续分三级推进：先修正解析并覆盖现有 14 参数，再重编后端增加经显式映射的 AVCodecContext 选项（`b:v/maxrate/bufsize/g/bf` 等）和新 NVENC 私有选项，最后参数化 HDR 开关以推广到 RTX VSR-only。未知视频参数必须默认回退，缩放、降噪、锐化、字幕烧录、`filter_complex` 及 x265/SVT-AV1 继续保持通用路径。
+
+- 2026-12-12 16:04 RTX HDR 页面标题行已加入默认关闭的“NVENC 快速模式”开关，位置在“需要 RTX 20 系及以上显卡”右侧，沿用 LakeUI 标准开关和带圈感叹号悬停说明。配置、队列命令和 CLI 已贯通，新参数为 `RtxHdrFastMode` / `-rtx-hdr-fast-mode`。只有 RTX HDR、HEVC/AV1 NVENC、10-bit P010 且视频滤镜仅为 `hwupload_cuda,scale_cuda=format=p010le` 时才显存直出；H.264、x265、SVT-AV1、额外滤镜或复杂滤镜链仍自动回退通用帧管道，预设音视频参数不删改。修复了 `-filter:v` 曾被直出判定过早拒绝的问题。UI 外观与 96/120/144/192 DPI 探针通过，HDR 单测 10/10、ModelMetadata 参数解析和完整 RTX NVENC 回归通过。同一条 4K 339 帧样本端到端通用路径 41.13 秒/8.24 fps，快速模式 20.68 秒/16.39 fps，约 1.99 倍，二者均为 HEVC Main10、BT.2020/PQ、339/339 帧。本机已安装开发验证构建，插件 DLL `BF4C8C92484CAF460563511CF56F7D441DB8FA1568F644BF9BAF6094FF8276EE`、CLI `B4C6D743FF921F00742A18A927B75A5FA21C7A204DE8A2A55CFC8C231739A283`，旧文件和配置备份在 `tmp/local-1.4.1-fastmode-20261212/backup`。启动后活动配置已写入 `RtxHdrFastMode: true`，其余 HDR 数值保持 `100/100/50/650`；当前配置 1,625 字节、SHA256 `5D77F32C61A0C71E461E19291FF4C7DDA45F62B2950D6798EAC7856236F6916B`，3FUI 进程 `23824` 响应正常。旧 1.4.1 冻结资产已被本次代码改动取代，尚待用户真机核验后重新构建和跑完整发布门禁，不能上传、打标签或发布。
+
+- 2026-12-12 15:08 用户正在处理的 4K `缎带英雄` RTX HDR 任务未充分利用 CPU/GPU。实测任务为 3840×2160、23.976 fps 输入，直接 RTX HDR 到 4K HEVC NVENC P2/HQ/VBR/CQ24。GPU 长期处于 P5 低功耗档，核心约 690–720/2100 MHz、显存约 810/7001 MHz、功耗约 19 W、温度约 60°C，无热/功耗降频；GPU SM 约 38–68%，显存控制器持续 100%，NVENC 0–31%，硬解 4–13%，NVENC 会话平均 7–8 fps、延迟约 13 ms。CPU 总占用未满，任务进程约 ffmpeg 1.3 核、vsr_backend 0.9 核、videoenhancer 0.15 核，磁盘基本空闲。GPU Engine 计数显示 ffmpeg 3D 约 25%+编码 22%，RTX 后端 3D 约 20%+解码约 7%，没有单个计算引擎打满。当前主要瓶颈是 4K HDR 处理后的 RGB10 GPU→系统内存→GPU P010 往返、4 MiB 命名管道分段与低 P-state 共同造成的序列化/带宽效率问题，NVENC、解码、CQ24 和磁盘均非主瓶颈。
+
+- 2026-12-12 14:53 VideoEnhancer 1.4.1 发布候选已构建并安装到本机，等待用户真机核验，尚未提交、打标签或上传。插件默认 RTX HDR 已改为 `100/100/50/650`，并纳入 `scale_cuda` 预设前的 `hwupload_cuda` 兼容修复与宿主 FFmpeg 失败快速返回。发布时复查 FFF.Native 最新正式版仍为 2026.12.9/API 20，LakeUI 最新 NuGet 仍为 5.508.0。后端逐文件审计为 `2026.12.11.1 → 2026.12.11.1` 无变化。候选五项资产已冻结在本机：运行 EXE 12,848,522 字节/`9AF4A057…DEFC`、安装器 20,605,312/`9E2B0218…31DA`、手动 ZIP 22,842,529/`09F544B4…A265`、源码 ZIP 66,391,530/`F5C3F0AB…216E`、stable.json 872/`0EB6751E…709`。本机安装版插件 DLL `D3FD8D40…3B4C`、CLI `9AF4A057…DEFC`、配置 `E742CA08…FE07`，版本 1.4.1，159 个模型和后端 2026.12.11.1 保持。3FUI 进程 30196 启动后响应正常。全解决方案 0 警告 0 错误；八组 UI 回归、HDR 单测 9/9、RTX 实机 14/14、第三方 171、归档 40、发布门禁 5、后端更新器 10、通道历史 5、下载集成 8、安装器、自更新、Burn 8 项通过。下载集成首次一次瞬时 Range 失败，同夹具完整重跑 8/8 通过。
+
+- 2026-12-12 14:31 用户确认无字幕古堡片段上各档 HDR 均已接近 SDR 原片，也再次支持硬字幕会明显干扰 TrueHDR。既然候选之间无法形成稳定主观差异，取消激进的暖色优先方案，正式推荐改用 NVIDIA 中性默认 `100/100/50/650`：保持厂商原始对比度、饱和度和中灰色，只把 SDR 白点从旧值的 1000 nit 压到 650 nit。`80/125/44/650` 保留为偏好暖色时的可选档，不写默认值。本机活动配置现已写入该推荐值，文件 SHA256 由 `06A9AA90…2D6` 变为 `E742CA08…FE07`，旧配置备份在 `tmp/rtx-hdr-tuning-20261212/local-config-backup`；RTX HDR 总开关仍保持关闭。
+
+- 2026-12-12 14:26 用户复看后反馈 HDR 丢失原片的柔和温暖感，灰部显脏、白色过亮并有过曝感。旧 `100/95/44/1000` 比 NVIDIA 默认 `100/100/50/650` 更暗、峰值高 54%，确实会放大上述倾向；已按“保温柔、压白场、降尖锐感”重新筛选，首选暂定 `对比度 80 / 饱和度 125 / 中灰度 44 / 最大亮度 650`。原 CS 片段没有字幕流，白色对白是硬字幕像素，遮罩测试上 840 行同映射 VMAF 为 94.275，但遮罩源还有二次编码变量，不能据此判断全局自适应影响。用户随后提供原生无字幕 19.3 秒、1440×1080/60 fps 古堡片段；已生成旧推荐、NVIDIA 默认、SoftWarm、WarmPlus、400 nit 下限和首选候选共 6 个 HDR 文件，连同原片和说明推送手机 `Movies/Castle-HDR-Warm-Tests`，每个 HEVC 均为 1158 帧、Main10/BT.2020/PQ，远端 SHA-256 全部一致。实测首选相对原片的六帧平均亮度 80.275 对 81.452、饱和度 0.2359 对 0.2316、梯度 2.770 对 3.985，在维持中灰亮度的同时比旧推荐更暖、更柔和；等待用户真机选择后才写活动配置。
+
+- 2026-12-12 13:58 用户反馈六组 HDR 参数观感几乎相同，HDR 比原始 SDR 明显放大瑕疵、画质下降且画面变锐、不柔和。诊断已排除本机硬编预设和 CUDA 转换：同段只执行 `NVENC-HEVC-Fast` 的 SDR CQ30 相对原片 VMAF 为 99.579 mean / 99.568 harmonic；正常 `hwupload_cuda,scale_cuda` 与移除 `scale_cuda` 的 CQ20 HDR 在相同 Hable 映射下 VMAF 为 99.582 mean / 99.571 harmonic / 95.220 min。HDR CQ30 对 CQ20 同映射 VMAF 为 99.377 mean，CQ20 升到 CQ16 对 SDR 相似度只由 57.600 增至 57.635，因此提高码率不是当前观感差异的主因，剩余重点为 RTX TrueHDR 映射与手机 HDR 显示处理。已生成 `HDR_CQ30_SDRPreview.mp4`，并在不改预设的前提下增加 Soft `70/80/50/800` 与 Strong `130/115/40/1200` 两档大跨度对照；8 个视频和 1 份说明已推送至手机 `Movies/CS-HDR-Diagnostics`，视频均为 900 帧，手机 SHA-256 全部一致，等待用户按 `DIAGNOSTIC_GUIDE.txt` 实看。
+
+- 2026-12-12 13:36 用户否决《缎带英雄》测试片段，改用 `C:\Users\maxzr\Downloads\【CS】C+卧底计划_完美S装新手,看队友反应.hvc1.1.6.L150.90.1080P_高码率.mp4`。源为 137.166 秒、1080p30、HEVC 8-bit BT.709 SDR；选定 `00:01:35–00:02:05`，覆盖明亮外场、近黑狙击镜、暗廊、强日照出口和 HUD 更新。精确重建的 30.02 秒 SDR 输入为 900 帧，并以 `SOURCE_SDR_095-125.mp4` 作为原始 SDR 对照一并放入手机目录。6 个 HDR 参数版本均以 `NVENC-HEVC-Fast` 生成 HEVC Main10/P010/BT.2020/PQ、900/900 帧，连同原片段与说明传到 `Movies/CS-HDR-Tests`，手机端 SHA-256 全部一致且媒体库已扫描。推荐仍暂定 `100 / 95 / 44 / 1000`，等待用户用 Next Player 实看反馈。
+
+- 2026-12-12 13:13 RTX HDR（TrueHDR）预设兼容与参数调优完成。选取《缎带英雄》`00:38:27–00:38:57` 的 30.73 秒火灾镜头，源为 1920×1080/23.976 fps/BT.709 SDR。推荐参数为先保持 NVIDIA 中性对比度 `100`，饱和度轻微降低到 `95`，中灰度保持 `44`，最大亮度保持 `1000 nit`；正式 30 秒段用 `NVENC-HEVC-Fast` 输出 HEVC Main10/P010/BT.2020/PQ，720/720 帧，实测约 61–66 fps。RTX 宿主现在只在用户预设的 `scale_cuda=format=p010le` 前补 `hwupload_cuda`，不改写或删除预设参数，使系统内存原始帧进入 CUDA 后直接交给 NVENC。宿主 FFmpeg 非零退出时会取消 sidecar 并返回真实 stderr，不再无限停在第 2–3 帧。正式安装版 CLI 12,682,109 字节/SHA256 `40B057A6339FD68BCA272C817CD8315B8F520A33EE400F395C540484C52450F5`，旧 EXE 和配置备份在 `tmp/rtx-hdr-tuning-20261212/install-backup`。
+
+- 2026-12-12 13:13 本机活动配置已写入 RTX HDR 数值 `100 / 95 / 44 / 1000`，总开关保留关闭。兼容实测 24/24 帧通过：`NVENC-HEVC-Fast`、`预设-20260823-004450`、SVT-AV1 平衡 CRF38/高画质 CRF20、x265 K02/K10/K06 三套；安装版 HEVC 与 SVT-AV1 也再次通过。RTX 3060 Laptop 无 AV1 NVENC，因此 AV1 硬编预设不能在本机实测；旧 `预设-20261123-120128` 的 `x265-params` 缺少前导 `-`，属于预设语法问题，适配器未擅自修改。手机 `MEP-AN00` 已通过无线 ADB 连接，6 个不同 HDR 参数文件及说明已传到 `Movies/VideoEnhancer-HDR-Tests`，手机端 SHA-256 与本地全部一致。`test_rtx_hdr_controls` 9 项通过，全解决方案 Release 构建 0 警告 0 错误。当前工作树有 4 个源码/测试文件和 2 个记录文件待提交。
 
 - 2026-12-11 19:53 VideoEnhancer 1.4.0 已正式发布。GitHub Latest 为 [v1.4.0](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.4.0)，发行提交 `95a79a36`，注释标签 `v1.4.0`。五项 GitHub 资产的远端大小和 SHA-256 已通过 API 核对；ModelScope 本体镜像、四项运行资产和 Models 备用 EXE 已实际下载核对，双源 `stable.json` 都是 1,175 字节/`bad41174d75dfb9afcbcf00c6adba78e72aa279316f3bcc1621a1c5956c53b54`，版本 1.4.0，包路径、大小和哈希一致。后端完整包 3,393,999,368 字节/`28138451b54da8e6edd7396a8a7207b10c0c314b1a15a9154dfc219ae2479111`、增量包 4,211,358 字节/`cd73ca45dc9d6bc5903d1ffea53857072630c2ba7b50286a1f891f512ede644c`、channel 2,951 字节/`3dcd25ec0a44f2743a15b533ecb63dc568562f03ce7156134acfa512760cdf3e` 均已从远端回读。正式运行 EXE 为 12,847,973 字节/`901de597c4fdc1f7193fee30ffa4eb6edf5091ffab953748ed6936bba7e2bd17`，安装器为 20,604,286 字节/`a20eaf52eb09beab42d70a87b03290d8ae4e507ade8d211d099a94a871dc7805`，手动 ZIP 为 22,842,279 字节/`c09c1a7fc484d3dec19dbc213fa9f8e1e72e8825ec577216657b8e6843d1eff1`。
 
@@ -429,6 +469,8 @@ Updated by: Codex
 
 ## Decisions
 
+- 2026-12-13：后端增量补丁链默认保留 10 段，而不是 5 段。频繁发布后端修复时，多设备仍可从最多 10 个连续旧版本增量升级；超出窗口再使用完整包。
+
 - 2026-11-14：高位深主帧保持RGB48/uint16，自动FP32、显式FP16；最终默认AV1 p6/CRF12/Main/yuv420p10le（仅缺视频编码器兜底）。沿PR17尊重独立后端脚本，`.videoenhancer-rgb48-owner=external`时保留，`cli`时由CLI按哈希维护。NCNN超分继续走浮点Mat高位深路径；NCNN RIFE保留为明确标注的8bit兼容模式：插帧计算量化为RGB24，结果扩展回RGB48，真实10bit补帧要求CUDA/PyTorch或TensorRT。RTX/HDR/固定精度模型等限制不扩大承诺。
 - 2026-11-09：内嵌16bit核心继续作为前端/后端协议同步保障，同时必须发布独立后端版本，避免CLI显示仍为旧后端。所有权标记保留在完整包，通过-PatchExcludePaths从增量补丁排除，使标准旧后端和已写cli标记的受管后端都能升级。
 
@@ -522,6 +564,10 @@ Updated by: Codex
 
 ## Verification And Commands
 
+- 2026-12-13 14:23：ModelScope `Backend/patches` 共保留 11 个历史补丁；线上 channel 已回填最近 10 段并远端回读为 5,514 字节/SHA256 `6601ecfd69bf68d6c5bffbe72e3aa162f47103bc5a0e7ffe06245701bbfccf80`。10 个补丁全部实际下载并核对大小与 SHA256。用真实哨兵文件逐版本检查 `--backend-status`：`2026.08.25.1` 为 10 段/4,445,768 字节，`2026.08.26.1` 为 9 段/4,434,265，`2026.09.12.1` 为 8 段/4,423,426，`2026.09.19.1` 为 7 段/4,415,134，`2026.09.30.1` 为 6 段/4,401,316，`2026.11.09.1` 为 5 段/4,307,313，`2026.11.09.2` 为 4 段/4,279,957，`2026.11.14.1` 为 3 段/4,255,553，`2026.12.04.1` 为 2 段/4,213,899，`2026.12.11.1` 为 1 段/2,541。`2026.08.26.1` 的 `backend/rve-image-backend.py` 旧哈希 `d4f927…6578` 已由上一补丁 manifest 的 oldSha256 独立确认，状态烟测用 marker 验证其补丁路线。
+
+- 2026-12-13 13:59：`release/test-backend-channel-history.ps1` 使用 `Artifacts/videoenhancer.exe` 实跑，输出 `BACKEND_CHANNEL_HISTORY_TESTS_PASS|10`，确认默认保留 10 段、10 段前版本走 patch、11 段前版本走 full；`release/test-backend-updater.ps1` 全量 10/10 通过，原增量、冲突、回滚、恢复、完整包、前向兼容和回溯路径无回归。两个脚本经 PowerShell AST 解析无语法错误。
+
 - 2026-12-11 12:51 安装后及推理后复核 34 项补丁操作、433 项清单、EXE、插件 DLL 和配置哈希。CLI 候选通道状态 current，无 pending.json。
 
 - 2026-12-11 12:16 `tmp/backend-y-20261211` 中 Release 单文件发布、45 项单测、14 项 RTX 实机回归、双 GPU 各 21 模型、NCNN 图片/视频/RIFE 组合与 CUDA HLG 短片通过。旧版和候选均观察到 NCNN 组合任务收尾访问冲突，CLI 已校验完整输出。独立包解压审计通过，34 个补丁操作和 433 条清单核对通过。
@@ -576,6 +622,10 @@ git diff --check
 文档整理仅验证归档字节/SHA256、UTF-8、链接和记录结构，不重跑程序测试。程序验收与发行详见 `release/发布流程.md`。
 
 ## Git Sync
+
+- 2026-12-13 14:23：线上 channel 回填不涉及源码提交；`release/prepare-backend-update.ps1`、`release/test-backend-channel-history.ps1`、`release/发布流程.md`、`docs/codex/STATUS.md` 和 `version/工作进度.md` 的改动仍未提交。`main` 与 `origin/main` 仍为 `ce8792d1`，工作树同时保留此前 RTX HDR 等未提交改动和未跟踪 `cli/FfmpegOptionSpec.cs`。
+
+- 2026-12-13 13:59：`git pull --ff-only` 已是最新，`main` 与 `origin/main` 同为 `ce8792d1`。本轮只改 `release/prepare-backend-update.ps1`、`release/test-backend-channel-history.ps1`、`release/发布流程.md` 及状态记录，工作树中另有既有未提交代码与 `cli/FfmpegOptionSpec.cs` 未跟踪文件；本轮未提交、未推送。建议先审阅并分批提交。
 
 - 2026-12-11 12:51 git pull --ff-only 已是最新。main 与 origin/main 同为 66cd9216，45 个修改、4 个未跟踪，无暂存。建议切换环境前提交。
 
@@ -1984,3 +2034,212 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 - ModelScope 远端实际下载复核通过：本体 EXE、安装器、手动 ZIP、`stable.json` 和 Models 备用 EXE 均与本地大小及 SHA-256 一致。双源 stable 清单版本为 1.4.0，包路径为 `releases/1.4.0/VideoEnhancer-1.4.0-win-x64.exe`，大小 12,847,973 字节，哈希 `901de597…bd17`。
 - 发布验证沿用冻结候选证据：全解决方案与发布构建 0 警告 0 错误；八组 UI 回归、第三方包 171 项、归档安全 40 项、下载集成 8 项、后端更新器 10 项、通道历史 5 项、发布门禁 5 项、安装器、自更新失败回滚、Burn 清理和 API 20 真实 D3D12 预览通过。首次下载集成曾出现一次瞬时 Range 断言失败，同一夹具重跑完整通过，产品代码未改。
 - 已知限制：许可证原文保留上游文件已有的空白差异，未改写许可证内容。下一步提交本次 STATUS、中文工作进度和版本迭代记录更新并推送；发布资产与标签不再重建或移动。
+
+### 2026-12-12 13:13 RTX HDR 预设兼容、30 秒调参与手机真机文件
+
+- 同工具接续。基于《缎带英雄》全片抽帧定位到 `00:38:27–00:38:57` 的火灾场景，画面同时包含火焰高光、浓黑结构、暖色天空和多角色动态，作为 30.73 秒 HDR 测试段。源视频为 H.264 8-bit BT.709 SDR、1920×1080、24/1.001 fps。
+- 在 RTX 3060 Laptop、驱动 621.47 上比较对比度、饱和度、中灰度和最大亮度的单变量效果。推荐 `100 / 95 / 44 / 1000`：保持预设原生对比度和 NVIDIA 中性中灰度，仅将饱和度收至 95，避免高饱和动画色块过冲；1200 nit 在该片没有带来足够可见增益。多帧 HDR→SDR 复核显示 50 中灰度会整体提亮，故不采用。
+- 定位到预设兼容根因：3FUI 硬编预设假设输入是 CUDA 帧，而 RTX HDR sidecar 通过命名管道提供系统内存中的 `x2bgr10le`。`cli/Program.cs` 增加 `NormalizeRtxHostEncoder`，仅在该模式下向用户滤镜链前插入 `hwupload_cuda`，完整保留 `scale_cuda=format=p010le`、编码器、P2/HQ/CQ30、像素格式和音频参数。30 秒正式段全 CUDA 输出保持约 61–66 fps。
+- `cli/RtxVideoBackendClient.cs` 增加宿主失败回调：FFmpeg 非零退出时立即取消 sidecar 并回传 stderr；FFmpeg 正常退出码 0 不误判。旧 `x265-params` 缺前导 `-` 的错误样本从无限挂起变为约 18 秒明确报错。
+- 预设兼容矩阵各编码 24 帧：`NVENC-HEVC-Fast`、HEVC P7、SVT-AV1 CRF38、SVT-AV1 CRF20、x265 K02/K10/K06 全部通过，输出均为 BT.2020/PQ 且视频位深为 10-bit。RTX 3060 Laptop 无 AV1 NVENC，AV1 硬编预设无法实测。`预设-20261123-120128` 的 `x265-params` 缺少 `-`，属于预设自身语法错误。
+- `test_rtx_hdr_controls` 9 项通过；`dotnet build VideoEnhancer.slnx -c Release --no-restore` 0 警告 0 错误；`git diff --check` 通过。安装版单文件 CLI 已替换并验证 `--version` 返回 1.4.0，HEVC 与 SVT-AV1 各 24/24 帧通过。活动配置数值已写入，HDR 总开关保留关闭。
+- Android `MEP-AN00` 已通过无线 ADB 配对。6 个参数文件（Neutral、Recommended、MiddleGray50、MaxLum1200、Contrast90、Saturation90）和 `HDR_TEST_GUIDE.txt` 位于手机 `Movies/VideoEnhancer-HDR-Tests`，文件大小与 SHA-256 全部一致，媒体库已触发扫描。未启动或操作播放器，未使用 Computer Use。
+- Git 当前 `main` 与 origin 同步，工作树有 `cli/Program.cs`、`cli/RtxVideoBackendClient.cs`、`cli/tests/rtx_nvenc_regression.py`、`cli/tests/test_rtx_hdr_controls.py` 和两份状态记录共六个修改，未提交。下一步等待手机实际观感反馈，再决定是否调整推荐参数并提交。
+
+### 2026-12-12 13:32 更换为 CS 30 秒 HDR 对照片段并推送手机
+
+- 用户否决《缎带英雄》火灾段，指定 CS 录屏文件。源视频 63,539,226 字节、137.166 秒、1920×1080/30 fps、HEVC Main 8-bit BT.709 SDR、AAC 双声道。重新生成 12 帧全片联系表，并用视频理解抽查原片和候选窗口，最终选择原片 `00:01:35–00:02:05`。
+- 为避免 MP4 流复制从关键帧提前起切，以 x265 CRF16 精确重建 30 秒 SDR 测试输入，输出 900 帧、1920×1080/30 fps、BT.709。随后用安装版 1.4.0 CLI 和原样 `NVENC-HEVC-Fast` 预设生成 Neutral、Recommended、MiddleGray50、MaxLum1200、Contrast90、Saturation90 六组，全部为 HEVC Main10/P010/BT.2020/PQ、900/900 帧，文件大小约 12.86–13.09 MB。
+- 六组文件和 940 字节 `HDR_TEST_GUIDE.txt` 已通过无线 ADB 推送至手机 `MEP-AN00` 的 `Movies/CS-HDR-Tests`，旧 `Movies/VideoEnhancer-HDR-Tests` 保留。逐文件 `toybox sha256sum` 与本地 SHA-256 全部一致，Android MediaStore 已记录 6 个新视频。未启动或操作播放器。
+- 推荐参数仍暂定对比度 100、饱和度 95、中灰度 44、最大亮度 1000。本轮只新增 `tmp` 测试素材和两份状态记录，没有新增源码修改；现有六个未提交修改不变。等待用户对该 30 秒 CS 片段的手机观感反馈后再定稿和提交。
+
+### 2026-12-12 13:36 加入 CS 原始 SDR 30 秒片段
+
+- 按用户要求，将 HDR 六组共用的同一 30 秒 SDR 母版复制为 `SOURCE_SDR_095-125.mp4`，推送至手机 `Movies/CS-HDR-Tests`。文件 38,556,276 字节，本地与手机 SHA-256 均为 `886151A3711D14DA4DC986C138C0CDA5CADCDDBAA3D8F399496E454999E851E4`。
+- 更新手机端 `HDR_TEST_GUIDE.txt`，将 SDR 母版列为第一项、推荐 HDR 列在其次。Android MediaStore 已扫描到 `Row: 49 SOURCE_SDR_095-125.mp4`。旧目录和其他测试资产保留。
+
+### 2026-12-12 13:58 RTX HDR 观感下降的预设、转换与映射分层诊断
+
+- 用户反馈六组参数实看几乎没有区别，但 HDR 相比原始 SDR 明显放大瑕疵、画质严重下滑，画面从柔和变得锐利。保持 `NVENC-HEVC-Fast` 的 P2/HQ/VBR/CQ30、原始滤镜链、像素格式和音频参数不变，分别增加纯预设、像素转换和色调映射对照。
+- 纯预设 SDR CQ30 输出 18,151,798 字节、约 4.835 Mbps，相对精确 SDR 输入的 VMAF 为 99.579 mean / 99.568 harmonic / 93.684 min。该证据表明当前素材上的硬编预设本身没有产生用户描述的明显瑕疵放大或过度锐化。
+- 用安装版 CLI 以相同 RTX HDR `100/95/44/1000`、CQ20 和完整 FFmpeg 参数生成无 `scale_cuda` 版本。该版本由系统内存 10-bit RGB 直接交 FFmpeg 软件转换为 P010，输出仍为 HEVC Main10、BT.2020/PQ、900 帧、34,737,652 字节。正常 CUDA 版为 34,733,354 字节；两者在相同 Hable 映射下 VMAF 为 99.582 mean / 99.571 harmonic / 95.220 min，说明 CUDA 转换不是明显画质下降来源，也不需要在预设中删除该滤镜。
+- 现有 CQ30 与 CQ20 HDR 在相同 Hable 映射下 VMAF 为 99.377 mean / 99.358 harmonic / 91.317 min。CQ20 与 CQ16 对 SDR 的相似度分别为 57.600 和 57.635 mean，提升仅 0.035，说明把当前 CQ30 大幅降到 CQ20/CQ16 不能解决主要观感差异，反而显著增加体积。
+- 生成 `diagnostics/HDR_CQ30_SDRPreview.mp4`，把当前 CQ30 HDR 用与测量一致的 Hable 链转回 SDR/BT.709 H.264，35,319,467 字节，SHA256 `16761F0E8DD48151A7DEB8E5CAD3B03430F776BEB5875586A4B8500A7CD00DCA`。若它比 PQ HDR 明显柔和，手机 HDR 显示处理或 PQ 呈现链路的影响很强；若仍同样锐利，则主要来自 TrueHDR 映射本身。
+- 在不改预设的前提下增加两档大跨度合法参数，均保持完整 CUDA 路径、900 帧和 P010/BT.2020/PQ。Soft 为对比度 70、饱和度 80、中灰度 50、最大亮度 800 nit，12,414,633 字节，SHA256 `E9AAEC43E013346851C6DE07F025F905B1577A950E6938736DEB90DB3C2796AB`；Strong 为 130、115、40、1200 nit，13,477,303 字节，SHA256 `2316DA8D143AA586D17A976E83B61680D3297478336969E23AF0EE3E0886F683`。这两组用于判断四个 HDR 数值是否能明显改变观感。
+- 手机目录 `Movies/CS-HDR-Diagnostics` 已含 8 个视频和 1 份中文说明，包括原片、纯预设、HDR 转 SDR 预览、CUDA/无滤镜 CQ20、当前 CQ30、Soft、Strong 和 `DIAGNOSTIC_GUIDE.txt`。逐文件远端 SHA-256 全部一致；8 个视频已通过 ffprobe 逐帧核验为 900 帧，媒体扫描已触发。未启动或操作播放器，未使用 Computer Use。
+- 收尾重跑 `python -m unittest cli.tests.test_rtx_hdr_controls -v` 9/9 通过；`dotnet build VideoEnhancer.slnx -c Release --no-restore` 为 0 警告 0 错误；`git -c core.whitespace=cr-at-eol diff --check` 通过。
+- 当前判断有明确边界：已排除预设和 CUDA 转换造成主要差异，量化显示码率提升不能解决当前观感，但 TrueHDR 与手机端 HDR 处理各自贡献多少仍要等手机对照结果。当前未修改或删除用户预设参数，也未改推荐值；活动配置仍为 `100/95/44/1000`，HDR 总开关关闭。Git `main` 与 origin 同步，6 个既有源码/测试/记录修改未提交，本轮无新增源码修改。
+
+### 2026-12-12 14:26 无字幕古堡片段与柔和暖色 HDR 重调
+
+- 用户反馈 HDR 相比 SDR 不柔和、不温暖，灰部更脏，白部更亮甚至过曝。分析现有推荐 `100/95/44/1000` 与 NVIDIA TrueHDR 默认 `100/100/50/650`：旧值饱和度更低、中灰更暗且峰值高 54%，与用户感受一致。新筛选目标改为降低局部对比、恢复饱和度、维持原片中灰并压低峰值。
+- 检查 CS 原片只有视频和音频两流，白色对白字幕已烧进画面。用 `delogo` 遮罩字幕并保持 `100/95/44/1000` 生成 HDR，再排除底部 240 行，与正常 HDR 的同映射 VMAF 为 94.275 mean / 94.164 harmonic。该数值显示可能存在字幕造成的画面级差异，但遮罩源经过 x265 二次编码，不能作为全局自适应影响的定论。用户随后提供无字幕素材，后续手机评估全部改用该源。
+- 新素材 `C:\Users\maxzr\Downloads\古堡特有的usp集锦.hvc1.1.6.L123.90.1080P_60帧.mp4` 为 19.300 秒、1440×1080/60 fps、HEVC 8-bit BT.709、AAC 双声道，共 1158 帧。全片包含暗廊、雪地石墙、高光天空、人物战斗和红色击杀回放，不循环拼凑 30 秒。
+- 保持 `NVENC-HEVC-Fast` 的 P2/HQ/VBR/CQ30、完整 CUDA 滤镜链和所有音频参数不变，生成并筛选 7 档 HDR。手机最终保留 6 档：旧推荐 `100/95/44/1000`、官方默认 `100/100/50/650`、SoftWarm `80/105/55/650`、WarmPlus `80/125/50/650`、LowPeakWarm `60/115/60/400`、首选候选 `80/125/44/650`。全部 1158 帧、HEVC Main10/P010/BT.2020/PQ，远端 SHA-256 与本地一致。
+- 首选候选最终文件 9,080,475 字节，SHA256 `F41D589A37A0DEE04BFD89C1D33029933A1E6ECA4896B938EC7ACF23C9466BB7`。六帧统一 Hable 回看平均值为：原片亮度 81.452、饱和度 0.2316、红蓝差 5.775、梯度 3.985；旧推荐 79.424 / 0.2253 / 6.072 / 2.949；首选候选 80.275 / 0.2359 / 6.707 / 2.770。候选比旧推荐更接近原片亮度、饱和度更足且梯度更低，符合“更暖、更柔和”的方向。指标只用于筛选，不替代手机 HDR 观感。
+- 手机目录 `Movies/Castle-HDR-Warm-Tests` 含原片、6 个 HDR 和 `HOW_TO_COMPARE.txt`，总 8 个文件。原片 SHA256 `873A06E5ED079FD55CABEF96DFE2C67DD627054368B217656D7678A48702FAD6`，说明 SHA256 `FB3D4B9A19D423383381BC6696C3BBDDEBD8E291B466587E8C27D22382D0130D`；媒体扫描已触发。未启动或操作播放器，未使用 Computer Use。
+- 当前活动配置仍为旧 `100/95/44/1000`，总开关关闭，未擅自采用新候选。下一步等待用户比较原片、06 首选、02 默认和 01 旧推荐后决定。Git `main` 与 origin 同步，6 个既有源码/测试/记录修改未提交；本轮只新增 tmp 测试资产和记录。
+
+### 2026-12-12 14:31 最终参数取舍采用 NVIDIA 中性默认
+
+- 用户反馈无字幕古堡片段上各档已经与原片接近，候选之间仍难凭肉眼稳定区分。结合此前 CS 硬字幕场景的异常观感，可以确认字幕像素是重要干扰来源，但无法从现有证据量化它对自适应映射的全局贡献。
+- 在候选无法形成稳定主观优势时，采用最少偏离厂商默认值的 `100/100/50/650`。它保留 TrueHDR 中性对比度、饱和度和中灰度，仅压低旧设置过高的 1000 nit 峰值，对普通动画、实拍、游戏和 HDR 显示器的跨素材风险最低。
+- `80/125/44/650` 作为偏好暖色时的可选预设保留，不写默认。`80/105/55/650`、`60/115/60/400` 等提高中灰度的版本会把平均亮度进一步推到原片之上，不再推荐为默认。
+- 已将本机 `C:\Program portable\3FUI\3FUI\Plugin\videoenhancer\videoenhancer.plugin.json` 的活动参数写入 `100/100/50/650`，总开关保持关闭。修改前配置 SHA256 `06A9AA90441B20FEE9A44EECB36204A4908F51A7E141BCDAFCBD8EFA5F8F072D`，修改后 `E742CA088FC1D002280E6BED5034AB434B9CB21DB7EEF45C10E31F4845EAFE07`。原配置备份为 `local-config-backup/videoenhancer.plugin-before-neutral-default-20261212.json`，JSON 回读四项值和总开关均正确。Git 工作树状态不变。
+
+### 2026-12-12 14:53 构建并安装 VideoEnhancer 1.4.1 候选
+
+- 用户要求把 `100/100/50/650` 设为默认并准备下一补丁发布。两个项目版本从 1.4.0 升到 1.4.1；`PluginConfig.vb` 默认中灰度改为 50、最大亮度改为 650，HDR 单测契约同步更新。`release-notes.txt` 改为本次四条变更并指向 1.4.1 安装器。
+- 按每次发行刷新依赖门禁复查，FFF_Project GitHub Latest 仍为 2026.12.9，LakeUI NuGet 最新仍为 5.508.0，因此依赖无需变化；构建实际解析 FFF API 20 和 LakeUI 5.508.0.0。
+- `dotnet build VideoEnhancer.slnx -c Release --no-restore` 为 0 警告 0 错误；`test_rtx_hdr_controls` 9/9；八组 UI 探针 `--appearance`、`--scroll`、`--dpi`、`--image`、`--converter`、`--tooltips`、`--shell` 和默认模式全部通过。
+- `build-modelscope-release.ps1 -Version 1.4.1 -DeferBackendPublish` 完成本地正式候选构建。后端以同一 2026.12.11.1 目录做完整审计，结果 0 加、0 替换、0 删。第三方包 171 项/API20、安装器、自更新回滚、发布门禁 5、归档 40、后端更新器 10、通道历史 5、Burn 8 项均通过。
+- 下载集成首次在“真实 aria2 断点续传发送正确 Range”出现一次瞬时失败，之前真实下载哈希已通过；未改产品代码，同一夹具完整重跑 `DOWNLOAD_INTEGRATION_PASS|8`，与 1.4.0 发布时的瞬时现象一致。
+- 安装后正式 RTX 回归 14/14 通过，覆盖 BT.709→PQ、PQ/HLG 保真、HQ/UHQ、MKV/MP4 DTS、libx264/libx265/libsvtav1、音轨/字幕映射、H.264 10-bit 门禁及低分辨率软解上传。
+- 候选资产：运行 EXE 12,848,522 字节/`9AF4A0571CA2A6DA2BF516899C70D78B8470EEB80F8B7E8F03530886F56BDEFC`；安装器 20,605,312/`9E2B0218E847BAFCAAEF2421B5D7C633E1BDBC0648601C54BE41CC6BBDC331DA`；手动 ZIP 22,842,529/`09F544B409C3B6444A79CA00FE950BF69A5AF2B98925016F70CE2FB7AF11A265`；源码 ZIP 66,391,530/`F5C3F0ABE7D141C9E46419165E4546FC320535507F7CE01F06A256EEB82D216E`；stable.json 872/`0EB6751EFD0BAE7DC98A6A82F933AB7FCE8857A197E95AE23ED1DB4BFB26E709`。
+- 本机通过内部便携载荷安装到 `C:\Program portable\3FUI\3FUI`。安装前插件 DLL `D51D8F3F…E9F0`、CLI `40B057A6…50F5` 和配置 `E742CA08…FE07` 备份到 `tmp/local-1.4.1-install-20261212/backup`。安装后 DLL `D3FD8D40…3B4C`、CLI `9AF4A057…DEFC`，`--version` 返回 1.4.1；配置哈希未变，159 个模型文件和后端 2026.12.11.1 保留。3FUI 进程 30196 启动后 `Responding=True`。
+- 当前阻断仅为用户真机核验。核验通过后再刷新最终候选、提交源码和记录、推送 `main`、创建注释标签 `v1.4.1`，最后按双源流程发布。Git 工作树非干净，未提交或上传。
+
+### 2026-12-12 15:08 4K RTX HDR 任务资源利用率诊断
+
+- 运行中任务为 `缎带英雄` 4K HEVC Main10 源直接 RTX HDR 输出 4K HEVC NVENC，预设为 P2/HQ/VBR/CQ24，未启用传统超分或补帧。任务进程 `27336 ffmpeg`、`31220 vsr_backend`、`35208 videoenhancer` 正常响应。
+- 进程采样：ffmpeg 约 1.27 核、vsr_backend 约 0.91 核、videoenhancer 约 0.15 核、3FUI 约 0.11 核，总 CPU 远未占满。物理磁盘 `PercentDiskTime=0`、磁盘队列 0，磁盘不是瓶颈。
+- GPU 12 秒采样：SM 38–68%，显存控制器持续 100%，NVENC 0–31%，硬解 4–13%，功耗约 19 W，温度约 60°C。P-State 持续 P5，核心约 690–720/2100 MHz，显存约 810/7001 MHz；所有 SW/HW throttle 标志均未激活。当前电源方案“平衡”，电池状态为交流供电。
+- Windows GPU Engine 计数：ffmpeg 3D 约 25%、videoencode 约 22%；RTX 后端 3D 约 20%、videodecode 约 7%。NVENC 会话平均 7–8 fps、延迟约 13 ms。编码器本身没有占满，帧供应和格式/内存搬运才是限制。
+- 当前 RTX 架构把 TrueHDR 的 `R10G10B10A2` RGB 帧从 GPU 下载到系统内存，经 4 MiB 命名管道分段由 `videoenhancer` 转发给 ffmpeg，再由 `hwupload_cuda,scale_cuda=format=p010le` 上传回 GPU 并转换。3840×2160 的 `x2bgr10le` 每帧约 31.6 MiB，当前吞吐下形成显著 CPU、PCIe 和显存往返，且各阶段串行等待导致 CPU、SM、NVENC 都显示“不忙”。
+- 可行优化按风险从低到高：① NVIDIA 电源管理设为最高性能并在核验 P0/显存高频后再测；② 将 4 MiB 管道缓冲提升到整帧级并加入帧级双缓冲；③ 在 RTX 后端用已验证正确的 compute shader/CUDA 完成 RGB10→P010，使系统内存管道每帧降至约 23.7 MiB；④ D3D11 共享纹理直接交给 FFmpeg，彻底取消 GPU→CPU→GPU 往返。第③层不能复用已知会损坏色度的 D3D11 VideoProcessor 路径，必须做色度与全 CUDA 预设回归。降低中间处理分辨率可立即减少 4K 流量，但会改变最终画质策略。
+- 本轮只诊断，没有修改运行中任务或源码。1.4.1 候选仍等待真机核验，Git 工作树非干净。
+
+### 2026-12-12 16:04 增加条件式 NVENC 快速模式并完成本机验证构建
+
+- 用户要求在 RTX HDR 面板提供快速模式开关，默认关闭，启用后条件不满足仍回退现有路径；随后指定开关放在“需要 RTX 20 系及以上显卡”文字右侧。已用 `LakeUI.BooleanSwitch` 放入标准模式标题行，右侧保留 RTX HDR 状态；条件说明挂在带圈感叹号悬停提示上，未在四个画面参数下方新增行。
+- 新增 `PluginConfig.RtxHdrFastMode = False`，从配置经 `QueueJobOptions`、`QueueCommandBuilder`、`QueueHook` 传到 CLI `-rtx-hdr-fast-mode`。开关仅在插件总开关和 RTX Video HDR 同时开启时可操作，配置保存失败会回滚 UI。
+- 快速模式继续严格使用预设参数。直出判定只接受 `hevc_nvenc` / `av1_nvenc`、10-bit P010、HEVC Main10，以及只含 `hwupload_cuda`、`scale_cuda=format=p010le` 的视频滤镜；其他编码器、额外视频滤镜、`filter_complex` 或复杂映射走通用帧管道并明确记录自动回退。
+- 实机烟测发现并修复直出判定顺序错误：原逻辑在识别 `-filter:v` 前就把所有命名为 filter 的选项拒绝，导致合格 NVENC 预设错误回退。修正后同一 `NVENC-HEVC-Fast` 风格设置在关闭时走通用路径、开启时走显存直出；x265、SVT-AV1 在开启时均自动回退并正确输出 BT.2020/PQ、10-bit 8/8 帧。
+- `dotnet build VideoEnhancer.slnx -c Release --no-restore` 0 警告 0 错误；`test_rtx_hdr_controls` 10/10、ModelMetadata 参数解析、`--appearance`、`--dpi` 全部通过。`rtx_nvenc_regression.py` 当前脚本新增“默认通用、快速直出、x265 快速回退”覆盖并完整通过旧有 HDR、P7、容器、音频映射、CPU 编码和低分辨率用例。
+- 4K 端到端基准复用 `tmp/nvenc-direct-20261212/ribbon-4k-6s.mkv` 和 CQ24/P2/HQ：通用路径 41.13 秒、8.24 fps、7,148,236 字节；快速模式 20.68 秒、16.39 fps、11,170,679 字节。两者均 339/339 帧、HEVC Main10、BT.2020/PQ。快速输出码率更高，不是通过降码率换速度。
+- `dotnet publish VideoEnhancer.slnx -c Release --no-restore -p:ArtifactsDirectory=tmp/local-1.4.1-fastmode-20261212/artifacts` 成功。当前开发 EXE 12,851,101 字节/`B4C6D743FF921F00742A18A927B75A5FA21C7A204DE8A2A55CFC8C231739A283`，插件 DLL 391,680 字节/`BF4C8C92484CAF460563511CF56F7D441DB8FA1568F644BF9BAF6094FF8276EE`。安装前旧 DLL、CLI 和配置已备份，安装后 `--version` 返回 1.4.1，3FUI 进程 23824 响应正常。启动后的活动配置记录 `RtxHdrFastMode: true`，新字段写入后配置文件为 1,625 字节、SHA256 `5D77F32C61A0C71E461E19291FF4C7DDA45F62B2950D6798EAC7856236F6916B`。
+- 当前工作树非干净。尚未提交、打标签或上传。旧 `release/dist` 中 1.4.1 五项资产哈希已因源码变化失效，用户真机核验 UI 和实际 4K 任务后必须重新运行正式发布构建、重新冻结资产并重跑完整发布门禁。
+
+### 2026-12-12 16:40 整片真机核验和快速模式推广范围审计
+
+- 用户在 3FUI 内用安装版完成整片任务，命令同时包含 `-rtx-hdr` 与 `-rtx-hdr-fast-mode`，预设为 HEVC NVENC P2/HQ/VBR/CQ24。视频后端与 CLI 在约 29 分 35 秒后正常退出，最终文件已原子落盘，没有 RTX 直出临时文件残留。
+- ffprobe 对照源片与输出：字节数 8,370,929,215 → 7,157,038,756，时长 6667.87 → 6667.66 秒，视频包均为 159,864。有序 PTS 差值都只有 41/42 ms 两档，出现次数完全相同；输出 DTS 单调、无负值。尾部从 `6665s` seek 解码一帧退出码 0。音轨持续到约 `6667.634s` 并有正常 ending packet。视频为 Main10、3840×2160、BT.2020/PQ。输出只含视频和一路日语音轨，无字幕流，与任务实际生成的 `-map 0:v:0? -map 0:a:0?` 一致；音频按预设转为 stereo Opus。
+- GPU 峰值证据：sidecar VideoEncode 98–99%、3D 89–92%、VideoDecode 20–22%，P0，整卡 72–81 W，约 86°C；`SW Thermal Slowdown` 激活，硬件热降频未激活。任务结束后恢复到 1425 MHz、约 30 W。实际平均约 90.1 fps，相对旧路径约 11 倍、相对实时约 3.76 倍。
+- 参数矩阵新增验证：P7/UHQ/CQ28/P010 直出 8/8 帧；P7/UHQ + fullres multipass + spatial/temporal AQ + aq-strength + rc-lookahead + GOP 直出 8/8 帧；二者都是 Main10/PQ。`-rc cbr -b:v:0 -maxrate:v:0 -bufsize:v:0` 因解析器把 `b:v:0` 拆错而回退，但没有失败，说明回退保护有效。
+- 推广审计确认上游源码硬白名单和本机 5 个 NVENC 预设现状。后续实现顺序为：统一 FFmpeg 流类型/索引解析并扩测现有 14 参数；在 RTX 后端源码中显式区分 AVCodecContext 字段与 NVENC `priv_data` 选项，增加版本能力握手，再扩 B 帧、QP 范围、lookahead、tile 等；把直出函数中的 HDR 参数从写死 `true` 改为实际任务值，以覆盖 VSR-only/SDR NVENC。
+- 本轮只研究和真机验证，没有改动已安装文件，也没有提交、打标签或上传。Git 工作树仍非干净。
+
+### 2026-12-12 17:44 快速模式改为忠实预设并在 NVENC 拒绝时明确报错
+
+- 用户确认策略：快速模式严格忠实预设，不修改或删除任何参数。NVENC 无法接受预设时直接失败并提示用户关闭快速模式，由 3FUI FFmpeg 按原预设执行，不做自动回退、不静默改写。
+- 根因实测：同一 FFmpeg `git-2026-10-11-edadf711a9` 下，`hevc_nvenc -preset p7 -tune uhq` 不写 `-bf` 时通过并自动产生 4 个 B 帧；`-bf 4` 和 `-bf 5` 通过；`-bf 1/2/3/6/7/8` 全部在首帧报 `Invalid argument`。叠加 `rc=vbr/cbr/constqp`、`multipass fullres`、`b_ref_mode disabled`、`b_adapt 0`、`zerolatency`、`rc-lookahead` 均无法改变结果。`-bf 3 -tf_level 0` 可通过，`-bf 3 -tf_level 4` 失败，确认是 UHQ 时域滤波要求 `frameIntervalP >= 5`。
+- FFmpeg 上游 `libavcodec/nvenc.c` 在 HEVC、AV1、H.264 的时域滤波配置处只打印 `Temporal filtering needs at least 4 B-Frames (-bf 4).` 警告后继续，不会自动禁用 B 帧。H.264 Baseline 才有显式禁用 B 帧的分支。因此不能依赖 FFmpeg 自动筛选或纠正组合参数。
+- `cli/FfmpegOptionSpec.cs` 改为保留选项名原始大小写，`-init_qpP`、`-init_qpB`、`-init_qpI` 等区分大小写的 NVENC AVOption 可以原样转发；仅控制流比较使用小写。`cli/Program.cs` 的编码参数字典改为使用原始选项名，能力匹配仍大小写不敏感。
+- `RunRtxDirectNvenc` 在非取消失败时改走 `FailDirectNvencPreset`，输出“快速模式严格按预设执行，不会修改或删除任何编码参数。若该预设不被 NVENC 接受，请关闭‘NVENC 快速模式’后重试，让 3FUI FFmpeg 按原预设编码。”，并确保部分直出文件被清理。
+- `cli/tests/rtx_nvenc_regression.py` 调整：高级直出用例改为合法的 `p7/hq + bf3 + qmin/qmax + b_ref_mode + b_adapt + multipass + AQ + lookahead + GOP`；新增实际 `预设-20260823-004450` 的 `p7/uhq/rc=2/cq28/p010le` 直出；新增 `p7/uhq + bf3` 必须失败、必须出现关闭快速模式提示、不得留下目标文件的断言。原 x265 回退、HQ/UHQ 容器、DTS、选流和低分辨率用例保留。
+- `cli/tests/ModelMetadata/Program.cs` 增加 `-init_qpP` 与 `-init_qpP:v:0` 大小写保留断言；`cli/tests/test_rtx_hdr_controls.py` 增加忠实预设失败文案断言。
+- 验证：`dotnet build VideoEnhancer.slnx -c Release --no-restore` 0 警告 0 错误；`dotnet run --project cli\tests\ModelMetadata\ModelMetadata.csproj -c Release --no-build` 通过；`python -m unittest cli.tests.test_rtx_hdr_controls -v` 10/10；`ctest --test-dir build/backend-hw -C Release --output-on-failure` 93/93；`python cli\tests\rtx_nvenc_regression.py --core tmp\rtx-fastmode-generalization-20261212\core` 14 组 PASS，包含新增直出与拒绝覆盖。
+- 本机安装：CLI 备份 `B4C6D743…A283` 后替换为 12,685,815 字节/`775F9C09FF1704E36A8A461AC7AC7B0BE359245893A885FA372B7F49C56FA07D`；后端备份 `690B0801…6983` 后替换为 966,144 字节/`AD39942E192E17140DCB3B24DF0C70FA0EF0DD4486E1AA06BCB88FD3D5B0F2F1`。备份位于 `tmp/rtx-fastmode-generalization-20261212/install-backup`。安装路径烟测：`uhq` 默认、`uhq + bf4` 全参数、`-b:v:0` CBR、HEVC Fast 均直出通过，`uhq + bf3` 返回明确关闭快速模式提示且不生成目标文件。
+- 当前 Git 工作树非干净，未提交、未打标签、未上传。按用户要求等待本机进一步真机确认，不进行发布构建。
+
+### 2026-12-12 17:56 清理 orphan nvngx_update 进程
+
+- 用户反馈有 `ngx updater` 占用约 23 GiB 内存。实测 `nvngx_update.exe` 累计 1,073 个，工作集 35.4 GiB，私有内存 24.92 GiB，系统可用内存只剩 8.89 GiB。
+- 命令行显示这些进程由 NVIDIA 驱动目录的 `nvngx_update.exe` 以 `-api update -feature dlss/dlssd/truehdr/vsr -cmsid 0..3 -bootstrap -gpuarch 352` 启动。每个 `vsr_backend.exe` 实例会产生 16 个。父进程大多是已经退出的 `conhost.exe` 或后端进程，说明是短生命周期测试留下的孤儿。
+- 时间分布与本地烟测完全一致：17:16 35 个、17:17 144 个、17:34 64 个、17:35 128 个、17:36 128 个、17:37 100 个、17:38 124 个、17:39 112 个、17:40 40 个、17:41 8 个、17:42 64 个、17:43 96 个、17:46 23 个、17:47 9 个。确认是多次启动 `vsr_backend` 触发 NGX bootstrap 后更新进程未退出。
+- 编写 `tmp/nvenc-bisect-20261212/cleanup_ngx.ps1`，按进程树判断活动任务链，只清理孤儿。`-Apply` 运行结果：保留 32 个活动进程，停止 1,041 个孤儿，剩余 27 个，系统可用内存回到 34.03 GiB。
+- 当前用户任务仍然正常：`videoenhancer.exe` 31752、`vsr_backend.exe` 61068、`ffmpeg.exe` 52560 均在运行，`Responding=True`。后续测试不再短时间反复拉起后端，必须复用实例并检查 NGX 更新子进程。
+
+### 2026-12-12 18:28 正常任务退出后的 NGX 进程复核
+
+- 17:46:51 启动的整片任务已于 17:56:39 正常完成，输出 `C:\Users\maxzr\Videos\缎带英雄.THE RIBBON HERO リボンヒーロー.(2026).1080P.WEB-DL.H.264.EAC3.hevc_nvenc.p2.cq30.mkv`，1,276,472,528 字节，HEVC Main10、1920×1080、24000/1001 fps、6667.661 秒。
+- 18:28 复核时 `videoenhancer.exe`、`vsr_backend.exe`、`ffmpeg.exe` 和 `nvngx_update.exe` 均已退出，`nvngx_update.exe` 计数为 0，系统可用内存 32.78 GiB。说明正常单任务结束后，本次后端实例拉起的 16 个 NGX 更新子进程会在后端退出后消失，不会永久残留。
+- 结论：正式环境单任务会短暂出现约 16 个 `nvngx_update.exe`，属于 NGX bootstrap 的正常伴随进程。风险集中在短时间内大量启动短任务、失败任务或强制取消，父后端提前退出时子更新进程可能变成孤儿并累积。后续需要评估在后端进程退出时用 Windows Job Object 的 kill-on-close 统一回收，并在任务开始或结束时清理无父进程的 NGX orphan。
+
+### 2026-12-12 18:40 后端增加 Job Object 子进程统一回收
+
+- 新增 `backend/src/platform/process_guard.h` 与 `process_guard.cpp`，提供 `install_child_process_cleanup()` 和 `terminate_child_processes()`。Windows 下创建 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 作业对象，把当前后端进程加入，并有意不关闭作业句柄，让系统在进程退出、崩溃或被强杀时统一终止全部后代进程。
+- `terminate_child_processes()` 通过 Toolhelp 快照建立父进程表，从当前 PID 递归收集后代并按深度逆序 `TerminateProcess`，作为正常退出时的兜底。`install_child_process_cleanup()` 通过 `std::atexit` 注册该兜底。
+- `backend/src/app/main.cpp` 在 `initialize_logging` 之后、任何 RTX/NGX 组件创建之前安装清理器。`backend/CMakeLists.txt` 将新源文件加入 `vsr_backend_core`。
+- 构建：需要先修正 CMake 缓存中失效的 `GIT_EXECUTABLE`（旧值 `C:/Program Files/Git/mingw64/bin/git.exe` 不存在），改用 `C:/Program Files/Git/cmd/git.exe` 重新配置，随后 `cmake --build build/backend-hw --config Release` 成功。`ctest --test-dir build/backend-hw -C Release --output-on-failure` 93/93 通过。
+- 实机验证 1（强制终止）：用新后端跑 900 帧 640×360 RTX HDR 任务，观察到 `vsr_backend` 和 8 个 `nvngx_update.exe` 后执行 `taskkill /F` 杀掉后端，5 秒后 `nvngx_update` 计数从 8 变为 0。没有 Job Object 时同类进程会存活几十分钟。
+- 实机验证 2（正常结束）：同一新后端跑 6 帧直出任务，开始前 `nvngx_update=0`，任务成功后 3 秒仍为 0。
+- 安装：本机后端替换为 971,264 字节/`17574F13E185687C92A70A24C1D34CAC21B3E0905301303AA898C10DC21312B4`，上一版 `AD39942E…2F1` 备份在 `tmp/rtx-fastmode-generalization-20261212/install-backup/vsr_backend.before-job-cleanup.exe`。安装路径 6 帧任务也验证前后 `nvngx_update=0`。
+- 当前无 `nvngx_update`、`vsr_backend`、`videoenhancer` 残留，系统可用内存 32.49 GiB。Git 工作树非干净，未提交、未打标签、未上传。
+
+### 2026-12-13 00:48 同步 SVT 预设到 maxzrb/3fui-presets 并回灌本地
+
+- 承接用户“把 SVT 这几个预设上传并替换到预设仓库、旧的那几个删除，然后把 GitHub 预设同步到本地”的要求。预设仓库为私有 `maxzrb/3fui-presets`（FFmpegFreeUI v6 用户预设合集），克隆到 `tmp/3fui-presets-20261213`。
+- 背景：用户确认改用 3FUI 目录下的 SCD 定制版 ffmpeg（`ff-full-20261124-scd+444p10+12\ffmpeg-full-shared-svt420fix-20261115`，SVT-AV1 v4.3.0），`scd-min-keyint` 仅该构建支持；通用 `C:\Program portable\ffmpeg` 的 SVT-AV1 v4.2.0 会报 `Error parsing option scd-min-keyint`（本机双向实测确认）。
+- 仓库变更（提交 `10eedd8`，已推送 `origin/main`）：新增 `SVT-AV1平衡点关时域滤波.json`（CRF42）、`SVT-AV1平衡点关时域滤波-SCD特调.json`、`SVT-AV1高画质CRF20.json`（tune=1）、`SVT-AV1高画质CRF20-SCD特调.json`；删除旧的 `SVT-AV1 平衡点 关时域滤波 CRF38.json`、`SVT-AV1 高画质 CRF20.json`；保留 MMD VMAF94×2、自动关键帧、SVT-AV1-HDR 共 4 个 SVT 预设。同步更新 `README.md`/`SOURCES.md`（预设 23→25、SVT 参数与 CRF、SCD 构建要求）。
+- 校验：25 个预设 JSON 全部可解析；SVT 由 6 个调整为 8 个（4 保留 + 4 新增）。
+- 回灌本地：先备份 `Preset_v6\User` 到 `tmp/preset-sync-backup-20261213/User-before-sync`（15 个文件），再把仓库 25 个预设复制到 `C:\Program portable\3FUI\3FUI\Preset_v6\User`。本地 JSON 14→30：16 新增、9 覆盖（其中 3 个 x265 仅字节格式不同、语义一致）、5 个本地独有保留（`AV1 单文件高画质`、`AV1-NVENC--`、`缎带英雄-V2-中间文件-HEVC-444P10-CQ1`、`预设-20260823-004450`、`预设-20261123-120128`）。25 个仓库预设在本地全部存在且可解析。
+- 3FUI（FFmpegFreeUI，PID 60204）仍在运行，尚未重启；需重启或重新加载预设列表后新预设才可见。本轮未使用 Computer Use。
+- Git：`maxzrb/3fui-presets` 已干净并同步 `main@10eedd8`；本 VideoEnhancer 工作树仍非干净（仅本次新增 STATUS/工作进度记录及既有未提交改动），未提交。
+
+### 2026-12-13 01:25 去掉编码像素格式白名单，修复 NVENC 4:4:4 10bit 误杀
+
+- 现象：`缎带英雄.fix.mkv`（HEVC Rext / 4:4:4 / 10bit / yuv444p10le）走「缎带英雄-V2-中间文件-HEVC-444P10-CQ1」预设（hevc_nvenc p7/uhq、`-profile rext`、CQ1、`-pix_fmt yuv444p10le`）时，后端 `PixelFormat.high_depth_encoder_args` 报 `编码器 hevc_nvenc 不支持 yuv444p10le`。根因：该函数用“编码器支持列表”白名单做字面匹配，而 NVENC 只登记 msb 变体 yuv444p10msble；裸 FFmpeg（含 SCD 版）用 `hevc_nvenc -profile rext -pix_fmt yuv444p10le` 实际能输出合法的 HEVC Rext / yuv444p10le，本机已实测确认。
+- 决策（用户拍板）：白名单难维护且会误伤可等价转换的标准格式，整体移除；等价格式交 FFmpeg 自动转换、不支持的由 FFmpeg 自行降级——即 FFmpeg 的既有行为。另实测：请求 libsvtav1 `yuv444p12le` 时 FFmpeg 会 `Incompatible pixel format … auto-selecting …` 静默降为 4:2:0 10bit，这原本是白名单想防的场景，但代价是误杀，故接受交给 FFmpeg。
+- 改动 `cli/third-party/RVE/high-bit-depth/src/utils/PixelFormat.py`：删除 `_encoder_formats`、白名单拒绝与 P010 兜底；保留 8bit→10bit 名称提升、`scale_cuda=format=`→软件 `format=` 改写，以及 ≥10bit 下限校验（与像素格式挂钩的唯一报错）。
+- 测试 `cli/tests/test_high_bit_depth_regressions.py`：改写 `test_rgb48_nvenc_preserves_scale_and_later_filters`（未指定 pixfmt 时保留 yuv420p10le 交 FFmpeg 协商），新增 `test_encoder_pixel_format_is_not_whitelisted`（hevc_nvenc + yuv444p10le 原样透传、不报错）。
+- 验证：`VIDEOENHANCER_TEST_RVE_BACKEND=<安装后端> VIDEOENHANCER_TEST_FFMPEG=<通用 ffmpeg> python -m unittest cli.tests.test_high_bit_depth_regressions -v` 22/22 通过；独立脚本确认本次失败的确切参数原样通过，yuv444p→yuv444p10le 提升、scale_cuda 改写、默认 10bit 4:2:0 均正常。
+- 本机热修：把上面的 `PixelFormat.py` 同步到安装后端 `...\Plugin\videoenhancer\python\backend\src\utils\PixelFormat.py`，测试同样复制到后端 `test_high_bit_depth_regressions.py`（两者哈希一致）。热修仅改本机安装后端运行文件，正式发布仍需按打包流程重建后端包。
+- Git：本 VideoEnhancer 工作树仍非干净（既有未提交改动 + 本次 PixelFormat/测试/记录修改），未提交。
+
+### 2026-12-13 12:04 发布后端增量 2026.12.11.1→2026.12.13.1（去像素格式白名单）
+
+- 承接上一条 PixelFormat 白名单修复，按“完整包→增量包→channel”流程把独立后端增量正式发布到 ModelScope `AerithDream/VideoEnhancer-Models`。
+- 基线/目标：BaseRoot `tmp/backend-y-20261211/candidate/python`（干净 2026.12.11.1，旧 `PixelFormat.py` 与 git HEAD 一致）；TargetRoot `tmp/backend-y-20261213/target/python`（仅把 `backend/src/utils/PixelFormat.py` 换成修复版）。审计 counts add0/replace1/delete0，唯一变化 `backend/src/utils/PixelFormat.py`。
+- 版本：2026.12.11.1 → 2026.12.13.1。
+- 产物（本机 `tmp/backend-y-20261213`）：
+  - 完整包 `python_20261213_1.7z` 2,792,564,585B / sha256 `26ba0a5b486f3c209ca44621ca60c521a0fc79aecc0226fc552e671f05806309` → `Backend/python_20261213_1.7z`
+  - 增量包 `2026.12.11.1_to_2026.12.13.1.7z` 2,541B / sha256 `d7afe618ff123d95916193d2799c41efacc34fc45e023702d9aefc9f6b22be2d` → `Backend/patches/…`
+  - `channel.json` 2,950B（latestVersion 2026.12.13.1，保留最近 5 段补丁链 + 对应 legacyBaselines）→ `Backend/channel.json`
+- 上传顺序 full→patch→channel，均 `modelscope upload … --repo_type dataset --no-cache` 成功（FULL/PATCH/CHANNEL_EXIT=0）；完整包经本地代理约 1MB/s 上传。
+- 远端回读：channel latestVersion=2026.12.13.1；full HEAD 200 且 Content-Length=2,792,564,585；下载增量 sha256 与 manifest 一致；解包增量 `backend-patch.json` 为 base2026.12.11.1→target2026.12.13.1、1 个 replace `backend/src/utils/PixelFormat.py`，payload 文件 sha256 `35325294c6cf9e37283580e902b6f48fa73eb3816dd2961ca25f066899f9c95e` 与修复后源码一致。
+- 未执行 `release/test-backend-updater.ps1`；本轮以“完整包逐文件校验 + 增量解包哈希 + 远端回读”为准（单文件替换，风险低）。插件 DLL/CLI 未改、未重打包。
+- Git：VideoEnhancer 工作树仍非干净（既有未提交 + 本轮 PixelFormat/测试/记录），未提交。
+
+### 2026-12-13 13:59 后端增量补丁保留窗口扩展到 10 段
+
+- 用户指出频繁发布后端修复时 5 段增量链不够用，要求扩到 10 段。核对 `release/prepare-backend-update.ps1`：默认 `PatchRetentionCount=5`，沿上一版 channel 只保留最近 5 个基础版本到新版本的补丁链及对应哨兵；这正是需要调整的发布链生成入口。
+- 将默认值改为 `10`，并同步 `release/发布流程.md` 的发布要求。历史归档和已发布 1.4.0 的 5 段记录保持原样，不追溯改写已发生版本。
+- 将 `release/test-backend-channel-history.ps1` 从 5 段测试扩为 10 段测试：构造 v0→v12 的 12 段旧链，新增 v12→v13 后应保留 v3 到 v13 共 10 段；v3 标记应选择 10 段增量，v2 标记应回退完整包。
+- 实跑 `pwsh -NoProfile -File release/test-backend-channel-history.ps1 -ArchiveTool .\Artifacts\videoenhancer.exe`，输出 `BACKEND_CHANNEL_HISTORY_TESTS_PASS|10`；另跑 `release/test-backend-updater.ps1`，输出 `BACKEND_UPDATER_TESTS_PASS|10`。两个脚本通过 PowerShell AST 语法解析。
+- 未提升产品版本、未重建发布资产、未上传 channel、未提交或推送。Git 当前 `main=origin/main=ce8792d1`，工作树含本轮 3 个源码/文档修改、2 份状态记录修改及既有未提交改动，非干净。
+
+### 2026-12-13 14:23 线上后端增量链回填到 10 段
+
+- 从 ModelScope git 历史和 `Backend/patches` 目录确认，远端实际保留了 11 个历史补丁；线上 channel 此前只引用最近 5 段。
+- 回填候选使用 `2026.08.25.1` 到 `2026.12.13.1` 的连续 10 段，包含 10 个补丁和 10 个旧版哨兵基线。十个补丁文件全部下载并核对 SHA256：`d6798294…5259`、`f37aaee3…e456`、`12ccd23c…fdc`、`e264c6ea…c6ba`、`ca02985f…4462`、`48c10631…c7a3`、`26331bf2…fa79`、`d874f962…260d`、`cd73ca45…e644`、`d7afe618…be2d`，大小和远端 tree 一致。
+- 上传后 `Backend/channel.json` 远端下载为 5,514 字节，SHA256 `6601ecfd69bf68d6c5bffbe72e3aa162f47103bc5a0e7ffe06245701bbfccf80`，与本地候选逐字节相等。远端 tree 的 channel 大小/哈希同值。
+- 逐版本状态验证：`2026.08.25.1` 命中 10 段/4,445,768B，`2026.08.26.1` 命中 9 段/4,434,265B，`2026.09.12.1` 命中 8 段/4,423,426B，`2026.09.19.1` 命中 7 段/4,415,134B，`2026.09.30.1` 命中 6 段/4,401,316B，`2026.11.09.1` 命中 5 段/4,307,313B，`2026.11.09.2` 命中 4 段/4,279,957B，`2026.11.14.1` 命中 3 段/4,255,553B，`2026.12.04.1` 命中 2 段/4,213,899B，`2026.12.11.1` 命中 1 段/2,541B。安装版 `2026.12.11.1` 的 `--backend-status` 同样为 `update-available/patch/1`。
+- 只上传并替换了 `Backend/channel.json`，完整包和历史补丁未改动。未提升产品或 CLI 版本，未提交 Git；`main=origin/main=ce8792d1`，工作树仍含既有未提交改动。
+
+### 2026-12-17 23:03 Codex 续接 · 3FUI 6.6.11 适配
+
+- 读取 AGENTS、INDEX、STATUS，git pull 已同步，main=origin/main=ce8792d1。开始时 29 个未提交路径，结束 39 个（含原有 cli/FfmpegOptionSpec.cs 未跟踪），未暂存。用户确认完整适配测试，不安装、不对外发布、不提升版本。
+- 核对 Lake1059/FFmpegFreeUI 6.6.11 标签 5a9bdec3 与官方发布摘要。下载超时，改从本机同哈希 x64 单文件 AB5BA192…F4ED4 提取宿主 DLL 和 LakeUI 5.602 至 tmp/host6611。NuGet 5.601 无 UIScale，保留编译基线 5.508，运行时读取宿主倍率。
+- Entry、HostRuntime、FfmpegToolResolver、QueueHook、UpscalePage 和插件 README 对接功能分配。使用 0x56454E48 数值枚举键登记 .queue/ffmpeg.exe（单文件 CLI 的同哈希副本），启动刷新，普通任务和质量评测不改全局路径。cli/PortablePaths.cs 识别队列入口，Program.cs 保留显式路径。LakeLayoutPanel、PluginPanel、ModelImportPage、SegmentedUpscalePage 区分界面倍率与 DPI。ModelMetadataUi 的 Program.HostRuntime.cs 和 Program.DpiLayout.cs 增加契约和倍率检查。
+- tmp/host6611/check 内 dotnet build 插件 Release 0 警告 0 错误，dotnet publish 仅生成隔离测试单文件。插件 0C95F9E9…72BAA，CLI 及队列副本 13D797A1…6D03F。真实程序集 --host-runtime、--dpi、--scroll、--appearance、--preview-engine 通过，5.508 版无宿主回归 host-runtime、dpi、preview-engine 通过。首轮预览探针默认写系统临时目录，证据移回 tmp/host6611/preview-first，复测重定向 TEMP/TMP。git diff --check 通过。
+- 临时 Real.cs 两进程探针见 tmp/host6611/write.log、restore.log。验证中文空格路径、主编码与插件隔离、宿主压缩快照、重启恢复（模拟设置未落盘）、执行 --version 成功、关闭自恢复清除缓存、150% 模型框 300×32 → 450×48 → 300×32。实际视频增强、完整宿主交互与硬件未测。后续关注数值枚举非公开扩展契约，旧版已入队任务未迁移，切换设备前建议分开提交。
+
+### 2026-12-17 23:10 本机安装
+
+已按用户最新指示安装 3FUI 6.6.11 适配版 VideoEnhancer 1.4.1。仅替换 DLL 和 EXE，保留配置、模型和后端。两项 SHA256 与测试产物一致，安装版 --version 返回 1.4.1。未启动宿主或执行视频增强，未发布。 本机 C:/Program portable/3FUI/3FUI/Plugin，Get-Process 未见宿主和编码进程，Copy-Item 备份并校验后原子替换，Get-FileHash 校验 EXE 13D797A1…D03F、DLL 0C95F9E9…2BAA，程序集 1.4.1.0。git pull 已同步，main 工作区含此前未提交改动，建议换设备前提交。下一步为完整宿主实测。 旧版备份位于项目 tmp/host6611/backup-20261217-231026。
+
+### 2026-12-17 23:31 多页面缩放和预览修复
+
+已修复并安装 3FUI 6.6.11 跨页重复缩放、动态分段行放大及预览误报 FFmpeg 缺失。保持 1.4.1。真实 LakeUI 5.602 控件树逐页检查通过，完整宿主文字渲染待目视确认。 本地备份 tmp/host6611/backup-ui-20261217-233038。
+
+- Codex 续接 AGENTS、INDEX、STATUS，git pull 已同步 main=origin/main=ce8792d1，原工作区 39 路径，结束 40 个未提交路径。未发布。git diff --check 通过。
+- 本机倍率索引 1 即 125%。144 DPI 下旧插件首屏/其他页左边距 38/56，下拉框高 90 超过行高 79。PluginPanel.vb 将未访问页暂挂隐藏容器，共用初始缩放树。LakeLayoutPanel.vb、Pages/PluginPanel.SegmentedUpscalePage.vb 修复懒加载行重复缩放和右锚点冲突。FfmpegToolResolver.vb 跳过 6.6.11 已移除的获取有效工作目录，PreviewEngine.vb 重进页面重查工具，不再吞掉解析异常。真实宿主程序集无分配时解析到本机 PATH 中的 ffmpeg.exe。
+- cli/tests/ModelMetadataUi/Program.DpiLayout.cs 增加冷启动及 11 页往返，100/125/150/175/200%，每轮 51 个可见编辑控件与按钮，动态行 125% 高度 128 → 68。tmp/host6611 隔离 dotnet build 插件 0 警告 0 错误，dotnet publish CLI、真实框架 host-runtime/dpi/scroll/appearance/preview-engine、旧版 5.508 dpi 通过，见 new-*.log 及 audit.log。测试覆盖几何边界，未验证在线教程内容或实际视频预览画面。
+- 备份后替换本机 DLL 和 EXE，Get-FileHash 一致，DLL D5CE1148…4863，CLI 13D797A1…D03F 与上次相同，--version 1.4.1。后续真机验收文字和切页，建议换设备前分批提交。
+
+### 2026-12-18 00:06 1.4.1 发布前依赖升级与门禁
+
+- 用户确认本机核验通过并要求发布 Release。Git pull 已同步 origin/main=ce8792d1；发行门禁复查 FFF_Project 最新 2026.12.9/API 20，NuGet LakeUI 最新 5.601.0，故把插件与三组测试探针的 LakeUI 锁定从 5.508.0 升级到 5.601.0，并同步 README、第三方声明、源码说明与发布流程。LakeUI 包 SHA256 `4b564313fc0996545c3017150c2b96c2b5d2d4fa795f434a7bad70d10a02f097`，DLL `dcaab3eb9edd57abda1aa50464caa24c4c0a5c995c6028335eb290ed67035ee2`；NuGet 5.601 不含 `GlobalOptions.UIScale`，插件继续通过运行时反射兼容 3FUI 6.6.11 携带的 LakeUI 5.602。FFF.Native 容器 20,332,605 字节 / `3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c`，`runtime.json` 16 个 DLL 哈希由构建自动核对，配置结构 112 字节、快照 608 字节/版本 23。
+- `release/release-notes.txt` 更新为 1.4.1 完整用户变更，包含 3FUI 6.6.11 FFmpeg 管理/全局缩放/队列自恢复、RTX HDR 快速模式与默认参数、高色深白名单修复及 LakeUI 5.601.0。运行 `dotnet restore VideoEnhancer.slnx`、`dotnet build ... -c Release`（0 警告 0 错误）和 `dotnet publish ... -c Release`。7 组 ModelMetadataUi 在 5.601.0 与真实宿主 5.602 下通过；PixelPreview 5.601.0 通过；安装器、更新器回滚、归档 40、发布门禁 5、第三方包 171/API20、Burn 8、后端更新器 10、通道历史 10、下载队列 11、组件状态 23 通过。`DownloadQueueUi` 原测试使用已废弃键 `Backend/probe.7z`，已改为产品实际键 `Backend/update` 后全部场景通过。Python 有序后端 9 项、HDR 控制 10 项通过，高色深 22 项因无对应硬件跳过。
+- 本机不是 NVIDIA 环境，未执行真实 TensorRT/GPU 验收；沿用用户已核验的真机路径和已有 RTX 回归记录，不把跳过项写成硬件通过。后端审计使用本机已发布且线上最新 `2026.12.13.2` 的 `plugin/videoenhancer/python` 同时作为基线与目标，逐文件 0 变化；本机 CLI `--backend-status` 返回 `BACKEND_STATUS|current|2026.12.13.2|2026.12.13.2|none|0`。`release/build-modelscope-release.ps1` 无发布参数构建成功，生成 `release/dist/modelscope`、`release/dist/github` 和 `Artifacts/modelscope-upload-1.4.1`，候选哈希见顶部快照。尚未提交、打标签、推送或上传；下一步按流程提交并创建 v1.4.1 标签后执行双源发布。

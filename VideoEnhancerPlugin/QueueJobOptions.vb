@@ -20,6 +20,7 @@ Namespace videoenhancer
         Friend upscaleHalfPrecision As Boolean = False
         Friend interpHalfPrecision As Boolean = False
         Friend rtxHdr As Boolean = False
+        Friend rtxHdrFastMode As Boolean = False
         Friend rtxTarget As String = "2x"
         Friend rtxQuality As Integer = 3
         Friend segmentsBase64 As String = ""

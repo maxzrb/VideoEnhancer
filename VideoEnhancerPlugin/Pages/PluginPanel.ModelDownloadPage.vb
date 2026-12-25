@@ -32,7 +32,6 @@ Namespace videoenhancer
         Private _archiveCleanupBusy As Boolean = False
         Private _updateCheckBusy As Boolean = False
         Private ReadOnly _downloadCoordinator As New ModelDownloadCoordinator()
-        Private ReadOnly _downloadProcessLifetime As New DownloadProcessLifetime()
         Private _downloadActionsEnabled As Boolean = True
         Private _downloadAllBusy As Boolean = False
         Private _downloadAllStopRequested As Boolean = False
@@ -912,17 +911,10 @@ Namespace videoenhancer
                 result.Cancelled = result.ExitCode <> 0 AndAlso
                     (cancellation.Requested OrElse result.Errors.Contains("DOWNLOAD_CANCELLED|"))
                 If result.ExitCode <> 0 Then
-                    Try
-                        Dim folder = Path.Combine(PortableRuntime.ApplicationRoot, "logs")
-                        Directory.CreateDirectory(folder)
-                        File.AppendAllText(Path.Combine(folder, "downloads.log"),
-                            "[" & DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") & "] " & relativePath &
-                            " exit=" & result.ExitCode & " cancelled=" & result.Cancelled &
-                            " elapsed=" & watch.Elapsed.ToString() & Environment.NewLine & result.Errors &
-                            Environment.NewLine, New UTF8Encoding(False))
-                    Catch ex As Exception
-                        Trace.WriteLine(ex)
-                    End Try
+                    WriteDownloadLog("[" & DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") & "] " & relativePath &
+                                     " exit=" & result.ExitCode & " cancelled=" & result.Cancelled &
+                                     " elapsed=" & watch.Elapsed.ToString() & Environment.NewLine &
+                                     result.Errors & Environment.NewLine)
                 End If
                 Return result
             Finally
@@ -935,6 +927,27 @@ Namespace videoenhancer
                 EndDownload(relativePath)
             End Try
         End Function
+
+        Private Shared Sub WriteDownloadLog(entry As String)
+            Try
+                ' 与 CLI 的 DownloadCancellation.Log 共享 2 MiB 上限。
+                Const limit As Integer = 2 * 1024 * 1024
+                Dim folder = Path.Combine(PortableRuntime.ApplicationRoot, "logs")
+                Directory.CreateDirectory(folder)
+                If Encoding.UTF8.GetByteCount(entry) > limit Then
+                    entry = entry.Substring(0, limit \ 3 - 32) & "…[日志已截断]" & Environment.NewLine
+                End If
+                Dim bytes = Encoding.UTF8.GetBytes(entry)
+                Using stream As New FileStream(Path.Combine(folder, "downloads.log"),
+                                               FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read)
+                    If stream.Length + bytes.Length > limit Then stream.SetLength(0)
+                    stream.Seek(0, SeekOrigin.End)
+                    stream.Write(bytes, 0, bytes.Length)
+                End Using
+            Catch ex As Exception
+                Trace.WriteLine(ex)
+            End Try
+        End Sub
 
         Private Function ExecuteModelDownload(exePath As String, relativePath As String, progress As Action(Of String),
                                               cancellation As DownloadCancellationRequest, forceBackendFull As Boolean,
@@ -995,16 +1008,7 @@ Namespace videoenhancer
                             End If
                         End Sub
                     AddHandler process.ErrorDataReceived, Sub(s, ev) If ev.Data IsNot Nothing Then errors.AppendLine(ev.Data)
-                    process.Start()
-                    Try
-                        _downloadProcessLifetime.Register(process)
-                    Catch
-                        Try
-                            process.Kill(entireProcessTree:=True)
-                        Catch
-                        End Try
-                        Throw
-                    End Try
+                    _panelProcessLifetime.Start(process)
                     process.BeginOutputReadLine()
                     process.BeginErrorReadLine()
                     process.WaitForExit()

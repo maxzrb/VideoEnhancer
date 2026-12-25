@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace VideoEnhancer;
 
 /// <summary>由插件在便携工作目录写入取消标记；安装事务开始后不再中断。</summary>
@@ -27,9 +29,17 @@ internal static class DownloadCancellation
         {
             var folder = Path.Combine(PortablePaths.CoreRoot, "logs");
             Directory.CreateDirectory(folder);
-            File.AppendAllText(Path.Combine(folder, "downloads.log"),
-                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {operation}{Environment.NewLine}{error}{Environment.NewLine}",
-                new System.Text.UTF8Encoding(false));
+            // 插件和 CLI 共用同一文件，独占写入期间检查长度并按整条记录截断。
+            const int limit = 2 * 1024 * 1024;
+            var entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {operation}{Environment.NewLine}{error}{Environment.NewLine}";
+            if (Encoding.UTF8.GetByteCount(entry) > limit)
+                entry = entry[..(limit / 3 - 32)] + "…[日志已截断]" + Environment.NewLine;
+            var bytes = Encoding.UTF8.GetBytes(entry);
+            using var stream = new FileStream(Path.Combine(folder, "downloads.log"),
+                FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+            if (stream.Length + bytes.Length > limit) stream.SetLength(0);
+            stream.Seek(0, SeekOrigin.End);
+            stream.Write(bytes);
         }
         catch (Exception logError) { System.Diagnostics.Trace.WriteLine(logError); }
     }

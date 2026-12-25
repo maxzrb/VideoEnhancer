@@ -1,4 +1,5 @@
 ﻿Imports System
+Imports System.Reflection
 Imports System.Windows.Forms
 
 Namespace videoenhancer
@@ -11,6 +12,28 @@ Namespace videoenhancer
 
         Private Shared _addCustomWinformPanel As Action(Of String, Control)
         Private Shared _subscribeQueueEvents As Action(Of String, Object)
+
+        ' 旧版 3FUI 已加载较早的 LakeUI，默认加载器会拒绝插件编译时引用的较高版本。
+        ' 仅在创建本插件面板期间接受宿主已加载的兼容 5.x，不从磁盘另载一份。
+        Private Shared Function ResolveHostLakeUi(sender As Object, args As ResolveEventArgs) As Assembly
+            If args.RequestingAssembly IsNot GetType(Entry).Assembly OrElse
+               New AssemblyName(args.Name).Name <> "LakeUI" Then Return Nothing
+            For Each loaded In AppDomain.CurrentDomain.GetAssemblies()
+                Dim identity = loaded.GetName()
+                If identity.Name = "LakeUI" AndAlso identity.Version.Major = 5 AndAlso
+                   identity.Version.Minor >= 602 Then Return loaded
+            Next
+            Return Nothing
+        End Function
+
+        Friend Shared Function CreatePanel(config As PluginConfig, Optional previewOnly As Boolean = False) As UserControl
+            AddHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf ResolveHostLakeUi
+            Try
+                Return New PluginPanel(config, previewOnly)
+            Finally
+                RemoveHandler AppDomain.CurrentDomain.AssemblyResolve, AddressOf ResolveHostLakeUi
+            End Try
+        End Function
 
         Public Shared Sub SetHost_AddCustomWinformPanel(callback As Action(Of String, Control))
             _addCustomWinformPanel = callback
@@ -48,7 +71,7 @@ Namespace videoenhancer
                     System.Diagnostics.Trace.WriteLine("[VideoEnhancer] 恢复队列入口失败：" & ex.Message)
                 End Try
                 BackendProgress.Attach(_subscribeQueueEvents)
-                Dim panel As New PluginPanel(config)
+                Dim panel = CreatePanel(config)
                 If _addCustomWinformPanel IsNot Nothing Then
                     _addCustomWinformPanel("视频超分", panel)
                 End If

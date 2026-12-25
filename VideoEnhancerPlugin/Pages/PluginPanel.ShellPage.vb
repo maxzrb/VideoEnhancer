@@ -44,7 +44,7 @@ Namespace videoenhancer
             root.RowStyles.Add(New RowStyle(SizeType.Percent, 100.0F))
             root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             root.AddAt(CreateOfficialSectionHeading(
-                "资源管理器右键超分", "工作台模型加入后显示在图片右键菜单"), 0, 0)
+                "资源管理器右键超分", "删除插件前请先移除右键菜单"), 0, 0)
 
             _lblShellWorkbench.AutoSize = False
             _lblShellWorkbench.Dock = DockStyle.Fill
@@ -79,7 +79,7 @@ Namespace videoenhancer
             _shellModelList.Margin = New Padding(0, 8, 0, 8)
             root.AddAt(_shellModelList, 0, 3)
 
-            Dim applyWidth = ConfigureActionButton(_btnShellApply, "应用设置", True, 112)
+            Dim applyWidth = ConfigureActionButton(_btnShellApply, "注册右键菜单", True, 132)
             Dim removeWidth = ConfigureActionButton(_btnShellRemove, "移除右键菜单", False, 132)
             Dim applyRow = CreateModuleRow(
                 CSng(applyWidth), CSng(LakeParameterFormStandard.ColumnGap),
@@ -93,6 +93,7 @@ Namespace videoenhancer
             AddHandler _btnShellRemove.Click, AddressOf OnShellRemove
             applyRow.AddColumn(_btnShellApply, 0)
             applyRow.AddColumn(_btnShellRemove, 2)
+            applyRow.AddColumn(CreateWorkbenchHint("注册会写入当前用户注册表"), 3)
             root.AddAt(applyRow, 0, 4)
             _pageShell.Controls.Add(root)
             RefreshShellWorkbenchSummary()
@@ -171,7 +172,7 @@ Namespace videoenhancer
                 })
                 _config.Save()
                 ShowStatus("已从超分工作台加入 " & ShellBackendLabel(backend) & " · " & displayName &
-                    "；点击「应用设置」后更新资源管理器右键菜单", False)
+                    "；点击「注册右键菜单」后更新资源管理器右键菜单", False)
             Else
                 ShowStatus("当前工作台模型已在右键列表中，无需重复添加", False)
             End If
@@ -213,7 +214,7 @@ Namespace videoenhancer
             _config.ShellModels.Remove(target)
             _config.Save()
             RefreshShellSummary()
-            ShowStatus("已从右键超分列表删除模型；点击「应用设置」后更新资源管理器菜单", False)
+            ShowStatus("已从右键超分列表删除模型；点击「注册右键菜单」后更新资源管理器菜单", False)
         End Sub
 
         Private Sub OnShellApply(sender As Object, e As EventArgs)

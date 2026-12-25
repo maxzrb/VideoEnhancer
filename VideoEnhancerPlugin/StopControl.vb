@@ -4,6 +4,8 @@ Imports System.Diagnostics
 Imports System.IO
 Imports System.Linq
 Imports System.Reflection
+Imports System.Security.Cryptography
+Imports System.Text
 Imports System.Runtime.InteropServices
 
 Namespace videoenhancer
@@ -105,10 +107,9 @@ Namespace videoenhancer
                 ResumeCliProcess(task)
             End If
 
-            PreserveOutputPath(task)
-
             Dim shm = ExtractStopShm(task)
             If Not String.IsNullOrWhiteSpace(shm) Then
+                PreserveOutputPath(task, shm)
                 QueueWrite(shm)
             Else
                 Trace.WriteLine("[VideoEnhancer][停止] 任务缺少 -stop-shm：" & task.ID)
@@ -132,7 +133,7 @@ Namespace videoenhancer
         ''' 3FUI 手动停止会按全局设置清理 MP4。把任务显示路径临时改成非 MP4，
         ''' 等宿主完成收尾后再恢复；CLI 用标记文件区分可保留的完整尾部封装和残缺输出。
         ''' </summary>
-        Private Shared Sub PreserveOutputPath(task As HostTask)
+        Private Shared Sub PreserveOutputPath(task As HostTask, shm As String)
             Try
                 If task Is Nothing OrElse String.IsNullOrWhiteSpace(task.ID) OrElse
                    String.IsNullOrWhiteSpace(task.输出文件) Then Return
@@ -141,7 +142,9 @@ Namespace videoenhancer
                     If _preservedOutputs.ContainsKey(task.ID) Then Return
                 End SyncLock
 
-                Dim marker = original & OutputMarkerSuffix
+                ' 与 CLI 的 StopWatcher 使用相同的任务标识，不访问用户输出旁的同名文件。
+                Dim key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(shm)))
+                Dim marker = Path.Combine(PortableRuntime.WorkRoot, key & OutputMarkerSuffix)
                 Try
                     If File.Exists(marker) Then File.Delete(marker)
                 Catch ex As Exception

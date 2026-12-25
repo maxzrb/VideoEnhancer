@@ -59,7 +59,7 @@ Namespace videoenhancer
             Protected Overrides Sub OnMouseDown(e As MouseEventArgs)
                 ' ButtonAreaWidth 最小为 1；再拦截末端少量像素，确保不可见区域也不会触发步进。
                 If e.Button = MouseButtons.Left AndAlso
-                   e.X >= Math.Max(0, ClientSize.Width - 6) Then
+                   e.X >= Math.Max(0, DirectCast(Me, Control).ClientSize.Width - 6) Then
                     Focus()
                     Return
                 End If
@@ -143,6 +143,7 @@ Namespace videoenhancer
         Private ReadOnly _pageDownloader As New ModernPanel()
         Private ReadOnly _pageConverter As New ModernPanel()
         Private ReadOnly _pageImporter As New ModernPanel()
+        Private ReadOnly _panelProcessLifetime As New PanelProcessLifetime()
         Private ReadOnly _pageShell As New ModernPanel()
         Private ReadOnly _pageTutorial As New ModernPanel()
         Private ReadOnly _markdownSources As New Dictionary(Of ModernPanel, String)()
@@ -833,7 +834,7 @@ Namespace videoenhancer
 
         ''' <summary>窗口足够高时使用标准蓝色标题；最小视口下压缩标题与上下留白以保持不滚动。</summary>
         Private Sub ApplyNavDensity()
-            If _tabs Is Nothing OrElse _tabs.IsDisposed OrElse _tabs.ClientSize.Height <= 0 Then Return
+            If _tabs Is Nothing OrElse _tabs.IsDisposed OrElse DirectCast(_tabs, Control).ClientSize.Height <= 0 Then Return
             Dim selectableCount = _tabs.Items.Where(
                 Function(item) Not item.IsSeparator AndAlso Not item.IsDescription).Count()
             Dim descriptionCount = _tabs.Items.Where(Function(item) item.IsDescription).Count()
@@ -844,7 +845,7 @@ Namespace videoenhancer
             Dim standardPadding = 10
             Dim standardTotal = (standardPadding + descriptionCount * NavDescriptionHeightStandard +
                 separatorCount * _tabs.SeparatorHeight + selectableCount * 32 + standardPadding) * scale
-            Dim standardViewport = _tabs.ClientSize.Height -
+            Dim standardViewport = DirectCast(_tabs, Control).ClientSize.Height -
                 (standardPadding + LakeParameterFormStandard.NavigationHeaderHeight) * scale
             Dim useCompact = standardTotal > standardViewport
             Dim descriptionHeight = If(useCompact, NavDescriptionHeightCompact, NavDescriptionHeightStandard)
@@ -922,8 +923,9 @@ Namespace videoenhancer
             host.Controls.Add(line)
             AddHandler host.Layout,
                 Sub(sender, e)
-                    line.SetBounds(0, Math.Max(0, (host.ClientSize.Height - 1) \ 2),
-                        host.ClientSize.Width, 1)
+                    Dim size = DirectCast(host, Control).ClientSize
+                    DirectCast(line, Control).SetBounds(0, Math.Max(0, (size.Height - 1) \ 2),
+                        size.Width, 1)
                 End Sub
             Return host
         End Function
@@ -1053,8 +1055,9 @@ Namespace videoenhancer
             control.Anchor = AnchorStyles.Top Or AnchorStyles.Left
             Dim arrange =
                 Sub()
-                    Dim left = CInt(Math.Round(root.ClientSize.Width * leftRatio)) + root.ScaleX(leftOffset)
-                    Dim right = CInt(Math.Round(root.ClientSize.Width * rightRatio)) + root.ScaleX(rightOffset)
+                    Dim width = DirectCast(root, Control).ClientSize.Width
+                    Dim left = CInt(Math.Round(width * leftRatio)) + root.ScaleX(leftOffset)
+                    Dim right = CInt(Math.Round(width * rightRatio)) + root.ScaleX(rightOffset)
                     control.SetBounds(left, root.ScaleY(top), Math.Max(0, right - left), root.ScaleY(height))
                 End Sub
             root.Controls.Add(control)
@@ -1085,8 +1088,9 @@ Namespace videoenhancer
                             fixedWidth += list.Columns(index).Width
                         Next
                         lastScale = scale
+                        Dim pixels As Control = list
                         list.Columns(0).Width = Math.Max(CInt(Math.Round(minimumFirstWidth * scale)),
-                            list.ClientSize.Width - list.Padding.Horizontal - CInt(Math.Round(18 * scale)) - fixedWidth)
+                            pixels.ClientSize.Width - pixels.Padding.Horizontal - CInt(Math.Round(18 * scale)) - fixedWidth)
                     Finally
                         list.EndUpdate()
                     End Try
@@ -1214,7 +1218,7 @@ Namespace videoenhancer
                 CloseModelMenuToolTip()
                 CloseUserModelContextMenu()
                 CloseDownloadModelContextMenu()
-                _downloadProcessLifetime.Dispose()
+                _panelProcessLifetime.Dispose()
                 StopEnvironmentCheck(5000)
                 ' LakeUI 5.x 在 TabControl 隐藏时会重新显示当前绑定页。
                 ' 先解除绑定，避免父窗体销毁期间访问已经 Dispose 的 ModernPanel。

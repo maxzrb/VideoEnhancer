@@ -51,6 +51,13 @@ partial class Program
         return preferred.Height <= label.Height + 1;
     }
 
+    static UserControl CreatePreviewPanel(Assembly plugin, object config)
+    {
+        // 按宿主顺序先载入 LakeUI，再通过插件入口创建面板。
+        Assembly.Load("LakeUI");
+        return (UserControl)SharedCall(plugin.GetType("videoenhancer.Entry")!, "CreatePanel", config, true);
+    }
+
     static UserControl CreateLayoutPanel(Assembly plugin)
     {
         var config = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
@@ -67,7 +74,7 @@ partial class Program
         Set(secondSegment, "End", 200L);
         ((IList)Get(videoConfig, "Segments")).Add(secondSegment);
         ((IList)Get(config, "SegmentedVideos")).Add(videoConfig);
-        var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
+        var panel = CreatePreviewPanel(plugin, config);
         var modelItems = (IList)Get(Field(panel, "_cmbModel"), "Items");
         if (!modelItems.Cast<object>().Any(item => item?.ToString() == "realesr-animevideov3"))
             modelItems.Add("realesr-animevideov3");

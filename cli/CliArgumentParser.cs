@@ -74,6 +74,9 @@ internal static class CliArgumentParser
                 case "--user-backends":
                     o.UserBackends = TakeValue(args, ref i, name, inlineValue);
                     break;
+                case "--prepare-upscale-engine":
+                    o.PrepareUpscaleEngine = TakeValue(args, ref i, name, inlineValue);
+                    break;
                 case "--prepare-interp-engine":
                     o.PrepareInterpEngine = TakeValue(args, ref i, name, inlineValue);
                     break;

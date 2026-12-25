@@ -12,6 +12,7 @@ args = parser.parse_args()
 payload = bytes(range(256)) * 2048
 lock = threading.Lock()
 retry_count = 0
+interrupt_once = {"/resume", "/bad.7z"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -20,10 +21,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         global retry_count
+        interrupt_after = None
         with lock:
             with Path(args.trace).open("a", encoding="utf-8") as trace:
                 # 只记录请求路径与 Range；不输出认证头或任何令牌。
                 trace.write(json.dumps({"path": self.path, "range": self.headers.get("Range", "")}) + "\n")
+            if self.path in {"/resume", "/bad.7z"} and not Path(args.trace + self.path.replace("/", ".")).exists():
+                # 首次下载只发送前 64 KiB，拒绝本次进程内的重试，保留真实断点。
+                if self.path not in interrupt_once:
+                    self.send_error(404, "fixture interrupted")
+                    return
+                interrupt_once.remove(self.path)
+                interrupt_after = 65536
             if self.path == "/retry":
                 retry_count += 1
                 if retry_count == 1:
@@ -59,6 +68,10 @@ class Handler(BaseHTTPRequestHandler):
         if range_header:
             self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
         self.end_headers()
+        if interrupt_after is not None:
+            self.wfile.write(payload[:interrupt_after])
+            self.close_connection = True
+            return
         self.wfile.write(payload[start:end + 1])
 
 

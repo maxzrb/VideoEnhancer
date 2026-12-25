@@ -11,7 +11,7 @@ partial class Program
     {
         // 检查真实控件的 GPU 外观属性；不显示窗口、不联网加载教程、不启动业务任务。
         var config = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
-        using var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
+        using var panel = CreatePreviewPanel(plugin, config);
         var source = (Control)Field(panel, "ModernPanel1");
         var workbench = (Control)Field(panel, "_pageUpscale");
         var tutorial = (Control)Field(panel, "_pageTutorial");
@@ -55,7 +55,9 @@ partial class Program
               (string)Get(secondShellModel, "Backend") == "tensorrt" &&
               (string)Get(secondShellModel, "Model") == "ONNX/sample-2x.onnx" &&
               Descendants(shellPage).OfType<LakeUI.HtmlColorLabel>()
-                  .Any(label => Regex.Replace(label.Text, "<[^>]+>", "").Contains("工作台模型加入后显示在图片右键菜单")),
+                  .Any(label => Regex.Replace(label.Text, "<[^>]+>", "").Contains("删除插件前请先移除右键菜单")) &&
+              Descendants(shellPage).OfType<LakeUI.HtmlColorLabel>()
+                  .Any(label => label.Text.Contains("注册会写入当前用户注册表")),
             "右键超分复用工作台当前模型，标题字号大于内容并可直接加入不同后端");
         Call(panel, "OnShellClear", new object(), EventArgs.Empty);
         Call(panel, "ClearStatus");

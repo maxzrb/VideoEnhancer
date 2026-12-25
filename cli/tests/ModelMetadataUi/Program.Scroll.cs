@@ -9,8 +9,7 @@ partial class Program
     {
         // 工作台按页承载全部参数，不进入 LakeUI 或插件自绘滚动链路。
         var nativeConfig = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
-        using (var nativePanel = (UserControl)Activator.CreateInstance(
-                   plugin.GetType("videoenhancer.PluginPanel")!, nativeConfig, true)!)
+        using (var nativePanel = CreatePreviewPanel(plugin, nativeConfig))
         using (var nativeHost = new Form { AutoScaleMode = AutoScaleMode.None })
         {
             var nativeScale = nativePanel.DeviceDpi / 96f;
@@ -77,7 +76,7 @@ partial class Program
         {
             var targetScale = dpi / 96f;
             var config = Activator.CreateInstance(plugin.GetType("videoenhancer.PluginConfig")!)!;
-            using var panel = (UserControl)Activator.CreateInstance(plugin.GetType("videoenhancer.PluginPanel")!, config, true)!;
+            using var panel = CreatePreviewPanel(plugin, config);
             using var host = new Form { AutoScaleMode = AutoScaleMode.None, ClientSize = new Size(1280, 1000) };
             host.Controls.Add(panel);
             ArrangeTree(host);

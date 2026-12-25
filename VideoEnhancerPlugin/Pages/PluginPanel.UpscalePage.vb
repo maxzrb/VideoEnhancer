@@ -634,7 +634,7 @@ Namespace videoenhancer
                     tooltipController.Close()
                 End Sub
             tooltipController.Start()
-            root.Show(anchor, New Point(0, anchor.Height + 2))
+            root.Show(anchor, New Point(0, DirectCast(anchor, Control).Height + 2))
         End Sub
 
         Private Sub SetCatalogSelection(entry As ModelCatalogItem, interpolation As Boolean, saveConfig As Boolean)
@@ -1148,8 +1148,9 @@ Namespace videoenhancer
             layout.Controls.Add(editor)
             Dim arrange =
                 Sub()
-                    label.SetBounds(layout.ScaleX(2), 0, Math.Max(0, layout.ClientSize.Width - layout.ScaleX(4)), layout.ScaleY(UiFieldCaptionHeight))
-                    editor.SetBounds(0, layout.ScaleY(UiFieldEditorTop), layout.ClientSize.Width, layout.ScaleY(UiControlHeight))
+                    Dim width = DirectCast(layout, Control).ClientSize.Width
+                    DirectCast(label, Control).SetBounds(layout.ScaleX(2), 0, Math.Max(0, width - layout.ScaleX(4)), layout.ScaleY(UiFieldCaptionHeight))
+                    editor.SetBounds(0, layout.ScaleY(UiFieldEditorTop), width, layout.ScaleY(UiControlHeight))
                 End Sub
             AddHandler layout.Layout, Sub(sender, e) arrange()
             arrange()
@@ -1425,7 +1426,9 @@ Namespace videoenhancer
             Dim apply =
                 Sub()
                     Dim desired = CInt(Math.Round(WorkbenchRowHeight * CDbl(row.LayoutScale.Height)))
-                    If row.Height <> desired Then row.Height = desired
+                    ' LakeUI 5.606 的 Height 使用逻辑单位，已换算的像素要交给 WinForms。
+                    Dim pixels As Control = row
+                    If pixels.Height <> desired Then pixels.Height = desired
                 End Sub
             AddHandler row.SizeChanged, Sub(sender, e) apply()
             AddHandler row.DpiChangedAfterParent, Sub(sender, e) apply()

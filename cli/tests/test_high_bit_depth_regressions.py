@@ -113,11 +113,45 @@ class HighBitDepthRegressions(unittest.TestCase):
                                             'gbrp16le', True, '', False, False, scale, 1, 1,
                                             None, None, None, False, False, False,
                                             ffmpeg_log_file=os.devnull)
+                self.addCleanup(writer.ffmpeg_log.close)
                 for index in range(expected):
                     writer.writeQueue.put_nowait(index)
                 with self.assertRaises(queue.Full):
                     writer.writeQueue.put_nowait(expected)
                 self.assertEqual(list(range(expected)), [writer.writeQueue.get_nowait() for _ in range(expected)])
+
+    def test_ffmpeg_log_lifetime(self):
+        from unittest.mock import Mock, patch
+        from src import FFmpegBuffers as buffers
+        args = ('in', 'out.mkv', 320, 180, 0, 1, 24, '18', '128k', 'gbrp16le', True,
+                '', False, False, 1, 1, 1, Mock(), None, None, False, False, False)
+        with tempfile.TemporaryDirectory() as work, \
+             patch.dict(os.environ, VIDEOENHANCER_WORK_DIR=work), \
+             patch.object(buffers.FFmpegWrite, 'command', return_value=[]), \
+             patch.object(buffers, 'subprocess_popen_without_terminal') as launch, \
+             patch.object(buffers, 'log') as log, patch.object(buffers.time, 'sleep'), \
+             patch.object(buffers.os, '_exit', side_effect=SystemExit):
+            first = buffers.FFmpegWrite(*args)
+            second = buffers.FFmpegWrite(*args, ffmpeg_log_file=os.path.join(work, "ffmpeg_log.txt"))
+            self.assertNotEqual(first.ffmpeg_log_file, second.ffmpeg_log_file)
+            self.assertEqual(Path(first.ffmpeg_log_file).parent, Path(work))
+            launch.return_value.returncode = 0
+            first.writeQueue.put(None)
+            first.write_out_frames()
+            self.assertTrue(first.ffmpeg_log.closed)
+            self.assertFalse(Path(first.ffmpeg_log_file).exists())
+            self.assertTrue(Path(second.ffmpeg_log_file).exists())
+            second.ffmpeg_log.write("编码错误")
+            launch.return_value.returncode = 1
+            second.writeQueue.put(None)
+            with self.assertRaises(SystemExit):
+                second.write_out_frames()
+            log.assert_any_call("编码错误")
+            self.assertTrue(second.ffmpeg_log.closed)
+            launch.side_effect = OSError("启动失败")
+            with self.assertRaises(SystemExit):
+                buffers.FFmpegWrite(*args)
+            self.assertEqual(list(Path(work).iterdir()), [])
 
     def test_preview_shared_memory_pixels(self):
         from multiprocessing.shared_memory import SharedMemory

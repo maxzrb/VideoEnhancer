@@ -25,7 +25,7 @@ SOFTWARE.
 import sys
 import os
 import gc
-from ..utils.Util import suppress_stdout_stderr, warnAndLog, log
+from ..utils.Util import suppress_stdout_stderr
 from ..version import __version__
 import time
 with suppress_stdout_stderr():
@@ -101,28 +101,6 @@ class TorchTensorRTHandler:
         self.optimization_level = trt_optimization_level
         self.debug = debug
         self.model_parent_path = model_parent_path
-        # clear previous tensorrt models
-        cleared_models = False
-        if os.path.exists(self.model_parent_path):
-            for model in os.listdir(self.model_parent_path):
-                
-                if not self.trt_path_appendix.lower() in model.lower() and "tensorrt" in model.lower():
-                    model_path = os.path.join(self.model_parent_path, model)
-                    # Model collections commonly use a models\TensorRT
-                    # directory. Cache cleanup must never treat that directory
-                    # as an obsolete engine file.
-                    if not os.path.isfile(model_path):
-                        continue
-                    try:
-                        os.remove(model_path)
-                        cleared_models = True
-                        log(f"Removed {model_path}")
-                    except Exception as e:
-                        log(f"Failed to remove {model_path}: {e}")
-            if cleared_models:
-                print("Cleared old TensorRT models...", file=sys.stderr)
-    
-    
 
     def grid_sample_decomp(self, exported_program):
         from torch_tensorrt.dynamo.conversion.impl.grid import GridSamplerInterpolationMode
@@ -205,7 +183,9 @@ class TorchTensorRTHandler:
             traced = torch.jit.trace(
                 trt_engine, tuple(example_inputs), check_trace=False
             )
-        torch.jit.save(traced, trt_engine_path)
+        # RIFE 缓存路径可能含中文，交给 Python 打开文件。
+        with open(trt_engine_path, "wb") as stream:
+            torch.jit.save(traced, stream)
         TorchUtils.clear_cache()
 
     def load_engine(self, trt_engine_name: str) -> torch.jit.ScriptModule:
@@ -214,5 +194,6 @@ class TorchTensorRTHandler:
         trt_engine_name += "_rgb48-tf32off-v1" + self.trt_path_appendix
         trt_engine_path = os.path.join(self.model_parent_path, trt_engine_name)
         print(f"Loading TensorRT engine from {trt_engine_path}.", file=sys.stderr)
-        return torch.jit.load(trt_engine_path).eval()
+        with open(trt_engine_path, "rb") as stream:
+            return torch.jit.load(stream).eval()
 

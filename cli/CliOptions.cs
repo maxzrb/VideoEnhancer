@@ -67,6 +67,7 @@ internal sealed class CliOptions
         public string UserScale = "";
         public string UserInputMultiple = "";
         public string UserBackends = "";
+        public string PrepareUpscaleEngine = "";
         public string PrepareInterpEngine = "";
         public string PrepareWidth = "1920";
         public string PrepareHeight = "1080";

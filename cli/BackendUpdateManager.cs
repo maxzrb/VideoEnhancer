@@ -52,6 +52,8 @@ internal static class BackendUpdateManager
     internal static string MarkerPath(string coreRoot) => Path.Combine(PythonRoot(coreRoot), MarkerFileName);
     internal static string StateRoot(string coreRoot) => Path.Combine(coreRoot, StateDirectoryName);
 
+    internal static string DownloadRoot(string coreRoot) => Path.Combine(StateRoot(coreRoot), "downloads");
+
     internal static BackendUpdateChannel ReadChannel(string json)
     {
         using var document = JsonDocument.Parse(json);

@@ -49,7 +49,17 @@ internal static class PortablePaths
 
         var temporaryRoot = Path.Combine(WorkRoot, "tmp");
         Directory.CreateDirectory(temporaryRoot);
-        Directory.CreateDirectory(CacheRoot);
+        // 只重定向子进程，避免推理库把配置和缓存写入真实用户目录。
+        var profile = Path.Combine(CacheRoot, "profile");
+        // aria2-next 启动时会先用已知文件夹 API 检查 USERPROFILE 下的默认子目录。
+        var local = Directory.CreateDirectory(Path.Combine(profile, "AppData", "Local"));
+        var roaming = Directory.CreateDirectory(Path.Combine(profile, "AppData", "Roaming"));
+        startInfo.Environment["USERPROFILE"] = profile;
+        startInfo.Environment["HOME"] = profile;
+        startInfo.Environment["LOCALAPPDATA"] = local.FullName;
+        startInfo.Environment["APPDATA"] = roaming.FullName;
+        startInfo.Environment["PYTHONNOUSERSITE"] = "1";
+        startInfo.Environment["TMPDIR"] = temporaryRoot;
 
         startInfo.Environment["TEMP"] = temporaryRoot;
         startInfo.Environment["TMP"] = temporaryRoot;
@@ -63,5 +73,24 @@ internal static class PortablePaths
         startInfo.Environment["NUMBA_CACHE_DIR"] = Path.Combine(CacheRoot, "numba");
         startInfo.Environment["MPLCONFIGDIR"] = Path.Combine(CacheRoot, "matplotlib");
         startInfo.Environment["PYTHONPYCACHEPREFIX"] = Path.Combine(CacheRoot, "pycache");
+    }
+}
+
+/// <summary>每个渲染阶段独占日志目录，兼容仍指定固定日志名的独立后端。</summary>
+internal sealed class RenderWorkspace : IDisposable
+{
+    internal string DirectoryPath { get; } = PortablePaths.CreateWorkDirectory("render");
+
+    public void Dispose()
+    {
+        try
+        {
+            File.Delete(Path.Combine(DirectoryPath, "ffmpeg_log.txt"));
+            Directory.Delete(DirectoryPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("[警告] 清理渲染工作目录失败：" + ex.Message);
+        }
     }
 }

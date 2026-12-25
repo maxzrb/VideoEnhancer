@@ -10,7 +10,7 @@
 `3FUI\Plugin\videoenhancer\videoenhancer.exe`，并在同级建立 `models`、`python`、`bin`
 三个便携核心目录；插件 DLL 单独保留在 `3FUI\Plugin` 根目录，3FUI 加载后会自动识别子目录 EXE。
 配置、缓存、临时文件和更新文件分别保存在同级的 `videoenhancer.plugin.json`、`cache`、`.work` 和 `.update` 中。
-普通运行不会向 AppData 写文件。插件首次启动时可迁移当前用户的旧版 AppData 配置。
+启动时只读取插件目录内的配置。需要导入旧版 AppData 配置时，请按手动安装包说明执行迁移命令。
 
 ## 构建（单文件）
 

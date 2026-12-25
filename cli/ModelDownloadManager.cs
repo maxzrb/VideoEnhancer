@@ -110,7 +110,7 @@ internal sealed class ModelDownloadManager
         if (category.Equals("Bin", StringComparison.OrdinalIgnoreCase) && File.Exists(destination))
         {
             // 同路径组件换包后，不能续传旧内容或复用旧的完整归档。
-            var partial = File.Exists(destination + ".aria2");
+            var partial = File.Exists(pending) || File.Exists(destination + ".aria2");
             var stale = partial
                 ? !File.Exists(pending) || File.ReadAllText(pending, Encoding.UTF8) != pendingIdentity
                 : !string.IsNullOrWhiteSpace(model.Sha256) && !ArchiveHashMatches(destination, model.Sha256);
@@ -167,9 +167,7 @@ internal sealed class ModelDownloadManager
             {
                 // 组件同一路径也可能更新，完成校验和解压后保存远端内容哈希。
                 DownloadCancellation.Check();
-                var normalizedPath = model.Path.Replace('\\', '/').ToUpperInvariant();
-                var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPath)));
-                var marker = Path.Combine(_coreRoot, "bin", ".downloads", key + ".installed");
+                var marker = ComponentMarkerPath(model.Path);
                 Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
                 File.WriteAllText(marker, model.Sha256, new UTF8Encoding(false));
             }
@@ -194,7 +192,7 @@ internal sealed class ModelDownloadManager
     {
         var normalized = requestedPath.Replace('\\', '/').TrimStart('/');
         if (IsRtxVideoRuntimeArchivePath(normalized))
-            return DeleteRtxVideoRuntime();
+            return DeleteRtxVideoRuntime(normalized);
 
         var slash = normalized.IndexOf('/');
         if (slash <= 0) return _fail("模型路径无效：" + normalized, 1);
@@ -226,7 +224,14 @@ internal sealed class ModelDownloadManager
         }
     }
 
-    private int DeleteRtxVideoRuntime()
+    private string ComponentMarkerPath(string path)
+    {
+        var normalized = path.Replace('\\', '/').ToUpperInvariant();
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+        return Path.Combine(_coreRoot, "bin", ".downloads", key + ".installed");
+    }
+
+    private int DeleteRtxVideoRuntime(string requestedPath)
     {
         var root = Path.GetFullPath(Path.Combine(_coreRoot, "bin", "rtx-video"));
         if (!Directory.Exists(root))
@@ -256,7 +261,19 @@ internal sealed class ModelDownloadManager
                     return _fail("RTX 运行组件目录包含符号链接或联接点，已拒绝卸载", 1);
             }
 
+            // 列表中的版本可能已经更新，旧版本的哈希标记由实际安装记录定位。
+            var versionFile = Path.Combine(root, ".installed-version");
+            var installed = File.Exists(versionFile) ? File.ReadAllText(versionFile).Trim() : "";
+            var markers = Path.Combine(_coreRoot, "bin", ".downloads");
+            if (Directory.Exists(markers) && File.GetAttributes(markers).HasFlag(FileAttributes.ReparsePoint))
+                return _fail("组件标记目录是符号链接或联接点，已拒绝卸载", 1);
             Directory.Delete(root, recursive: true);
+            if (Directory.Exists(markers))
+            {
+                File.Delete(ComponentMarkerPath(requestedPath));
+                if (IsRtxVideoRuntimeArchivePath(installed))
+                    File.Delete(ComponentMarkerPath(installed));
+            }
             Console.WriteLine("RTX_RUNTIME_DELETE_COMPLETE|Bin/rtx-video");
             return 0;
         }
@@ -367,6 +384,21 @@ internal sealed class ModelDownloadManager
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
+    private static bool IsPartialDownload(string path) =>
+        File.Exists(path + ".aria2") || File.Exists(path + ".part");
+
+    internal static void CleanInstalledBackendArchive(string archive)
+    {
+        try
+        {
+            if (!IsPartialDownload(archive)) File.Delete(archive);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("[警告] 后端更新已提交，可稍后重试清理归档：" + ex.Message);
+        }
+    }
+
     private void DeleteRtxVideoRuntimeArchives()
     {
         var root = Path.Combine(_coreRoot, "bin", "rtx-video");
@@ -378,6 +410,7 @@ internal sealed class ModelDownloadManager
         {
             try
             {
+                if (IsPartialDownload(archive)) continue;
                 File.Delete(archive);
                 Console.WriteLine("CLEAN_DELETED|" + archive);
             }
@@ -396,19 +429,29 @@ internal sealed class ModelDownloadManager
         long reclaimedBytes = 0;
         var failures = new List<string>();
 
+        // 与后端更新互斥，防止校验结束、尚未解压的文件被清走。
+        using var access = BackendActivity.Open(_coreRoot, updating: false);
         var candidates = new List<string>();
+        var downloads = BackendUpdateManager.DownloadRoot(_coreRoot);
+        if (Directory.Exists(downloads) && !File.GetAttributes(downloads).HasFlag(FileAttributes.ReparsePoint))
+            candidates.AddRange(Directory.EnumerateFiles(downloads));
         var modelsRoot = Path.Combine(_coreRoot, "models");
-        if (Directory.Exists(modelsRoot))
-            candidates.AddRange(Directory.EnumerateFiles(modelsRoot, "*", SearchOption.AllDirectories));
+        if (Directory.Exists(modelsRoot) && !File.GetAttributes(modelsRoot).HasFlag(FileAttributes.ReparsePoint))
+            candidates.AddRange(Directory.EnumerateFiles(modelsRoot, "*", new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = false
+            }));
         // Backend 下载包落在核心 python 目录的顶层；其子目录是运行时与后端源码，
         // 其中也包含 base_library.zip、测试数据 .gz 等不可删除的正常文件。
         var pythonRoot = Path.Combine(_coreRoot, "python");
-        if (Directory.Exists(pythonRoot))
+        if (Directory.Exists(pythonRoot) && !File.GetAttributes(pythonRoot).HasFlag(FileAttributes.ReparsePoint))
             candidates.AddRange(Directory.EnumerateFiles(pythonRoot, "*", SearchOption.TopDirectoryOnly));
         // RTX runtime 使用日期版本归档，解压后不再需要；只扫描专用目录顶层，
         // 不触碰 bin 中 FFmpeg、mkvtoolnix 等其他运行组件。
         var rtxVideoRoot = Path.Combine(_coreRoot, "bin", "rtx-video");
-        if (Directory.Exists(rtxVideoRoot))
+        if (Directory.Exists(rtxVideoRoot) && !File.GetAttributes(rtxVideoRoot).HasFlag(FileAttributes.ReparsePoint))
             candidates.AddRange(Directory.EnumerateFiles(
                 rtxVideoRoot,
                 "RTXVideoRuntime_*.7z",
@@ -419,6 +462,8 @@ internal sealed class ModelDownloadManager
             try
             {
                 var full = Path.GetFullPath(file);
+                if (IsPartialDownload(full) || File.Exists(full + ".pending")
+                    || File.GetAttributes(full).HasFlag(FileAttributes.ReparsePoint)) continue;
                 var length = new FileInfo(full).Length;
                 File.Delete(full);
                 reclaimedBytes += length;

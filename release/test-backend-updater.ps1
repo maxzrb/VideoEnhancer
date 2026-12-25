@@ -150,6 +150,9 @@ try {
     $marker = Get-Content -Raw -Encoding UTF8 (Join-Path $successPython '.videoenhancer-backend.json') | ConvertFrom-Json
     Assert-True ($marker.version -eq 'target-2') '版本标记未提交'
 
+    Assert-True ((Test-Path -LiteralPath $successPatch) -and
+        -not (Test-Path -LiteralPath (Join-Path $successCore '.videoenhancer-backend-update/downloads/patch.7z'))) '提交增量后只清理下载副本'
+
     # 场景 2：用户改过旧文件时必须因 SHA 冲突停止，不能覆盖。
     $conflict = Join-Path $testRoot 'conflict'
     $conflictCore = Join-Path $conflict 'core'
@@ -256,6 +259,9 @@ try {
     $fullMarker = Get-Content -Raw -Encoding UTF8 (Join-Path $fullPython '.videoenhancer-backend.json') | ConvertFrom-Json
     Assert-True ($fullMarker.version -eq 'full-2') '完整后端版本标记错误'
 
+    Assert-True ((Test-Path -LiteralPath $fullArchive) -and
+        -not (Test-Path -LiteralPath (Join-Path $fullCore '.videoenhancer-backend-update/downloads/full.7z'))) '提交完整包后只清理下载副本'
+
     # 场景 6：旧 CLI 已经自修补过部分文件时，新补丁应跳过相同目标内容并补写版本标记。
     $partial = Join-Path $testRoot 'partial'
     $partialCore = Join-Path $partial 'core'
@@ -316,6 +322,8 @@ try {
     Assert-True ((Get-Content -Raw -Encoding UTF8 (Join-Path $aheadPython 'backend\rve-backend.py')) -eq 'final-file') '后续目标文件被错误改写'
     $aheadMarker = Get-Content -Raw -Encoding UTF8 (Join-Path $aheadPython '.videoenhancer-backend.json') | ConvertFrom-Json
     Assert-True ($aheadMarker.version -eq 'ahead-3') '后续目标文件未推进到最终版本标记'
+
+    Assert-True (@(Get-ChildItem -LiteralPath (Join-Path $aheadCore '.videoenhancer-backend-update/downloads') -File).Count -eq 0) '补丁链不应留下已提交的归档'
 
     # 场景 8：无版本标记且哨兵误判为后一版时，应自动向前展开补丁并重试。
     $backtrack = Join-Path $testRoot 'backtrack'
@@ -405,6 +413,8 @@ try {
     # 场景 10：更新持锁期间拒绝新任务，解除占用后原增量正常重试。
     $writer = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     try {
+        $busy = & $script:activeExe --clean-download-archives 2>&1
+        Assert-True ($LASTEXITCODE -ne 0 -and ($busy -join '').Contains('BACKEND_BUSY|')) '更新期间不能清理待解压的归档'
         $busy = & $script:activeExe --list-user-models --json 2>&1
         Assert-True ($LASTEXITCODE -ne 0 -and ($busy -join "`n").Contains('BACKEND_BUSY|')) '更新期间不能启动后端任务'
         $busy = & $script:activeExe --update-backend --force-backend-full --backend-channel $fullChannelPath 2>&1
@@ -416,7 +426,52 @@ try {
     $exitCode = Invoke-VideoEnhancer @('--update-backend', '--backend-channel', $channelPath)
     Assert-True ($exitCode -eq 0) '释放后端锁后应能重试原增量'
 
-    Write-Output 'BACKEND_UPDATER_TESTS_PASS|10'
+    # 场景 11：仅清理已下载的归档，保留断点、子目录和运行库。
+    $cleanup = Join-Path $testRoot 'cleanup'
+    Use-CoreRoot $cleanup
+    $downloads = Join-Path $cleanup '.videoenhancer-backend-update/downloads'
+    $keep = @('part.7z', 'part.7z.part', 'aria.zip', 'aria.zip.aria2', 'notes.txt', 'child/archive.7z')
+    foreach ($name in $keep) { Write-TestText (Join-Path $downloads $name) 'keep' }
+    Write-TestText (Join-Path $downloads 'done.7z') 'abc'
+    Write-TestText (Join-Path $cleanup 'python/Lib/base_library.zip') 'keep'
+    Write-TestText (Join-Path $cleanup 'models/RIFE.7z') 'keep'
+    Write-TestText (Join-Path $cleanup 'models/RIFE.7z.pending') 'keep'
+    $result = & $script:activeExe --clean-download-archives
+    Assert-True ($LASTEXITCODE -eq 0 -and $result -contains 'CLEAN_COMPLETE|1|3') '已完成归档的数量或字节数错误'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $downloads 'done.7z'))) '已完成的下载包未清理'
+    foreach ($name in $keep) { Assert-True (Test-Path -LiteralPath (Join-Path $downloads $name)) "误清理了 $name" }
+    Assert-True (Test-Path -LiteralPath (Join-Path $cleanup 'python/Lib/base_library.zip')) '误清理了运行库'
+    Assert-True (Test-Path -LiteralPath (Join-Path $cleanup 'models/RIFE.7z')) '误清理了正在安装的模型'
+
+    # 场景 12：用新版列表卸载旧 RTX 组件，只移除相应标记。
+    $installed = 'Bin/rtx-video/RTXVideoRuntime_20261201.7z'
+    $requested = 'Bin/rtx-video/RTXVideoRuntime_20261202.7z'
+    Write-TestText (Join-Path $cleanup 'bin/rtx-video/.installed-version') $installed
+    $markers = @{}
+    foreach ($name in @($installed, $requested, 'Bin/ffmpeg.7z')) {
+        $bytes = $utf8NoBom.GetBytes($name.ToUpperInvariant())
+        $key = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+        $markers[$name] = Join-Path $cleanup "bin/.downloads/$key.installed"
+        Write-TestText $markers[$name] 'hash'
+    }
+    $exitCode = Invoke-VideoEnhancer @('--delete-download-model', $requested)
+    Assert-True ($exitCode -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $cleanup 'bin/rtx-video'))) 'RTX 卸载失败'
+    Assert-True (-not (Test-Path -LiteralPath $markers[$installed]) -and -not (Test-Path -LiteralPath $markers[$requested])) 'RTX 安装标记残留'
+    Assert-True (Test-Path -LiteralPath $markers['Bin/ffmpeg.7z']) '误清理了其他组件的标记'
+
+    # 场景 13：下载校验失败时保留归档，并限制下载日志大小。
+    $log = Join-Path $cleanup 'logs/downloads.log'
+    Write-TestText $log ('x' * 2MB)
+    $badArchive = Join-Path $testRoot 'bad.7z'
+    Write-TestText $badArchive 'bad'
+    $fullChannel.full.path = 'bad.7z'
+    $badChannelPath = Join-Path $testRoot 'bad-channel.json'
+    Write-TestText $badChannelPath ($fullChannel | ConvertTo-Json -Depth 5)
+    $result = & $script:activeExe --update-backend --force-backend-full --backend-channel $badChannelPath 2>&1
+    Assert-True ($LASTEXITCODE -ne 0 -and (Test-Path -LiteralPath (Join-Path $downloads 'bad.7z'))) '失败更新应保留下载副本'
+    Assert-True ((Get-Item -LiteralPath $log).Length -le 2MB -and (Get-Content -Encoding UTF8 -Raw $log).Contains('后端更新')) '下载日志应截断并保留新错误'
+
+    Write-Output 'BACKEND_UPDATER_TESTS_PASS|13'
 }
 finally {
     $resolvedTestRoot = [System.IO.Path]::GetFullPath($testRoot)

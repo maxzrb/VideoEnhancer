@@ -37,11 +37,23 @@ class UserModelImportContractTests(unittest.TestCase):
         source = read_plugin_panel_sources()
         self.assertIn("ModernContextMenu.ModernMenuItem", source)
         self.assertIn(".SubMenu = submenu", source)
-        expected = ["超分工作台", "实时预览", "模型下载", "模型转换", "模型导入", "分段超分", "右键超分", "使用教程"]
-        positions = [source.index(f'ModernTab("{name}")') for name in expected]
+        expected = ["超分参数", "补帧参数", "HDR 映射", "实时预览", "图片超分", "分段超分",
+                    "模型下载", "模型转换", "模型导入", "右键超分", "使用教程"]
+        positions = [source.index(f'AddNavPage("{name}",') for name in expected]
         self.assertEqual(positions, sorted(positions))
-        self.assertNotIn('ModernTab("对比工具")', source)
-        self.assertNotIn('ModernTab("模型指南")', source)
+        self.assertNotIn('AddNavPage("对比工具",', source)
+        self.assertNotIn('AddNavPage("模型指南",', source)
+
+    def test_config_and_tutorial_use_only_portable_paths(self):
+        config = (PLUGIN / "PluginConfig.vb").read_text(encoding="utf-8-sig")
+        tutorial = (PLUGIN / "Pages" / "PluginPanel.TutorialPage.vb").read_text(encoding="utf-8-sig")
+        self.assertIn('Path.Combine(ApplicationRoot, "videoenhancer.plugin.json")', config)
+        self.assertIn("File.ReadAllText(ConfigPath)", config)
+        self.assertIn('Path.Combine(PortableRuntime.CacheRoot, "TutorialImages")', tutorial)
+        for source in (config, tutorial):
+            self.assertNotIn("SpecialFolder.", source)
+            self.assertNotIn("GetEnvironmentVariable(", source)
+            self.assertNotIn("loadedLegacyConfig", source)
 
     def test_segmented_page_and_shell_per_item_delete_are_wired(self):
         panel = read_plugin_panel_sources()
@@ -66,17 +78,14 @@ class UserModelImportContractTests(unittest.TestCase):
         self.assertIn("StartSeconds As Double", config)
         self.assertIn("TargetWidth As Integer", config)
         self.assertIn("AllowMixedModelBackends As Boolean = False", config)
-        self.assertIn("If File.Exists(sourcePath) Then", config)
-        self.assertIn("loadedLegacyConfig", config)
-        self.assertIn("SpecialFolder.LocalApplicationData", config)
         self.assertIn("测试功能：跨模型后端混用", segmented)
         self.assertIn("SegmentBoundaryColumnWidth As Single = 128.0F", segmented)
         self.assertIn("SegmentTargetSizeColumnWidth As Single = 96.0F", segmented)
         self.assertGreaterEqual(segmented.count("CreateSegmentGridPanel()"), 3)
-        self.assertIn("Dim videoRow As New ModernHorizontalPanel(-1.0F, CSng(UiColumnGap), 132.0F)", segmented)
-        self.assertIn("_btnSegmentRefresh.SetBounds(0, refreshField.ScaleY(UiFieldEditorTop), refreshField.ClientSize.Width", segmented)
-        self.assertIn("refreshField.ScaleY(UiControlHeight)", segmented)
-        self.assertIn('CreateOfficialField("视频", _cmbSegmentVideo, 0)', segmented)
+        self.assertIn("Dim videoRow = CreateModuleRow(", segmented)
+        self.assertIn("videoRow.AddColumn(_cmbSegmentVideo, 0)", segmented)
+        self.assertIn("videoRow.AddColumn(_btnSegmentRefresh, 2)", segmented)
+        self.assertIn("_btnSegmentRefresh.Anchor = AnchorStyles.None", segmented)
         self.assertIn("_switchSegmented.Anchor = AnchorStyles.None", segmented)
         self.assertIn("_switchMixedSegmentBackends.Anchor = AnchorStyles.None", segmented)
         self.assertNotIn("_switchSegmented.Margin = New Padding(0, 16, 0, 0)", segmented)
@@ -109,7 +118,9 @@ class UserModelImportContractTests(unittest.TestCase):
         self.assertIn("internal static string CoreRoot", portable_paths)
         self.assertNotIn('"videoenhancer.ini"', portable_paths)
         self.assertNotIn('"core-path"', portable_paths)
-        self.assertNotIn("ResolveCoreRoot", portable_paths)
+        self.assertIn('directory.Name.Equals(".queue"', portable_paths)
+        self.assertIn('Path.GetFileName(Environment.ProcessPath), "ffmpeg.exe"', portable_paths)
+        self.assertIn('Path.Combine(CoreRoot, ".work")', portable_paths)
 
     def test_import_page_lists_models_and_exposes_capability_editor(self):
         source = read_plugin_panel_sources()
@@ -123,7 +134,8 @@ class UserModelImportContractTests(unittest.TestCase):
         self.assertIn('"--update-user-model"', source)
         self.assertIn('"--delete-user-model"', source)
         self.assertIn('_btnImportModel.Text = "预检并导入模型"', source)
-        self.assertIn("_btnImportModel.Dock = DockStyle.Right", source)
+        self.assertIn("_btnImportModel.Dock = DockStyle.None", source)
+        self.assertIn("actionRow.AddColumn(_btnImportModel, 2)", source)
         self.assertIn("ConfigureOfficialImportButton(_btnImportModel, UiSuccess)", source)
         self.assertIn("button.AnimationDuration = 0", source)
         self.assertIn("button.BackColor1 = Color.FromArgb(40, 220, 220, 220)", source)
@@ -172,7 +184,7 @@ class UserModelImportContractTests(unittest.TestCase):
     def test_each_plugin_page_has_own_runtime_source(self):
         project = (PLUGIN / "VideoEnhancerPlugin.vbproj").read_text(encoding="utf-8")
         runtime_pages = {
-            "PluginPanel.UpscalePage.vb": "BuildOfficialUpscalePage",
+            "PluginPanel.UpscalePage.vb": "BuildOfficialWorkbenchPages",
             "PluginPanel.PreviewPage.vb": "BuildOfficialPreviewPage",
             "PluginPanel.ImagePage.vb": "BuildOfficialImagePage",
             "PluginPanel.ModelDownloadPage.vb": "BuildOfficialModelDownloadPage",
@@ -192,7 +204,7 @@ class UserModelImportContractTests(unittest.TestCase):
         self.assertNotIn("Visual Studio designer pages", project)
         # 宿主改为运行时适配；编译只引用 LakeUI，渲染库仍由宿主提供。
         self.assertNotIn('<Reference Include="FFmpegFreeUI">', project)
-        self.assertIn('<PackageReference Include="LakeUI" Version="5.110.0"', project)
+        self.assertIn('<PackageReference Include="LakeUI" Version="5.606.0"', project)
         self.assertIn('ExcludeAssets="runtime"', project)
         self.assertNotIn("layoutOnly", panel)
         self.assertNotIn("AttachDesignerPage", panel)

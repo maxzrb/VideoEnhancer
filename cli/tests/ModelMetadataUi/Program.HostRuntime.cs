@@ -79,6 +79,30 @@ partial class Program
                   (string)SharedCall(plugin.GetType("videoenhancer.StopControl")!, "ExtractStopShm", task) == "stop-id",
                   "暂停和停止共享内存名称仍从任务命令行解析");
 
+            var stop = plugin.GetType("videoenhancer.StopControl")!;
+            var pluginDir = Path.GetDirectoryName(plugin.Location)!;
+            var outputDir = Directory.CreateDirectory(Path.Combine(pluginDir, "..", "stop-" + Guid.NewGuid().ToString("N")));
+            var output = Path.Combine(outputDir.FullName, "外部输出.mp4");
+            var neighbor = output + ".videoenhancer-stop-ok";
+            var marker = Path.Combine(pluginDir, "videoenhancer", ".work",
+                "A71D51EE1E30D90C7031F7CD2F5953AF4F46F0E0CF84513FD8BA8124CDB82F50.videoenhancer-stop-ok");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(marker)!);
+                File.WriteAllText(marker, "旧任务");
+                File.WriteAllText(neighbor, "用户文件");
+                native.输出文件 = output;
+                SharedCall(stop, "PreserveOutputPath", task, "stop-id");
+                Check(!File.Exists(marker) && File.ReadAllText(neighbor) == "用户文件",
+                      "停止任务只清除插件工作目录中该任务的标记，保留输出旁的同名文件");
+            }
+            finally
+            {
+                File.Delete(marker);
+                File.Delete(neighbor);
+                outputDir.Delete();
+            }
+
             FFmpegFreeUI.编码队列_v6.Task.进度 = null!;
             Check(Get(task, "进度") == null, "缺少进度对象保持空值");
             FFmpegFreeUI.编码队列_v6.Task.进度 = new FFmpegFreeUI.NativeProgress();

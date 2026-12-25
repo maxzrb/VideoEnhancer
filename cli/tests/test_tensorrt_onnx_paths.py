@@ -105,8 +105,7 @@ class OnnxUnicodePathGpuTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "中文 目录" / "超分 模型.onnx"
             source.parent.mkdir()
-            # 输出使用 ASCII 文件名，单独验证 ONNX 输入路径，避免混入 RVE 加载器的路径问题。
-            output = Path(folder) / "unicode-input.engine"
+            output = Path(folder) / "超分 模型.engine"
             graph = helper.make_graph(
                 [helper.make_node("Resize", ["input", "", "scales"], ["output"],
                                   mode="nearest", coordinate_transformation_mode="asymmetric",

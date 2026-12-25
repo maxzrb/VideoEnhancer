@@ -3,7 +3,7 @@ import sys
 from abc import ABC, abstractmethod
 import os
 import subprocess
-import queue
+import tempfile
 import time
 import cv2
 import numpy as np
@@ -172,7 +172,7 @@ class FFmpegWrite(Buffer):
         color_primaries: str = None,
         color_transfer: str = None,
         ffmpeg_path: str = "./bin/ffmpeg",
-        ffmpeg_log_file: str = "ffmpeg_log.txt",
+        ffmpeg_log_file: str = None,
     ):
         self.inputFile = inputFile
         self.outputFile = outputFile
@@ -211,13 +211,22 @@ class FFmpegWrite(Buffer):
         self.color_primaries = color_primaries
         self.color_transfer = color_transfer
         self.ffmpeg_path = ffmpeg_path
-        self.ffmpeg_log_file = ffmpeg_log_file
         self.outputFPS = (
             (self.fps * self.interpolateFactor)
             if not self.slowmo_mode
             else self.fps
         )
-        self.ffmpeg_log = open(self.ffmpeg_log_file, "w", encoding='utf-8')
+        # RenderVideo 也会显式传入工作目录下的默认文件名。临时日志随句柄关闭删除。
+        work_dir = os.environ.get("VIDEOENHANCER_WORK_DIR")
+        if ffmpeg_log_file is None or (work_dir and os.path.abspath(ffmpeg_log_file) ==
+                                       os.path.join(work_dir, "ffmpeg_log.txt")):
+            self.ffmpeg_log = tempfile.TemporaryFile(
+                mode="w+", encoding="utf-8", errors="replace", dir=work_dir,
+                prefix=f"ffmpeg-{os.getpid()}-", suffix=".log",
+            )
+        else:
+            self.ffmpeg_log = open(ffmpeg_log_file, "w+", encoding="utf-8", errors="replace")
+        self.ffmpeg_log_file = self.ffmpeg_log.name
         try:
             command = self.command()
             log("\nFFMPEG WRITE COMMAND: " + str(command) + "\n")
@@ -232,7 +241,6 @@ class FFmpegWrite(Buffer):
         except Exception as e:
             log(f"FFmpeg 编码初始化失败：{e}")
             self.onErroredExit()
-
 
     def command(self):
         if self.mpv_output:
@@ -466,47 +474,36 @@ class FFmpegWrite(Buffer):
         self.writeQueue.put(frame)
 
     def write_out_frames(self):
-        log("Rendering")
-        self.startTime = time.time()
-
-        exit_code: int = 0
         try:
-            while True:
-                frame = self.writeQueue.get()
-                if frame is None:
-                    break
-                
-                self.writeProcess.stdin.buffer.write(frame)
-
-            self.writeProcess.stdin.close()
-            self.writeProcess.wait()
-            exit_code = self.writeProcess.returncode
+            log("Rendering")
+            self.startTime = time.time()
+            try:
+                while True:
+                    frame = self.writeQueue.get()
+                    if frame is None:
+                        break
+                    self.writeProcess.stdin.buffer.write(frame)
+                self.writeProcess.stdin.close()
+                self.writeProcess.wait()
+            except Exception as e:
+                log(str(e))
+                self.onErroredExit()
+                return
 
             renderTime = time.time() - self.startTime
             log(f"\nTime to complete render: {round(renderTime, 2)}")
-            
-        except Exception as e:
-            log(str(e))
-            self.onErroredExit()
-
-        if exit_code != 0:
-            self.onErroredExit()
-            return
-        
-        
+            if self.writeProcess.returncode != 0:
+                self.onErroredExit()
+        finally:
+            self.ffmpeg_log.close()
 
     def onErroredExit(self):
         log("FFmpeg failed to render the video.")
         try:
-            with open(self.ffmpeg_log_file, "r") as f:
-                log("FULL FFMPEG LOG:")
-                for line in f.readlines():
-                    log(line)
-
-            with open(self.ffmpeg_log_file, "r") as f:
-                for line in f.readlines():
-                    if f"[{self.outputFileExtension}" in line:
-                        log(line)
+            self.ffmpeg_log.seek(0)
+            log("FULL FFMPEG LOG:")
+            for line in self.ffmpeg_log:
+                log(line)
 
             if self.video_encoder.getPresetTag() == "x264_vulkan":
                 log("Vulkan encode failed, try restarting the render.")
@@ -516,12 +513,12 @@ class FFmpegWrite(Buffer):
         except Exception as e:
             print("Failed to read FFmpeg log file.")
             print(str(e))
+        finally:
+            # os._exit 会跳过调用方的 finally，退出前先释放日志。
+            self.ffmpeg_log.close()
 
         time.sleep(1)
         os._exit(1)
-
-    def __del__(self):
-        self.ffmpeg_log.close()
 
 class MPVOutput:
     def __init__(self, FFMpegWrite: FFmpegWrite, width, height,fps, outputFrameChunkSize):

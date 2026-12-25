@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -54,7 +55,8 @@ class SchedulerTests(unittest.TestCase):
             (root / "runtime/videoenhancer.exe").write_bytes(b"scheduler-probe")
             MATRIX.write_json(root / "candidate.json", {"exe_sha256": hashlib.sha256(b"scheduler-probe").hexdigest()})
             args = ["matrix", "--root", str(root), "--jobs", "5"]
-            with patch.object(sys, "argv", args), patch.object(MATRIX, "plan", return_value=(cases, {})), \
+            # 调度器会重定向临时目录，退出后要恢复环境，避免后续 GPU 测试使用已删除的目录。
+            with patch.dict(os.environ), patch.object(sys, "argv", args), patch.object(MATRIX, "plan", return_value=(cases, {})), \
                  patch.object(MATRIX, "execute", side_effect=execute), contextlib.redirect_stdout(io.StringIO()):
                 MATRIX.main()
             rows = [json.loads(line) for line in (root / "results.jsonl").read_text(encoding="utf-8").splitlines()]

@@ -4,8 +4,8 @@ Imports System.Diagnostics
 Imports System.Runtime.InteropServices
 
 Namespace videoenhancer
-    ' 下载进程与宿主共用作业对象；宿主退出或页面销毁时，下载器及其子进程一起结束。
-    Friend NotInheritable Class DownloadProcessLifetime
+    ' 面板拥有作业对象，关闭面板或退出宿主时回收下载、模型转换及其子进程。
+    Friend NotInheritable Class PanelProcessLifetime
         Implements IDisposable
 
         Private Const JobObjectExtendedLimitInformation As Integer = 9
@@ -64,9 +64,9 @@ Namespace videoenhancer
         Private Shared Function CloseHandle(handle As IntPtr) As Boolean
         End Function
 
-        Friend Sub Register(process As Process)
+        Friend Sub Start(process As Process)
             SyncLock _gate
-                If _disposed Then Throw New ObjectDisposedException(NameOf(DownloadProcessLifetime))
+                If _disposed Then Throw New ObjectDisposedException(NameOf(PanelProcessLifetime))
                 If _job = IntPtr.Zero Then
                     Dim job = CreateJobObject(IntPtr.Zero, Nothing)
                     If job = IntPtr.Zero Then Throw New Win32Exception(Marshal.GetLastWin32Error())
@@ -80,9 +80,20 @@ Namespace videoenhancer
                     End If
                     _job = job
                 End If
-                If Not AssignProcessToJobObject(_job, process.Handle) Then
-                    Throw New Win32Exception(Marshal.GetLastWin32Error())
-                End If
+                If Not process.Start() Then Throw New InvalidOperationException("无法启动子进程")
+                Try
+                    If Not AssignProcessToJobObject(_job, process.Handle) Then
+                        Dim code = Marshal.GetLastWin32Error()
+                        If Not process.HasExited Then Throw New Win32Exception(code)
+                    End If
+                Catch
+                    Try
+                        process.Kill(entireProcessTree:=True)
+                    Catch ex As InvalidOperationException
+                        ' 进程已经自行退出。
+                    End Try
+                    Throw
+                End Try
             End SyncLock
         End Sub
 

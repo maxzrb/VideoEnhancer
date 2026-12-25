@@ -45,7 +45,16 @@ Namespace videoenhancer
 
             Dim temporaryRoot = Path.Combine(WorkRoot, "tmp")
             Directory.CreateDirectory(temporaryRoot)
-            Directory.CreateDirectory(CacheRoot)
+            ' 只修改子进程环境，3FUI 和其他插件仍使用宿主自己的配置。
+            Dim profile = Path.Combine(CacheRoot, "profile")
+            Dim local = Directory.CreateDirectory(Path.Combine(profile, "AppData", "Local"))
+            Dim roaming = Directory.CreateDirectory(Path.Combine(profile, "AppData", "Roaming"))
+            startInfo.Environment("USERPROFILE") = profile
+            startInfo.Environment("HOME") = profile
+            startInfo.Environment("LOCALAPPDATA") = local.FullName
+            startInfo.Environment("APPDATA") = roaming.FullName
+            startInfo.Environment("PYTHONNOUSERSITE") = "1"
+            startInfo.Environment("TMPDIR") = temporaryRoot
 
             startInfo.Environment("TEMP") = temporaryRoot
             startInfo.Environment("TMP") = temporaryRoot

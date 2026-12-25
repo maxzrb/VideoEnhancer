@@ -629,7 +629,7 @@ Namespace videoenhancer
                         Dim workingArea = Screen.FromControl(dialog).WorkingArea
                         Dim chromeHeight = CInt(Math.Round((chrome.CaptionHeight + chrome.BorderSize * 2) * CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(dialog))))
                         dialog.ClientSize = New Size(Math.Min(grid.ScaleX(820), workingArea.Width - grid.ScaleX(16)),
-                            Math.Min(grid.Height + Math.Max(chromeHeight, dialog.Padding.Vertical), workingArea.Height - grid.ScaleY(16)))
+                            Math.Min(DirectCast(grid, Control).Height + Math.Max(chromeHeight, dialog.Padding.Vertical), workingArea.Height - grid.ScaleY(16)))
                     End Sub
                 fitDialog()
                 AddHandler dialog.DpiChanged, Sub(sender, args) dialog.BeginInvoke(fitDialog)
@@ -676,6 +676,7 @@ Namespace videoenhancer
         Private Sub OnPickImportFile(sender As Object, e As EventArgs)
             If _modelImportBusy Then Return
             Using dialog As New OpenFileDialog With {
+                .AddToRecent = False, .RestoreDirectory = True,
                 .Title = "选择要预检并导入的模型",
                 .Filter = "支持的模型|*.pth;*.pt;*.pkl;*.ckpt;*.safetensors;*.onnx;*.param;*.bin;*.zip;*.7z;*.rar;*.tar;*.gz;*.xz;*.zst|所有文件|*.*",
                 .CheckFileExists = True,
@@ -687,7 +688,7 @@ Namespace videoenhancer
 
         Private Sub OnPickImportFolder(sender As Object, e As EventArgs)
             If _modelImportBusy Then Return
-            Using dialog As New FolderBrowserDialog With {.Description = "选择模型文件夹或 NCNN param/bin 目录"}
+            Using dialog As New FolderBrowserDialog With {.AddToRecent = False, .Description = "选择模型文件夹或 NCNN param/bin 目录"}
                 If dialog.ShowDialog(Me) = DialogResult.OK Then SetImportSource(dialog.SelectedPath)
             End Using
         End Sub

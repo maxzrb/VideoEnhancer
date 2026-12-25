@@ -63,10 +63,15 @@ try {
     Assert-Test ($result.Code -eq 0 -and (Get-FileHash -LiteralPath $public).Hash -eq $expected -and $result.Text.Contains('DOWNLOAD_COMPLETE|')) '真实 aria2 公共下载及内容哈希'
 
     $resumed = Join-Path $testRoot 'resume.bin'
-    [IO.File]::WriteAllBytes($resumed, [byte[]]$fixture[0..131071])
+    $result = Invoke-Cli @('--download-url',"$url/resume",'--download-output',$resumed)
+    Assert-Test ($result.Code -ne 0 -and [IO.File]::Exists($resumed) -and (Get-Item -LiteralPath $resumed).Length -eq 65536) '真实 aria2 下载中断并保留前 64 KiB'
+    $beforeRetry = @(Get-Content -LiteralPath $trace -Encoding UTF8).Count
+    [IO.File]::WriteAllText("$trace.resume", 'ready')
     $result = Invoke-Cli @('--download-url',"$url/resume",'--download-output',$resumed)
     $requests = @(Get-Content -LiteralPath $trace -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
-    Assert-Test ($result.Code -eq 0 -and (Get-FileHash -LiteralPath $resumed).Hash -eq $expected -and @($requests | Where-Object { $_.path -eq '/resume' -and $_.range -match '^bytes=131072-\d*$' }).Count -gt 0) '真实 aria2 断点续传发送正确 Range'
+    $firstRetry = $requests[$beforeRetry]
+    Assert-Test ($result.Code -eq 0 -and (Get-FileHash -LiteralPath $resumed).Hash -eq $expected -and
+        $firstRetry.path -eq '/resume' -and $firstRetry.range -match '^bytes=65536-\d*$') '真实 aria2 重试从断点开始且完整文件哈希正确'
 
     $retried = Join-Path $testRoot 'retry.bin'
     $result = Invoke-Cli @('--download-url',"$url/retry",'--download-output',$retried)
@@ -102,7 +107,20 @@ public static class PrivateDownloadProbe {
     $code = [PrivateDownloadProbe]::Download($assembly,$testRoot,'fixture-token',"$url/redirect",$redirected)
     Assert-Test ($code -ne 0 -and -not [IO.File]::Exists($redirected)) '认证下载拒绝自动重定向'
 
-    $result = Invoke-Cli @('--update-backend','--force-backend-full','--backend-channel',"$url/sha-channel.json")
+    $backendArgs = @('--update-backend','--force-backend-full','--backend-channel',"$url/sha-channel.json")
+    $archive = Join-Path $testRoot '.videoenhancer-backend-update/downloads/bad.7z'
+    $result = Invoke-Cli $backendArgs
+    Assert-Test ($result.Code -ne 0 -and -not [IO.File]::Exists($archive) -and
+        (Get-Item -LiteralPath "$archive.part").Length -eq 65536) '后端下载中断时只保留 .part'
+    $result = Invoke-Cli @('--clean-download-archives')
+    Assert-Test ($result.Code -eq 0 -and (Get-Item -LiteralPath "$archive.part").Length -eq 65536) '清理归档保留后端断点'
+    $beforeRetry = @(Get-Content -LiteralPath $trace -Encoding UTF8).Count
+    [IO.File]::WriteAllText("$trace.bad.7z", 'ready')
+    $result = Invoke-Cli $backendArgs
+    $requests = @(Get-Content -LiteralPath $trace -Encoding UTF8 | Select-Object -Skip $beforeRetry |
+        ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.path -eq '/bad.7z' })
+    Assert-Test ($requests[0].range -match '^bytes=65536-\d*$' -and -not [IO.File]::Exists("$archive.part") -and
+        (Get-FileHash -LiteralPath $archive).Hash -eq $expected) '后端从断点恢复并生成完整归档'
     Assert-Test ($result.Code -ne 0 -and $result.Text.Contains('SHA256') -and -not $result.Text.Contains('BACKEND_UPDATE_COMPLETE|') -and -not [IO.Directory]::Exists((Join-Path $testRoot 'python'))) '真实后端下载哈希错误阻止解压安装'
     Write-Host "DOWNLOAD_INTEGRATION_PASS|$script:checked|$testRoot"
 } finally {

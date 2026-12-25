@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -34,6 +35,34 @@ internal static class RveHighBitDepthSupport
                 throw new FileNotFoundException("独立高位深后端不完整，现有脚本未改动：" + file);
     }
 
+    // 独立后端的文件哈希参与增量更新。只在当前进程中替换带旧清理逻辑的模块。
+    internal static bool UseSafeTensorRtHandler(ProcessStartInfo start, string version)
+    {
+        var backend = Path.Combine(PortablePaths.CoreRoot, "python", "backend");
+        const string relative = "src/pytorch/TensorRTHandler.py";
+        var handler = Path.Combine(backend, relative);
+        if (!File.Exists(handler) || !File.ReadAllText(handler).Contains("os.remove(model_path)", StringComparison.Ordinal))
+            return false;
+
+        var assembly = Assembly.GetExecutingAssembly();
+        var resource = assembly.GetManifestResourceNames().Single(name =>
+            name.Replace('\\', '/') == ResourcePrefix + relative);
+        var directory = Path.Combine(PortablePaths.EmbeddedToolsRoot(version), "pytorch");
+        InstallModule(assembly, resource, Path.Combine(directory, "TensorRTHandler.py"));
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("""
+            import runpy, sys
+            sys.path.insert(0, sys.argv[1])
+            import src.pytorch
+            src.pytorch.__path__.insert(0, sys.argv[2])
+            sys.argv = sys.argv[3:]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+            """);
+        start.ArgumentList.Add(backend);
+        start.ArgumentList.Add(directory);
+        return true;
+    }
+
     internal static void Install(string backendDirectory)
     {
         if (!File.Exists(Path.Combine(backendDirectory, "rve-backend.py"))) return;
@@ -51,19 +80,31 @@ internal static class RveHighBitDepthSupport
         {
             var relative = resourceName[ResourcePrefix.Length..].Replace('\\', '/');
             var destination = Path.Combine(backendDirectory, relative.Replace('/', Path.DirectorySeparatorChar));
-            using var resource = assembly.GetManifestResourceStream(resourceName)!;
-            if (File.Exists(destination))
-            {
-                using var existing = File.OpenRead(destination);
-                var matches = SHA256.HashData(resource).AsSpan().SequenceEqual(SHA256.HashData(existing));
-                resource.Position = 0;
-                if (matches) continue;
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            // 完整写入临时文件后再替换，写入失败时不截断原脚本。
-            var staged = destination + ".rgb48-new";
+            InstallModule(assembly, resourceName, destination);
+        }
+    }
+
+    internal static void InstallModule(Assembly assembly, string resourceName, string destination)
+    {
+        using var resource = assembly.GetManifestResourceStream(resourceName)
+            ?? throw new InvalidOperationException("内置工具资源不存在：" + resourceName);
+        if (File.Exists(destination))
+        {
+            using var existing = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            var matches = SHA256.HashData(resource).AsSpan().SequenceEqual(SHA256.HashData(existing));
+            if (matches) return;
+            resource.Position = 0;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var staged = destination + ".rgb48-" + Guid.NewGuid().ToString("N");
+        try
+        {
             using (var output = File.Create(staged)) resource.CopyTo(output);
             File.Move(staged, destination, true);
+        }
+        finally
+        {
+            File.Delete(staged);
         }
     }
 }

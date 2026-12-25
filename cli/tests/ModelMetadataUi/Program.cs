@@ -25,7 +25,7 @@ partial class Program
             return;
         }
         if (RunPreviewToolFixture(args)) return;
-        if (RunConverterCatalogFixture(args)) return;
+        if (RunConverterFixture(args)) return;
         var mode = args.FirstOrDefault(arg => arg.StartsWith("--", StringComparison.Ordinal));
         if (mode == "--dpi" || mode == "--scroll" || mode == "--appearance")
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
@@ -41,7 +41,9 @@ partial class Program
         }
         if (mode == "--tooltips") UseTestDesktop();
         var root = RepositoryPaths.ResolveRoot(args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal)));
-        var directory = Path.Combine(root, "Artifacts/model-audit/ui/Plugin");
+        var directory = mode == "--converter"
+            ? Path.Combine(root, "tmp", "converter-" + Guid.NewGuid().ToString("N"), "Plugin")
+            : Path.Combine(root, "Artifacts/model-audit/ui/Plugin");
         Directory.CreateDirectory(directory);
         var pluginPath = Path.Combine(directory, "videoenhancer.3fui.dll");
         File.Copy(Environment.GetEnvironmentVariable("VIDEOENHANCER_PREVIEW_PLUGIN") ??
@@ -49,7 +51,7 @@ partial class Program
         var assembly = Assembly.LoadFrom(pluginPath);
         if (mode == "--converter")
         {
-            RunConverterChecks(assembly);
+            RunConverterChecks(assembly, root);
             return;
         }
         if (mode == "--image")

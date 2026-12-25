@@ -211,6 +211,7 @@ Namespace videoenhancer
 
         Private Sub OnPickImageFiles(sender As Object, e As EventArgs)
             Using dialog As New OpenFileDialog With {
+                .AddToRecent = False, .RestoreDirectory = True,
                 .Title = "选择要超分的图片", .Multiselect = True,
                 .Filter = "图片文件|*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.tif;*.tiff;*.avif|所有文件|*.*"
             }
@@ -219,13 +220,13 @@ Namespace videoenhancer
         End Sub
 
         Private Sub OnPickImageFolder(sender As Object, e As EventArgs)
-            Using dialog As New FolderBrowserDialog With {.Description = "选择图片文件夹（将递归处理子目录）", .ShowNewFolderButton = False}
+            Using dialog As New FolderBrowserDialog With {.AddToRecent = False, .Description = "选择图片文件夹（将递归处理子目录）", .ShowNewFolderButton = False}
                 If dialog.ShowDialog() = DialogResult.OK Then AddImagePaths(New String() {dialog.SelectedPath})
             End Using
         End Sub
 
         Private Sub OnPickImageOutput(sender As Object, e As EventArgs)
-            Using dialog As New FolderBrowserDialog With {.Description = "选择图片输出文件夹", .ShowNewFolderButton = True}
+            Using dialog As New FolderBrowserDialog With {.AddToRecent = False, .Description = "选择图片输出文件夹", .ShowNewFolderButton = True}
                 Dim currentOutput = _txtImageOutput.Text.Trim()
                 If Directory.Exists(currentOutput) Then dialog.SelectedPath = currentOutput
                 If dialog.ShowDialog() = DialogResult.OK Then

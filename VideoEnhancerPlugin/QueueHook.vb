@@ -526,6 +526,7 @@ Namespace videoenhancer
         Private Shared Sub OnMenuItemClicked(sender As Object, e As EventArgs)
             Try
                 Using dialog As New OpenFileDialog With {
+                    .AddToRecent = False, .RestoreDirectory = True,
                     .Multiselect = True,
                     .Filter = "所有文件|*.*"
                 }

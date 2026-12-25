@@ -100,7 +100,11 @@ internal static class SelfUpdateManager
                 try
                 {
                     if (File.Exists(restartExe))
-                        Process.Start(new ProcessStartInfo(restartExe) { UseShellExecute = true });
+                        Process.Start(new ProcessStartInfo(restartExe)
+                        {
+                            UseShellExecute = true,
+                            WorkingDirectory = Path.GetDirectoryName(Path.GetFullPath(restartExe))!
+                        });
                 }
                 catch (Exception ex)
                 {

@@ -685,7 +685,7 @@ Namespace videoenhancer
                     ' 挂入后使用设备像素设置边界，避免新行被再次放大。
                     DirectCast(rowPanel, Control).SetBounds(
                         _segmentRowsPanel.ScaleX(8), _segmentRowsPanel.ScaleY(8 + index * SegmentRowPitch),
-                        Math.Max(_segmentRowsPanel.ScaleX(720), _segmentRowsPanel.ClientSize.Width - _segmentRowsPanel.ScaleX(24)),
+                        Math.Max(_segmentRowsPanel.ScaleX(720), DirectCast(_segmentRowsPanel, Control).ClientSize.Width - _segmentRowsPanel.ScaleX(24)),
                         _segmentRowsPanel.ScaleY(SegmentRowHeight))
                 Next
                 _segmentRowsPanel.AutoScrollMinSize = New Size(0, _segmentRowsPanel.ScaleY(16 + config.Segments.Count * SegmentRowPitch))
@@ -857,7 +857,7 @@ Namespace videoenhancer
 
         Private Sub OnSegmentRowsPanelResized(sender As Object, e As EventArgs)
             For Each control As Control In _segmentRowsPanel.Controls
-                control.Width = Math.Max(_segmentRowsPanel.ScaleX(720), _segmentRowsPanel.ClientSize.Width - _segmentRowsPanel.ScaleX(24))
+                control.Width = Math.Max(_segmentRowsPanel.ScaleX(720), DirectCast(_segmentRowsPanel, Control).ClientSize.Width - _segmentRowsPanel.ScaleX(24))
             Next
         End Sub
 

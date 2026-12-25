@@ -95,6 +95,7 @@ internal static class CliHelp
         writer.WriteLine("  --list-backends     列出后端，并逐个在当前 GPU 上反序列化 models 中的 TensorRT Engine");
         writer.WriteLine("  --validate-engines  递归验证全部 .engine；不兼容时提示在当前 GPU 上重新编译");
         writer.WriteLine("  --inspect-interp-model <权重>  按权重内容识别补帧架构，并输出 CUDA/TensorRT 能力 JSON");
+        writer.WriteLine("  --prepare-upscale-engine <权重>  离线转换超分模型到 models\\Engine-Cache\\TensorRT-Personalized");
         writer.WriteLine("  --prepare-interp-engine <RIFE 权重> --prepare-width <宽> --prepare-height <高>");
         writer.WriteLine("        用 RVE 的 RIFE flow/encode 路径预构建 TensorRT Engine；支持 .pth/.pt/.pkl");
         writer.WriteLine("        可加 --prepare-static-shape 强制按指定分辨率构建静态 Engine");

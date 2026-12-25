@@ -238,7 +238,7 @@ Namespace videoenhancer
                 .CreateNoWindow = True,
                 .WorkingDirectory = updaterDirectory
             }
-            PortableRuntime.ConfigureProcess(startInfo)
+            ' 更新器只在 .update 内暂存，随后需要将宿主原有的环境传给重启的 3FUI。
             startInfo.ArgumentList.Add("--apply-update")
             startInfo.ArgumentList.Add("--update-package")
             startInfo.ArgumentList.Add(packagePath)

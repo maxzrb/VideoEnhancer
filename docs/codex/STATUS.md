@@ -1,11 +1,20 @@
 # Project Status
 
-Last updated: 2026-12-18 00:24
+Last updated: 2026-12-26 01:14
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
+
+- 2026-12-26 01:14 本地 1.4.2 发行产物已冻结在本机 `tmp/release-1.4.2/src/release/dist`。已通过安装、更新、后端、下载、缩放和 GPU 验证。待推送 main 与注释标签、发布 GitHub 及 ModelScope、核验资产、关闭 #18（不留言）、安装及收尾，之后按用户要求关机。仅允许本机构建。
+
+- 2026-12-26 00:41 正在准备 1.4.2 正式发行。用户已授权提交、推送到 origin、发布 Release，并在发布后关闭 #18 且不留言。按双源流程核验本体镜像和 Models 备用资产，禁止 GitHub Actions 构建。开工已复查 FFF_Project 2026.12.9 / API 20 与 LakeUI 5.606.0。
+
+- 2026-12-25 23:46 用户授权本机安装测试，已将 #18 本地覆盖包部署到本机 3FUI 6.6.16。主程序、同内容的队列副本和入口 DLL 回读均与覆盖包一致，保留现有配置、模型和独立后端。使用本机宿主程序集及 LakeUI 5.606 验证接口、外观和 DPI 通过。未启动 3FUI，待用户交互试用。安装前备份为本机 `tmp/VideoEnhancer-before-issue18-20261225-2341.zip`，仅包含三个被替换的文件。项目版本仍是 1.4.1，未发布。
+
+- 2026-12-25 23:09 Codex 接续处理 [GitHub #18](https://github.com/maxzrb/VideoEnhancer/issues/18)。基于 `25780cefc9` 完成本地修复与回归，版本仍为 1.4.1。当时仅在隔离副本验证，之后按用户授权完成本机安装。未提交、推送、发布、留言或关闭 issue。本机可用 `tmp/VideoEnhancer-issue18-local-patch.zip` 覆盖已有 1.4.1 的两个文件。
+- 运行时的配置、引擎、日志、临时文件、下载状态和子进程缓存集中在 `Plugin/videoenhancer` 内，3FUI 入口仍为 `Plugin/videoenhancer.3fui.dll`。保留用户指定的输出和主动执行的旧版迁移。按用户选择仅手动注册资源管理器菜单时写入当前用户菜单项，删除插件前先在「右键超分」移除。
 
 - 2026-12-18 00:24 VideoEnhancer 1.4.1 已正式发布。发行提交 `a463c5a2d8c1f6f235bf056d40d1b21318c2b763`，带注释标签 `v1.4.1`（标签对象 `fb189b47e1c06f238ad3202f6b1298a3cc74fb36`），`main` 与标签已推送 `origin`。GitHub Latest 为 `v1.4.1`，非草稿、非预发布，只有五项资产，正文与本地 `release/release-notes.txt` 完全一致且逐行格式检查通过。最终资产：运行 EXE 12,854,499 / `5b89844960c5e9705f9c4503c524b422fd6482110509ac1feb24482d11893801`、安装器 20,623,858 / `b74394d9781f46af1afbd638633d3fae7a11a2c6252439c15c0691462178a6ec`、手动 ZIP 22,850,575 / `40b533d489b211d26d6321d11ba245a3e865079fb7cb0f5409bb582ea9941bfe`、源码 ZIP 66,403,213 / `460b313c4a6c49bee8f438bf123a45d10f5ab913898077663579df991435696c`、stable.json 1,678 / `f7befe6510b84537f27d5bc252e93a284d5a4c35eaaa9315d77a912c5314e0d1`；最终插件 DLL 394,240 / `76f666ca6711d490d53946e12282724dec16262be31ef79c8566cb9f4d7b159c`。ModelScope Releases 的版本目录与根目录 tree 哈希逐项与 GitHub API `digest` 和本地产物一致，`ModelScope Models/Plugin/videoenhancer.exe` 与运行 EXE 哈希一致；ModelScope 版本目录只有 EXE、安装器、手动 ZIP 三个大文件，不含源码附件。本次 LakeUI 编译依赖升级为最新正式版 5.601.0，FFF.Native 保持最新 2026.12.9 / API 20，容器、16 个 DLL 哈希与配置 112 字节/快照 608 字节 v23 已核验。独立后端 2026.12.13.2 无变化，未重传后端。按用户最新要求停止大型资产下载，SHA-256 通过两站远端 API 元数据与已下载的 stable.json 核验，未声称完成所有大文件的完整重下回读。文档记录更新后将单独提交。
 
@@ -352,6 +361,8 @@ Updated by: Codex
 
 ## Active TODO
 
+- [ ] 2026-12-26 00:41 1.4.2 完成本地构建与门禁、标签及双源发布，核验后关闭 #18，提交收尾记录。
+
 - [ ] 跨 Y 发布时同步更新独立后端。现有候选已过全量解压和真实增量验证，若重新改动后端或压缩参数，重建并复核候选。继续跟踪带 NCNN RIFE 的 Vulkan 收尾警告和 HDR 长片实机观感。
 
 - [x] 完成首轮导航外壳与超分工作台重构：`.NET 11` / LakeUI 5.501、左侧纵向导航、无滚动字段行布局和参考色前缀均已构建并通过关键 UI 探针。
@@ -624,6 +635,12 @@ git diff --check
 文档整理仅验证归档字节/SHA256、UTF-8、链接和记录结构，不重跑程序测试。程序验收与发行详见 `release/发布流程.md`。
 
 ## Git Sync
+
+- 2026-12-26 01:14 `git pull --ff-only` 已同步。基线 main 和 origin/main 为 `25780cef`，工作区为本次 #18、依赖更新和发行记录，准备提交并推送，未改 upstream。混合换行的 Entry.vb 保留原格式，使用 `git -c core.whitespace=cr-at-eol diff --check` 核对。
+
+- 2026-12-25 23:46 本机安装测试前再次执行 `git pull --ff-only`，已为最新。`main` 和 `origin/main` 同为 `25780cefc9`。工作树仍为 #18 的 42 项未提交状态，本轮在仓库内仅更新 STATUS 和工作进度，备份及测试数据均在忽略的 tmp 下。
+
+- 2026-12-25 23:09 已执行 `git pull --ff-only`，同步时 `main` 与 `origin/main` 同为 `25780cefc9`，开始时工作树干净。#18 改动尚未暂存，新增面板作业类未跟踪。本地测试产物位于忽略的 `tmp/`。
 
 - 2026-12-13 14:23：线上 channel 回填不涉及源码提交；`release/prepare-backend-update.ps1`、`release/test-backend-channel-history.ps1`、`release/发布流程.md`、`docs/codex/STATUS.md` 和 `version/工作进度.md` 的改动仍未提交。`main` 与 `origin/main` 仍为 `ce8792d1`，工作树同时保留此前 RTX HDR 等未提交改动和未跟踪 `cli/FfmpegOptionSpec.cs`。
 
@@ -2253,3 +2270,39 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 - 最终发布哈希：运行 EXE 12,854,499 / `5b89844960c5e9705f9c4503c524b422fd6482110509ac1feb24482d11893801`；安装器 20,623,858 / `b74394d9781f46af1afbd638633d3fae7a11a2c6252439c15c0691462178a6ec`；手动 ZIP 22,850,575 / `40b533d489b211d26d6321d11ba245a3e865079fb7cb0f5409bb582ea9941bfe`；源码 ZIP 66,403,213 / `460b313c4a6c49bee8f438bf123a45d10f5ab913898077663579df991435696c`；stable.json 1,678 / `f7befe6510b84537f27d5bc252e93a284d5a4c35eaaa9315d77a912c5314e0d1`；最终插件 DLL 394,240 / `76f666ca6711d490d53946e12282724dec16262be31ef79c8566cb9f4d7b159c`。最终重建与预构建候选字节数略有差异，以本组发布后资产为准。
 - 发布后核对 GitHub API Latest：tag `v1.4.1`、title `VideoEnhancer 1.4.1`、draft=false、prerelease=false、5 项资产及其 size/digest 与本地最终文件逐项一致；Release 正文与 `release/release-notes.txt` 去换行规范化后完全相等，全部非空行符合 `[更改|新增|移除]` 或结尾安装提示标题。
 - ModelScope 远端 tree 核对：`releases/1.4.1` 仅 EXE、安装器、手动 ZIP 三项，三个 SHA-256 与 GitHub digest 和本地最终产物一致；根目录 `stable.json`、`release-notes.txt`、`README.md` 的 SHA-256 与本地一致，两站 `stable.json.version=1.4.1`、包路径、大小、SHA-256 完全一致；`VideoEnhancer-Models/Plugin/videoenhancer.exe` 单项大小与 SHA-256 均等于运行 EXE。远端 Backend channel 保持 `2026.12.13.2`、10 段补丁，未被本次改变。实际下载了 GitHub `stable.json` 并核对 digest，随后按用户要求停止大型资产下载，改用两站 API 元数据核对 SHA-256；未完成大文件完整重下回读，不能把哈希比对写成完整下载安装验收。清理 `tmp/release-1.4.1-verify` 临时目录。
+
+### 2026-12-25 23:09 Codex 接续处理 #18 和插件便携化
+
+- 已读取 AGENTS、INDEX、STATUS 和 HandShake 工作流，执行 `git pull --ff-only`、`git status -sb`、`gh issue view 18 -R maxzrb/VideoEnhancer --json body,comments`。用户明确保留手动注册菜单，并在卸载前提示先移除。没有调用 GitHub Actions 或操作真实用户的菜单、正式安装、旧版 AppData。
+- 模型转换改动涉及 `PluginPanel.ModelConverterPage.vb`、`PluginPanel.vb`、`PanelProcessLifetime.vb`（原 `DownloadProcessLifetime.vb`）、CLI 的 Program、CliArgumentParser、CliHelp、CliOptions、RveHighBitDepthSupport、`embedded-tools/convert_tensorrt.py` 和 RVE 的 `TensorRTHandler.py`。移除按文件名清理，处理中文引擎路径，识别和预构建都通过 CLI，手动超分与 RIFE 分别使用 Engine-Cache 中的 TensorRT-Personalized 和 RIFE。面板释放时 Job Object 回收转换和下载进程树。对含旧删除逻辑的独立后端，进程内加载安全模块，保留原文件供增量更新校验。
+- 便携化涉及 PortableRuntime、PortablePaths、PluginConfig、TutorialPage、ShellPage、ImagePage、ModelImportPage、QueueHook、StopControl、PluginUpdater、SelfUpdateManager 与 RVE 的 FFmpegBuffers。关闭启动时旧配置和教程缓存迁移、选择框最近记录。教程仅允许有主机的绝对 HTTP(S) 链接。重定向工作子进程的环境和缓存，aria2-next 所需的 AppData 子目录位于插件自己的 cache/profile，重启 3FUI 时保持宿主原环境。FFmpeg 日志按渲染阶段隔离并关闭，分段与 RTX 临时文件、停止标记使用 .work。README 和手动安装说明已更新。
+- 下载改动涉及 ModelDownloadPage、BackendUpdateManager、DownloadCancellation、ModelDownloadManager、Program。RTX 按请求及实际安装路径清标记，后端包提交后才移除下载副本，手动清理保留中断、待安装的包和运行库。插件及 CLI 的 downloads.log 限 2 MiB。复测发现原断点测试会误命中普通并行分片，查本地 aria2-next 2.8.3 源码后改为稳定 GID 和 .part。真实中断 64 KiB 后，修复前重启 CLI 首个请求从 0 开始，修复后从 65536 开始，最终哈希正确。更新 `release/test-download-integration.ps1`、`release/tests/download-http-fixture.py` 和 `release/test-backend-updater.ps1`。
+- 全部测试在 `tmp/issue18` 副本中执行。使用 .NET SDK 11.0.101 和本地还原的 10.0.16 运行包。`dotnet build VideoEnhancer.slnx -c Release --no-restore` 0 警告、0 错误。单独重编 CLI 不含插件资源，首次更新测试报缺嵌入 DLL。重新构建解决方案并用 `dotnet publish cli/VideoEnhancer.csproj -c Release --no-build --no-restore -o ./published` 保留该资源，`release/test-updater.ps1` 的 EXE/DLL 哈希、独立组件和回滚通过。最终下载集成 12/12 连续两次，后端更新器 13/13，ModelMetadataUi 的 --converter、--appearance（96/120/144/192 DPI）、--host-runtime 通过，含旧独立后端、链接协议、超限日志、子进程树与同名标记保护。更新探针 Program、Converter、Appearance、HostRuntime。
+- Python 的 test_tensorrt_save、test_tensorrt_onnx_paths、test_high_bit_depth_regressions 增加回归。相同五文件样例旧处理器误删四个，修复后全部保留。TensorRT 9/9（含 GPU ONNX）、高色深 23/23、分段 4/4、RTX 控制 10/10。test_user_model_import 在基线有四项旧 UI 断言不符，按现行控件和便携配置更新后 10/10。此前同轮归档 40 项、下载队列 11 项、下载队列 UI 5 个场景、组件状态 23 项及 FFmpeg 透传 6 项通过。
+- 实机 RTX 3060 Laptop GPU 使用独立后端 2026.12.13.2 副本。已实际构建中文外部 PTH、RIFE 4.6 1080p 和加载缓存。最终单文件 EXE 复跑 PTH 编译、RIFE 缓存加载和 6 帧 CUDA 2x，ffprobe 确认 128×128 到 256×256、6 帧，无 ffmpeg_log.txt 残留。外部样例目录和独立后端 TensorRTHandler 哈希未变。未做系统级文件或注册表追踪，未实测正式宿主注册菜单与自动重启。
+- 本地覆盖包只含已验证的两文件。SHA-256 为 ZIP `392dc3188692ac56bbec17506db15321db27f042785cbc0fed68c5bb9d3665bc`，EXE `8c744ba0551109ec740b062b32dc1079d43778a115958dace5fffda66bb1f42b`，DLL `8d79f5a4162059fd4477ac5f2e2df7abc65c7349d3013536a1e54b3af94439bb`。ZIP 回读与构建文件逐字节一致。核对隔离副本与工作树变更源码一致、`git diff --check` 通过。未改版本和发行记录。待提交及用户授权后再对外处理。
+- 2026-12-25 23:11 收尾核对 ZIP 哈希并保存 `tmp/issue18/download-final.jsonl`、GPU 和视频日志。自动审批策略拒绝递归移除隔离测试目录中的生成物。改用标准 `dotnet clean VideoEnhancer.slnx -c Release` 成功，`tmp/issue18` 仍有约 1.41 GB 测试副本和缓存。它们不受 Git 跟踪，不在本地覆盖包中。
+
+### 2026-12-25 23:46 Codex 接续部署 #18 本机测试版
+
+- 用户明确要求安装到本地测试。重读 AGENTS、INDEX、STATUS，执行 `git pull --ff-only`、`git status -sb`，检查本机进程、安装文件及哈希。3FUI 未运行。本机路径为 `C:/Program portable/3FUI/3FUI`，宿主 6.6.16。队列的 `Plugin/videoenhancer/.queue/ffmpeg.exe` 已确认是旧主程序的副本，两者 SHA-256 均为 `13d797a1e61ee1224a45f1843645c02a0a5d7f4fe611de9c993378653d96d03f`，旧 DLL 为 `d5ce11480c12737f6e387ac9550ed36b97d7483ee79d4440f7270de6a5f84863`。
+- 校验上一轮的 ZIP 及两项文件哈希，备份三个原文件到 `tmp/VideoEnhancer-before-issue18-20261225-2341.zip`，逐项解压回读验证。备份 SHA-256 为 `c8d837b3abca6c71cd18301d8dc6dfeacb5f430d55add17e01e67cc74b14b118`。持有后端独占锁期间用 File.Replace 逐项替换并复核。主程序与队列 SHA-256 均为 `8c744ba0551109ec740b062b32dc1079d43778a115958dace5fffda66bb1f42b`，入口 DLL 为 `8d79f5a4162059fd4477ac5f2e2df7abc65c7349d3013536a1e54b3af94439bb`。配置、后端 2026.12.13.2 版本标记和 TensorRTHandler.py 哈希保持不变，未更新模型或操作右键菜单。需回退时退出 3FUI 后将备份按原结构解压至本机 3FUI 根目录。
+- 在 `tmp/install-issue18-20261225-2341` 中验证两个已安装入口的 `--version` 和 `--help`，均返回 1.4.1 并包含 `--prepare-upscale-engine`。从本机单文件宿主只读提取测试所需的程序集到上述临时目录，使用 `dotnet build` 构建隔离副本现有的 ModelMetadataUi，指定实际安装的 DLL、FFmpegFreeUI 6.6.16 及 LakeUI 5.606，运行 `--host-runtime`、`--appearance` 和 `--dpi` 全部通过，日志为同目录的 `installed-*.log`。已核对测试副本 DLL 与安装文件一致。未运行正式宿主界面或修改用户队列，GPU 验证复用上轮同哈希覆盖包结果。
+- 未更改版本、提交或对外发布。下一步由用户在本机试用，切换环境前建议提交 #18 的代码、测试和记录。
+
+### 2026-12-26 01:14 Codex 接续准备 VideoEnhancer 1.4.2
+
+- 用户授权发布、提交并推送、关闭 #18 不留言，完成后关机。已复查 AGENTS、INDEX、STATUS、发布流程及 Git。复用 12 月 25 日两次记录中的代码和实机测试版，更新 CLI、插件版本、LakeUI 编译引用、检查项目、三方说明、README、手动安装说明和发行正文。
+- 通过 `gh release view -R Lake1059/FFF_Project` 与 NuGet flatcontainer 两次核实最新正式依赖。FFF_Project 2026.12.9 / FFF.Native API 20，配置 112 字节，快照 v23 / 608 字节。容器 SHA-256 为 `3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c`，16 个 DLL 逐项匹配 [runtime.json](https://github.com/maxzrb/VideoEnhancer/blob/v1.4.2/cli/third-party/fff-native/runtime.json)。LakeUI 5.606.0 NuGet 为 `a137b7a6dc040321d72f4e709a5028287e1ee619d20fd6bcd6240fbb8e9d04f2`，编译 DLL 为 `27363b955795315fe5e73d14bdf4995b2d688c0803776b8c9382c2cb67b8a756`。
+- 5.606 的布局属性返回逻辑单位。相同场景在 150% 下模型框从 32 增至 80，改用 Control 读写已换算的像素后为 48，调回 100% 恢复 32。调整 PluginPanel、UpscalePage、SegmentedUpscalePage、ModelImportPage。ShellPage 的卸载提示单独放在标题，注册表提示紧邻操作按钮，避免窄窗换行。Entry 仅在创建面板时为本插件解析宿主已载入的 LakeUI，完成后移除事件。5.601 缺少 LakeUserControl，最低运行版本改为 5.602，文档已标明。用原有 ModelMetadataUi 通过入口验证，旧宿主测试只在临时副本用 5.601 引用编译探针，正式插件始终用 5.606 编译。6.6.11 的 5.602 与 6.6.16 的 5.606 均通过 DPI、外观、滚动检查。宿主接口和转换检查通过，未操作真实右键菜单或进行宿主窗口目视检查。
+- 全部在项目 tmp 下运行。`dotnet build VideoEnhancer.slnx -c Release` 零警告、零错误。调度测试恢复临时目录后 Python 74 项通过，见本机 `tmp/release-1.4.2/python2.log`。下载队列 11 项、组件状态 23 项、队列 UI 5 项、像素预览、FFmpeg 透传 6 项通过。独立后端已安装的线上版本 2026.12.13.2 与隔离候选副本逐文件 SHA-256 相同，沿用原通道。变更的 RVE 代码属于本体嵌入修正。用 `build-modelscope-release.ps1` 在隔离源码中构建，检查同一批文件后按脚本拆分上传，避免重复生成安装器和清单。
+- release-gates 5 项、backend-updater 13 项、backend-channel-history 10 项、第三方 171 项、归档 40 项、下载 12 项、安装器、更新器和 Burn 绿色安装检查通过。正式 EXE 读取 95 个资源，含 1 个备用程序，无 PotPlayer 或预置 Engine。RTX 3060 Laptop 重新构建外部中文 PTH、加载 RIFE 4.6 1080p 缓存并实跑 6 帧 CUDA 2x。ffprobe 核对 256×256 共 6 帧，源文件及外部后端处理器哈希未变、无 ffmpeg_log 残留。源码包中 243 项项目文件与工作区逐字节相同，ZIP 内 EXE、DLL 与构建产物一致。正式包如下。
+
+| 文件 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| VideoEnhancer-1.4.2-manual-install.zip | 22,854,881 | `333af97920c3a4bcbfa73ea6df53f3c5eb8b2dc8f4b2d3049a2da8b927c7f9f4` |
+| VideoEnhancer-1.4.2-win-x64.exe | 12,857,847 | `f6934c7219c456e59bf6f1f7223a94d6e7f4fe10304b81d61a0cdf33c2d7b72b` |
+| VideoEnhancerInstaller-1.4.2-win-x64.exe | 20,613,870 | `d00936d9299cf954925a3c1ef5204f566a12ceb27be13acb1cd7064aacd3aa79` |
+| VideoEnhancer-1.4.2-source.zip | 66,412,295 | `091add095d361485c15d3f2ea8a9a361e347744d408082153b27d9827b6f88f8` |
+| stable.json | 2,209 | `a49c8ed1bb005c3837bd9696e3718e306d8059f84db21d3ea45341aaa4430bb7` |
+| videoenhancer.3fui.dll | 391,680 | `6c0e6f8d54d1d03a0c184e37001f2a4f1079ccb4192b2770965762387ae6dc59` |

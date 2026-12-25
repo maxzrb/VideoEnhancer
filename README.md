@@ -41,6 +41,7 @@ stable.json
 
 ## 系统要求
 
+- 插件需要宿主提供 LakeUI 5.602 或更高的 5.x 版本。已验证 3FUI 6.6.11 和 6.6.16 的宿主程序集。
 - Windows 10 1809 或更高版本，64 位系统。`videoenhancer.exe` 是自包含单文件，不要求另外安装 .NET。
 - 安装 [Microsoft Visual C++ 2015–2022 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。便携 Python 及部分推理扩展仍依赖该运行库。
 - NCNN 图片和视频任务默认由 NCNN 选择 Vulkan 设备。多显卡机器可在处理日志的 `Using GPU` 行核对实际设备。
@@ -66,9 +67,13 @@ stable.json
 Plugin\videoenhancer\videoenhancer.plugin.json
 ```
 
-插件首次启动时会尝试迁移旧版配置；已有模型和用户文件会保留。
+插件在自己的目录中保存配置、模型、工作文件和日志。启动时只读取上述配置，不再自动导入旧版 AppData 配置。需要迁移时，请按手动安装包说明执行旧版迁移命令。
 
-如需移除插件，先关闭 3FUI，再删除 `Plugin\videoenhancer.3fui.dll` 和 `Plugin\videoenhancer` 目录；删除前请备份其中的模型与配置。
+### 移除插件
+
+1. 如果手动注册过资源管理器右键菜单，先在「右键超分」页点击「移除右键菜单」。注册会写入当前用户注册表，直接删除文件夹会留下菜单项。
+2. 退出 3FUI，备份需要保留的模型和配置。
+3. 删除 3FUI 加载插件所用的 `Plugin\videoenhancer.3fui.dll` 和整个 `Plugin\videoenhancer` 目录。
 
 ### 核心目录
 
@@ -240,10 +245,10 @@ BasicVSR++ 不支持与补帧组合。切换到 TensorRT、CUDA、NCNN 或其他
 ## 从源码构建
 
 要求安装 .NET 11 SDK 和 PowerShell 7。构建不需要宿主 DLL 或相邻的 3FUI 源码仓库，
-LakeUI 编译依赖通过 NuGet 固定为 5.601.0。
+LakeUI 编译依赖通过 NuGet 固定为 5.606.0。
 插件运行时通过 `HostRuntime.vb` 访问进程中已加载的宿主任务、预设和设置。
 插件目标平台与 LakeUI 一致，为 Windows 10 1809 或更新版本。
-运行插件的宿主必须提供 LakeUI 5.601+（仅支持 5.x）。超分工作台使用原生无滚动页面，
+运行插件的宿主必须提供 LakeUI 5.602+（仅支持 5.x）。超分工作台使用原生无滚动页面，
 其他兼容滚动页继续使用 LakeUI 的公开渲染事务接口。
 插件不附带另一份 LakeUI。
 

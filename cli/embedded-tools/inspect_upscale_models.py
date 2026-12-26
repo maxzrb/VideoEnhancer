@@ -3,6 +3,7 @@
 # 本脚本与 RVE 结合运行；完整许可见 ../third-party/RVE/AGPL-3.0.txt。
 import argparse
 import json
+import math
 import os
 import sys
 
@@ -86,12 +87,31 @@ def _shape_dimension(value) -> int | None:
     return value if isinstance(value, int) and value > 0 else None
 
 
-def _graph_architecture(model_path: str) -> str:
+def _attention_window(graph, architecture: str) -> tuple[str, int]:
+    # HAT 的普通窗口和交叠窗口分别带有 [1, heads, 256, 256/576] 的注意力偏置。
+    # 简化过的导出可能把偏置从 initializer 折叠到 Constant，节点名也会丢失。
+    if not any(node.op_type == "Softmax" for node in graph.node):
+        return architecture, 0
+    shapes = {tuple(t.dims) for t in graph.initializer if len(t.dims) == 4}
+    shapes.update(tuple(attr.t.dims) for node in graph.node if node.op_type == "Constant"
+                  for attr in node.attribute if attr.name == "value" and len(attr.t.dims) == 4)
+    for batch, heads, queries, keys in shapes:
+        if (batch, queries, keys) == (1, 256, 576) and (1, heads, 256, 256) in shapes:
+            return "HAT", 16
+    # SwinIR 的每个头都对 8×8 个像素做自注意力。图结构同时符合才认定为 8。
+    if architecture == "SwinIR" and any((b, q, k) == (1, 64, 64) for b, _, q, k in shapes):
+        return architecture, 8
+    return architecture, 0
+
+
+def _graph_architecture(graph) -> str:
     """仅识别具有明确结构特征的导出图；未知图不按文件名归类。"""
-    import onnx
-    graph = onnx.load(model_path).graph
     names = "\n".join(node.name for node in graph.node).lower()
     operations = {node.op_type for node in graph.node}
+    # Adore、Fallin 的导出图在反洗牌后分两次下采样。部分版本没有架构元数据。
+    if ("/inv/reshape" in names and "/conv1_down/conv" in names
+            and "/conv4_up/convtranspose" in names and "/ps/depthtospace" in names):
+        return "UpCunet2x_fast"
     if "rdb1/conv1" in names:
         return "ESRGAN"
     if "conv_block/cab" in names and "softmax" in names:
@@ -153,9 +173,20 @@ def _inspect_onnx(model_path: str) -> dict:
             raise ValueError("无法从 ONNX 输入输出确定相同的整数倍率")
         metadata = session.get_modelmeta()
         custom = metadata.custom_metadata_map or {}
-        architecture = _graph_architecture(model_path)
+        import onnx
+        graph = onnx.load(model_path, load_external_data=False).graph
+        architecture, window = _attention_window(graph, _graph_architecture(graph))
         if architecture == "ONNX":
             architecture = custom.get("architecture") or custom.get("model_architecture") or "ONNX"
+        multiple = max(1, int(custom.get("input_multiple", "1")))
+        minimum = max(0, int(custom.get("minimum_size", "0")))
+        if architecture == "UpCunet2x_fast":
+            # 该图输入端反射补边 38 像素，跳接两支要求宽高均为 4 的倍数。
+            multiple = math.lcm(4, multiple)
+            minimum = max(40, minimum)
+        # 固定图同样需要窗口步长，分块起点按它对齐。
+        if window:
+            multiple = math.lcm(window, multiple)
         result.update(
             architecture=str(architecture),
             purpose="Restoration" if scale == 1 else "SR",
@@ -164,8 +195,8 @@ def _inspect_onnx(model_path: str) -> dict:
             output_channels=int(output_channels),
             supports_half="float16" in str(input_meta.type).lower(),
             supports_bfloat16="bfloat16" in str(input_meta.type).lower(),
-            input_multiple=max(1, int(custom.get("input_multiple", "1"))),
-            minimum_size=max(0, int(custom.get("minimum_size", "0"))),
+            input_multiple=multiple,
+            minimum_size=minimum,
             square=str(custom.get("square", "false")).lower() == "true",
             tiling="SUPPORTED",
             backends=["onnx", "tensorrt"] if (

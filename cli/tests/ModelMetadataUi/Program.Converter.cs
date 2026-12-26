@@ -20,6 +20,29 @@ partial class Program
                                      "VIDEOENHANCER_WORK_DIR", "TORCH_HOME", "PYTHONPYCACHEPREFIX", "CUDA_CACHE_PATH" })
             Check(Environment.GetEnvironmentVariable(name)?.StartsWith(core + Path.DirectorySeparatorChar,
                 StringComparison.OrdinalIgnoreCase) == true, name + " 位于插件内");
+        if (args.Any(path => path.EndsWith("catalog-test.onnx")))
+        {
+            File.AppendAllText(Path.Combine(core, "import-checks.log"), (args.Length - 1) + "\n");
+            var items = args.Skip(1).Select(path => new {
+                path, format = "onnx", architecture = "Probe", purpose = "SR", scale = File.ReadAllText(path).Length,
+                input_channels = 3, output_channels = 3, supports_half = false, supports_bfloat16 = false,
+                input_multiple = 1, minimum_size = 0, square = false, tiling = "SUPPORTED", backends = new[] { "onnx" },
+                error = File.ReadAllText(path) == "bad" ? "无效的模型" : ""
+            }).ToArray();
+            Console.WriteLine(JsonSerializer.Serialize(items));
+            if (items.Any(item => item.error.Length > 0)) Environment.ExitCode = 2;
+            return true;
+        }
+        if (args.Any(path => path.EndsWith("catalog-motion.pth")))
+        {
+            File.AppendAllText(Path.Combine(core, "inspection.log"), Path.GetFileName(args[0]) + "\n");
+            if (Path.GetFileName(args[0]) == "inspect_interpolation_models.py")
+                Console.WriteLine(JsonSerializer.Serialize(args.Skip(1).Select(path => new {
+                    path, architecture = "GMFSS", base_architecture = "gmfss", cuda = true,
+                    tensorrt = false, error = ""
+                })));
+            return true;
+        }
         Console.WriteLine(JsonSerializer.Serialize(args));
         return true;
     }
@@ -41,7 +64,7 @@ partial class Program
         File.WriteAllText(Path.Combine(backend, "src/utils/PixelFormat.py"), "FRAME_PROTOCOL = 'rgb48-v1'");
         foreach (var name in new[] { "rve-backend.py", "rve-ordered-backend.py", "rve-segmented-backend.py",
                                      "rve-image-backend.py", "rve_output_scale.py", "convert_tensorrt.py",
-                                     "prepare_rife_tensorrt.py" })
+                                     "prepare_rife_tensorrt.py", "inspect_interpolation_models.py", "inspect_upscale_models.py" })
             File.WriteAllText(Path.Combine(backend, name), "");
         var models = Path.Combine(core, "models");
         Directory.CreateDirectory(Path.Combine(models, "User"));
@@ -50,6 +73,46 @@ partial class Program
              "displayName":"用户模型","task":"upscale","architecture":"HAT","purpose":"SR","scale":2,
              "format":"onnx","inputMultiple":32,"sha256":"","size":0,"importedAtUtc":"","backends":["tensorrt"]}]}
             """);
+        // 两个任意命名的权重只需一次批量补帧检查，重复打开目录直接命中缓存。
+        var motion = Directory.CreateDirectory(Path.Combine(models, "Frame-Interpolation", "Other")).FullName;
+        foreach (var name in new[] { "a-catalog-motion.pth", "b-catalog-motion.pth" })
+            File.WriteAllText(Path.Combine(motion, name), "fixture");
+        object[] ReadCatalog(string backendName, bool interpolation)
+        {
+            var pending = (Task)SharedCall(assembly.GetType("videoenhancer.ModelCatalogClient")!, "RunModelCatalogAsync",
+                Path.Combine(core, "videoenhancer.exe"), backendName, interpolation, Field(panel, "_panelProcessLifetime"), CancellationToken.None);
+            PumpUntil(() => pending.IsCompleted, 10000);
+            pending.GetAwaiter().GetResult();
+            return ((System.Collections.IEnumerable)Get(pending, "Result")).Cast<object>().ToArray();
+        }
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var rows = ReadCatalog("cuda", true);
+            Check(File.ReadAllLines(Path.Combine(core, "inspection.log")).SequenceEqual(new[] {
+                    "inspect_interpolation_models.py" }), "补帧列表仅批量检查一次，不调用超分检查器");
+            Check(rows.Length == 2 && rows.All(row => (int)Get(row, "Scale") == 1 &&
+                    (string)Get(row, "Architecture") == "GMFSS"),
+                  "补帧列表使用权重识别结果并保持原始尺寸");
+        }
+
+        // 预检器以退出码 2 报告部分失败。有效项仍应保留，内容变化后重新检查。
+        var sources = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(core)!, "weights")).FullName;
+        File.WriteAllText(Path.Combine(sources, "a-catalog-test.onnx"), "xx");
+        File.WriteAllText(Path.Combine(sources, "b-catalog-test.onnx"), "xxxx");
+        File.WriteAllText(Path.Combine(sources, "c-catalog-test.onnx"), "bad");
+        var imported = (Tuple<int, string>)Call(panel, "RunConverterProcess", "--import-model", sources, null);
+        object[] Catalog() => ReadCatalog("onnx", false);
+        int[] Scales() => Catalog().Select(row => (int)Get(row, "Scale")).Order().ToArray();
+        var checks = Path.Combine(core, "import-checks.log");
+        Check(imported.Item1 == 2 && Scales().SequenceEqual(new[] { 2, 4 }) &&
+            !Directory.EnumerateFiles(models, "c-catalog-test.onnx", SearchOption.AllDirectories).Any(),
+            "批量导入只安装通过检查的模型");
+        Check(File.ReadAllLines(checks).SequenceEqual(new[] { "3" }), "三个权重共享一次预检，导入后打开目录直接复用结果");
+        var installed = Directory.EnumerateFiles(models, "a-catalog-test.onnx", SearchOption.AllDirectories).Single();
+        File.AppendAllText(installed, "x");
+        Check(Scales().SequenceEqual(new[] { 3, 4 }) && File.ReadAllLines(checks).SequenceEqual(new[] { "3", "1" }),
+            "模型被替换时只重新检查变化的文件");
+
         string[] ConvertModel(string input, bool rife)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(input)!);
@@ -88,15 +151,16 @@ partial class Program
         var overrides = Path.GetFullPath(patched[3]);
         Check(patched[0] == "-c" && patched[2] == backend
               && overrides.StartsWith(Path.Combine(core, "bin", "embedded-tools") + Path.DirectorySeparatorChar)
-              && !File.ReadAllText(Path.Combine(overrides, "TensorRTHandler.py")).Contains(oldCode)
-              && File.Exists(patched[4]) && Path.GetFileName(patched[4]) == "convert_tensorrt.py"
-              && patched[4] != Path.Combine(backend, "convert_tensorrt.py")
-              && patched.Skip(5).SequenceEqual(new[] { pth, "--output-dir",
+              && patched[4] == "src.pytorch.TensorRTHandler"
+            && !File.ReadAllText(Path.Combine(overrides, patched[4], "TensorRTHandler.py")).Contains(oldCode)
+              && File.Exists(patched[5]) && Path.GetFileName(patched[5]) == "convert_tensorrt.py"
+              && patched[5] != Path.Combine(backend, "convert_tensorrt.py")
+              && patched.Skip(6).SequenceEqual(new[] { pth, "--output-dir",
                   VideoEnhancer.EngineCacheLayout.TensorRtPersonalized(models) })
               && File.ReadAllText(legacyHandler) == oldCode,
               "旧版独立后端仅在转换进程中改用插件内的安全脚本，原文件保持不变");
 
-        var target = panel.GetType().GetMethod("TutorialLinkTarget", Flags)!;
+        var target = panel.GetType().GetMethod("WebLinkTarget", Flags)!;
         foreach (var link in new[] { @"C:\test.txt", @"\\server\share", "file:///C:/test", "javascript:alert(1)",
                                      "ms-settings:display", "//host/path", "relative", "https://", "" })
             Check(target.Invoke(null, new object[] { link }) is null, "拒绝教程链接 " + link);

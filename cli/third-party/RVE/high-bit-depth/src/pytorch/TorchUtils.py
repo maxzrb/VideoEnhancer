@@ -1,156 +1,84 @@
+from contextlib import nullcontext
+from functools import cache
+
+import numpy as np
 import torch
 import torch.nn.functional as F
-import sys
-from ..utils.BackendDetect import (
-    BackendDetect
-)
-backendDetect = BackendDetect()
 
-from ..utils.Util import (
-    log,
-    CudaChecker
-)
-HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA
-import numpy as np
+from ..utils.Util import log
 
-def dummy_function(*args, **kwargs):
-    """
-    A dummy function that does nothing.
-    This is used as a placeholder for device-specific functions that may not be available.
-    """
-    pass
 
-def dummy_context_manager(*args, **kwargs):
-    """
-    A dummy context manager that does nothing.
-    This is used as a placeholder for device-specific context managers that may not be available.
-    """
-    return DummyContextManager()
+def _device_type(device):
+    if device != "auto":
+        return torch.device(device).type
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "xpu" if torch.xpu.is_available() else "cpu"
 
-class DummyContextManager:
-    def __call__ (self, *args, **kwargs):
-        """
-        A dummy callable that returns a DummyContextManager instance.
-        This is used as a placeholder for device-specific context managers that may not be available.
-        """
-        return self
-    def __enter__(self):
-        return self  # could return any resource
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if exc_type:
-            print(f"An exception occurred: {exc_type}")
-        return False  # re-raise exceptions if any
+def _ieee_precision():
+    # 外部 RVE 的部分模型在导入时启用 medium。模型初始化完成之前恢复 IEEE 精度，
+    # 避免在每次切换流时反复修改进程设置。PyTorch 2.9 起应使用同一套新接口。
+    if hasattr(torch.backends.cuda.matmul, "fp32_precision"):
+        torch.backends.cuda.matmul.fp32_precision = "ieee"
+        torch.backends.cudnn.fp32_precision = "ieee"
+        torch.backends.cudnn.conv.fp32_precision = "ieee"
+        torch.backends.cudnn.rnn.fp32_precision = "ieee"
+    else:
+        torch.set_float32_matmul_precision("highest")
+        torch.backends.cudnn.allow_tf32 = False
 
 
 class TorchUtils:
-    # device and precision are in string formats, loaded straight from the command line arguments
-    def __init__(self, width, height, device_type:str, hdr_mode=False, padding=None, gpu_id=0):
+    def __init__(self, width, height, device_type: str, hdr_mode=False, padding=None, gpu_id=0):
         self.width = width
         self.height = height
         self.hdr_mode = hdr_mode
         self.gpu_id = gpu_id
-        if device_type == "auto":
-            self.device_type = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "xpu" if torch.xpu.is_available() else "cpu"    
-        else:
-            self.device_type = device_type
+        self.device_type = _device_type(device_type)
+        if self.device_type == "cuda":
+            _ieee_precision()
+        self._accelerator = getattr(torch, self.device_type) if self.device_type in ("cuda", "xpu") else None
+        self._stream_context = self._accelerator.stream if self._accelerator else nullcontext
         try:
-            test_tensor = torch.tensor([1.0]).cpu().numpy()
-            del test_tensor
+            torch.empty(0).numpy()
             self.use_numpy = True
-        except Exception as e:
-            log(f"Failed to create a Numpy tensor, This will heavily reduce performance.")
+        except RuntimeError as exc:
+            log(f"PyTorch 无法直接转为 NumPy，将逐元素传递：{exc}")
             self.use_numpy = False
-        self.__run_stream_func = self.__run_stream_function()
-        self.__sync_all_streams_func = self.__sync_all_streams_function()
 
-        # persistent pinned buffer for async GPU uploads
-        self._pinned_buffer = None
-        self._pinned_buffer_numel = 0
-        self._pinned_buffer_dtype = None
-
-    def __sync_all_streams_function(self):
-        if self.device_type == "cuda":
-            return torch.cuda.synchronize
-        if self.device_type == "mps":
-            return torch.mps.synchronize
-        if self.device_type == "cpu":
-            return dummy_function  # CPU does not require explicit synchronization
-        if self.device_type == "xpu":
-            return torch.xpu.synchronize
-        return lambda: log(f"Unknown device type {self.device_type}, skipping stream synchronization.")
-
-    def init_stream(self, gpu_id = 0) -> torch.Stream:
-        """
-        Initializes the stream based on the device type.
-        """
-        log(f"Initializing stream for device {self.device_type} (GPU ID: {gpu_id})")
-        device = self.handle_device(self.device_type, gpu_id)
-        if self.device_type == "cuda":
-            return torch.cuda.Stream(device=device)
-        elif self.device_type == "xpu":
-            return torch.xpu.Stream(device=device)
-        else:
-            return DummyContextManager()  # For CPU and MPS, we can use a dummy stream
-
-    def __run_stream_function(self) -> callable:
-        """
-        Runs the stream based on the device type.
-        """
-        if self.device_type == "cuda":
-            return torch.cuda.stream
-        elif self.device_type == "xpu":
-            return torch.xpu.stream
-        else:
-            return  dummy_context_manager # For CPU and MPS, we can use a dummy context manager
-
+    def init_stream(self, gpu_id=0):
+        if self._accelerator is None:
+            return None
+        return self._accelerator.Stream(device=self.handle_device(self.device_type, gpu_id))
 
     def run_stream(self, stream):
-        # 保证 FP32 路径不被全局 medium/TF32 设置缩减为约 10bit 尾数。
-        torch.set_float32_matmul_precision("highest")
-        torch.backends.cudnn.allow_tf32 = False
-        return self.__run_stream_func(stream) 
+        return self._stream_context(stream)
 
-    def sync_stream(self, stream: torch.Stream):
-        match self.device_type:
-            case "cuda" | "xpu":
-                stream.synchronize()
-            case "mps":
-                torch.mps.synchronize()
-            case "cpu":
-                pass  # CPU does not require explicit synchronization
-            case _:
-                log(f"Unknown device type {self.device_type}, skipping stream synchronization.")
-                # For other devices, we assume no synchronization is needed.
-        
+    def sync_stream(self, stream):
+        if self._accelerator:
+            stream.synchronize()
+        elif self.device_type == "mps":
+            torch.mps.synchronize()
+
     def sync_all_streams(self):
-        """
-        Synchronizes all streams based on the device type.
-        """
-        self.__sync_all_streams_func()
-             
+        if self._accelerator:
+            self._accelerator.synchronize()
+        elif self.device_type == "mps":
+            torch.mps.synchronize()
+
     @staticmethod
+    @cache
     def handle_device(device, gpu_id: int = 0) -> torch.device:
-        """
-        returns device based on gpu id and device parameter
-        """
-        log(f"Handling device: {device}, GPU ID: {gpu_id}")
-        if device == "auto":
-            if torch.cuda.is_available():
-                torchdevice = torch.device("cuda", gpu_id)
-            else:
-                torchdevice = torch.device("mps" if torch.backends.mps.is_available() else "xpu" if torch.xpu.is_available() else "cpu")
-        
-        elif device == "cuda":
-            torchdevice = torch.device(
-                device, gpu_id
-            )  # 0 is the device index, may have to change later
-        else:
-            torchdevice = torch.device(device)
-    
-        device = backendDetect.get_gpus_torch()[gpu_id]
-        print("Using Device: " + str(device), file=sys.stderr)
-        return torchdevice
+        # 只查询请求的设备，纯 CPU 路径也能独立工作。
+        kind = _device_type(device)
+        if kind in ("cuda", "xpu"):
+            selected = torch.device(kind, gpu_id)
+            log(f"Using Device: {getattr(torch, kind).get_device_name(selected)}")
+            return selected
+        return torch.device(kind)
 
     @staticmethod
     def handle_precision(precision) -> torch.dtype:
@@ -175,22 +103,15 @@ class TorchUtils:
     @torch.inference_mode()
     def frame_to_tensor(self, frame, stream: torch.Stream, device: torch.device, dtype: torch.dtype) -> torch.Tensor: # stream might be None
         with self.run_stream(stream):  # type: ignore
-             # ... (tensor creation and manipulation) ...
-            frame = torch.frombuffer(
-                    frame,
-                    dtype=torch.uint16,
-                ).to(device=device, non_blocking=True) 
-            
-            frame = (
-                frame
-                .div(65535.0)
-                .clamp(0.0, 1.0)
-                .reshape(self.height, self.width, 3)
-                .permute(2, 0, 1)
-                .unsqueeze(0)
-                .contiguous()
-                ).to(dtype=dtype, non_blocking=True)
-                
+            if isinstance(frame, bytes):
+                frame = bytearray(frame)
+            # uint16 本身就在 0..65535。先转为连续的 NCHW 浮点缓冲，再就地归一化。
+            pixels = torch.frombuffer(frame, dtype=torch.uint16).to(device=device, non_blocking=True)
+            frame = (pixels.reshape(self.height, self.width, 3).permute(2, 0, 1).unsqueeze(0)
+                     .to(dtype=torch.float32, memory_format=torch.contiguous_format))
+            del pixels
+            frame.div_(65535.0)
+            frame = frame.to(dtype=dtype, non_blocking=True)
             self.sync_stream(stream)
 
         # No explicit sync for CPU here.
@@ -198,24 +119,15 @@ class TorchUtils:
     
     @staticmethod
     def clear_cache():
-        if HAS_PYTORCH_CUDA:
+        if torch.cuda.is_available():
             torch.cuda.empty_cache()
-            torch.cuda.reset_max_memory_allocated()
-            torch.cuda.reset_max_memory_cached()
-    
+
     @staticmethod
     @torch.inference_mode()
     def pack_rgb48(frame: torch.Tensor):
-        return (
-            frame.float().squeeze(0)
-            .permute(1, 2, 0)
-            .clamp(0., 1.)
-            .mul(65535.0)
-            .round()
-            .to(torch.uint16)
-            .contiguous()
-            .detach()
-        )
+        # 限幅会创建独立副本。后续运算复用该缓冲，原张量还要交给时序模型。
+        pixels = frame.squeeze(0).permute(1, 2, 0).clamp(0., 1.).float()
+        return pixels.mul_(65535.).round_().to(dtype=torch.uint16, memory_format=torch.contiguous_format)
 
     @torch.inference_mode()
     def tensor_to_frame(self, frame: torch.Tensor):
@@ -230,7 +142,6 @@ class TorchUtils:
     @staticmethod
     @torch.inference_mode()
     def np_to_tensor(arr: np.ndarray, device, dtype):
-        import torch
         value = torch.from_numpy(arr).to(device=device, dtype=torch.float32)
         if np.issubdtype(arr.dtype, np.integer):
             value = value / np.iinfo(arr.dtype).max

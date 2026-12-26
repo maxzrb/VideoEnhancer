@@ -44,7 +44,7 @@ stable.json
 - 插件需要宿主提供 LakeUI 5.602 或更高的 5.x 版本。已验证 3FUI 6.6.11 和 6.6.16 的宿主程序集。
 - Windows 10 1809 或更高版本，64 位系统。`videoenhancer.exe` 是自包含单文件，不要求另外安装 .NET。
 - 安装 [Microsoft Visual C++ 2015–2022 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。便携 Python 及部分推理扩展仍依赖该运行库。
-- NCNN 图片和视频任务默认由 NCNN 选择 Vulkan 设备。多显卡机器可在处理日志的 `Using GPU` 行核对实际设备。
+- NCNN 图片和视频任务默认由 NCNN 选择 Vulkan 设备。多显卡机器可在处理日志的 `Using GPU` 或 `NCNN RIFE FP32` 行核对实际设备。
 - CUDA/PyTorch、TensorRT、FlashVSR 和 BasicVSR++ 需要 NVIDIA GPU。当前后端包含 CUDA 13.0，建议使用 580 或更高版本的 NVIDIA 驱动。
 - RTX VSR / RTX Video HDR 需要 NVIDIA RTX 20 系及以上显卡、555 或更高版本的驱动和 RTX Video sidecar 运行组件。运行组件包发布在模型仓库 `Bin/rtx-video/RTXVideoRuntime_20261004.7z`，解压到 `Plugin\videoenhancer\bin\` 并重启 3FUI 即可。sidecar 基于 [`Zennmn/RTXHDR-RTXVSR`](https://github.com/Zennmn/RTXHDR-RTXVSR)（MIT）定制；本项目修改源码发布在 [`maxzrb/RTXHDR-RTXVSR`](https://github.com/maxzrb/RTXHDR-RTXVSR)，包内 NVIDIA SDK 运行库为 NVIDIA 专有组件，按其许可随显卡环境使用。
 - NCNN 使用显卡驱动提供的 Vulkan 运行时，不要求安装 Vulkan SDK；显卡和驱动至少需要支持 Vulkan 1.0。
@@ -115,15 +115,27 @@ Plugin\
 | BasicVSR++ | 支持（时序） | 不支持组合 | 使用 BasicVSR++ REDS4 时序模型，与运动补帧互斥 |
 | RTX VSR (NVIDIA RTX Video) | 支持 | 不作为补帧后端 | NVIDIA NGX 硬件超分，输出按扩展名直连最终容器，需 RTX 20 系及以上 |
 
-NCNN 超分使用 RGB48 浮点 Mat 路径，可进入 10bit/16bit 主链路；现有 NCNN RIFE 原生接口只接收 8bit RGB，因此 NCNN 补帧会明确标记为“8bit 兼容模式”。插帧计算会量化到 8bit，结果再写入 16bit 主帧和最终 10bit 编码。需要补帧环节也保留真实高位深时，请选择 CUDA/PyTorch 或 TensorRT。
+NCNN 超分和内置五款 RIFE 补帧全程传递 RGB48 帧，使用 FP32 推理。RIFE 4.6、4.25、4.26 和 4.26-heavy 使用 Vulkan 加速，4.7 使用 CPU。旧目录中的其他 NCNN 补帧模型沿用 RGB24 接口，运行日志会标明兼容模式。
 
 TensorRT 不依赖远端预置 Engine。任务启动时会根据当前视频和设备配置生成或复用本地 Engine。没有 NVIDIA/TensorRT 环境时，应选择 NCNN 或其他可用后端。
 
 TensorRT 的 `realesr-animevideov3 2/3/4x` 沿用同一份官方 4x 权重，通过现有输出倍率设置选择 2x、3x 或 4x。2x/3x 的双三次缩放编入 GPU Engine，向 CPU 和编码管道交付目标尺寸，不回传完整 4x 帧；它不是独立训练的原生 2x/3x 网络。超过 4x 时先进行 4x 推理再缩放。转换脚本随 CLI 内嵌同步，重装后端后也会恢复该支持。
 
-BasicVSR++ 与运动补帧不能同时启用；切换到 BasicVSR++ 时，插件会关闭并禁用补帧开关，切回可组合后端后保持关闭但恢复可操作。
+在插件面板中，BasicVSR++ 视频超分与运动补帧只能选一项。两项都开着时，切换到 BasicVSR++ 会询问是否关闭补帧。取消后保留原来的后端和开关状态。
 
 “分段超分”默认使用按秒模式：页面先读取视频时长和关键帧，新增或修改断点时会自动吸附到附近关键帧，并始终自动覆盖完整时长；需要逐帧边界时可切换到精确帧模式。默认情况下，NCNN、CUDA/PyTorch、TensorRT、ONNX 单帧模型之间不得跨模型后端混用；这是为了降低环境依赖和后端切换失败概率。页面提供默认关闭的“测试功能：跨模型后端混用”布尔开关，只有手动开启后才允许跨这些模型后端。FFmpeg 的 Lanczos/Bicubic/Bilinear/Nearest/Area/Spline 等缩放方式和 Anime4K libplacebo 着色器不受该实验门禁影响，可与单一模型后端正常组合。**FFmpeg 硬拉与 Anime4K 由 CLI 直接启动 FFmpeg 处理，不再经 Python 逐帧 rawvideo pipe**：纯自定义任务直接从源视频滤镜到最终编码；混合任务中只有模型段生成无损中间块，自定义段直接从原视频进入最终 `filter_complex`，再与模型块一次 concat/编码。运行日志中的 `SEGMENTED_DIRECT_DONE` / `SEGMENTED_DIRECT_GRAPH` 可用于观察直连 FFmpeg 阶段。若存在 2x/4x 等固定倍率模型，所有固定倍率模型必须倍率一致，且该倍率优先决定整片输出分辨率，FFmpeg/Anime4K 段自动跟随；若全片只使用 FFmpeg/Anime4K，则所有段使用统一的自定义目标宽高。当前分段模式仍不与运动补帧、RTX HDR 或 PQ/HLG HDR 输入组合。
+
+## 选模型和查看实测
+
+悬停模型菜单可以看到一句画面特点、原生倍率和可用后端。[模型实测与选择](docs/model-introduction-sources.md)收录了四段动漫原片的对照方法和候选模型来源。[逐项结果表](docs/model-quality-2026-12-26.csv)列出渲染耗时、线条、色渗、暗场和补帧误差。
+
+- 干净线稿先试 NCNN Waifu2x 原版。夜景有压缩噪点时改用 Noise2 或 Noise3。希望保留原尺寸并修正轮廓彩边，可选 AniSD DB 1×。
+- 在「模型导入」里点「实测模型来源」，按用途打开对应的发布页。下载后把权重拖进面板。2× AnimeSharpV4 标准版保留了眼线和发梢。2× StarSample V2 Lite、Adore 能较快清理旧片的暗部颗粒。[候选模型表](docs/model-introduction-sources.md#新模型来源与接入方式)列出了下载来源和导入格式。
+- FlashVSR 会在硬切处重新计算时序窗口。自动精度在支持的 CUDA 显卡上优先使用 FP16，也可以手动指定 FP32。短镜头密集的片段耗时较长，每个镜头至少要处理 21 帧。
+- 已下载的 FlashVSR 可以继续使用。要单独试用 [FlashVSR 1.1](https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1/tree/2aa7e1f3ab50e743537d1eca243fb0bff442b336)，把同一版本的 `diffusion_pytorch_model_streaming_dmd.safetensors`、`LQ_proj_in.ckpt`、`TCDecoder.ckpt` 和 `Wan2.1_VAE.pth` 放进单独的文件夹。在「模型导入」中点「选择模型文件夹」，导入后切换到 FlashVSR 后端。两个版本可以并存。
+- 快速补帧可先用 RIFE 4.6。转头时重视眼线和五官的连贯性，可试 CUDA 下的 GIMM-VFI-R。头发和衣物大幅摆动时，可对比 GIMM-VFI-F。F 系列用 FlowFormer 估计光流，R 系列使用 RAFT。[补帧对照](docs/model-introduction-sources.md#补帧对照)收录了 4 段动画在两种尺寸下的结果。
+- GMFSS-Fortuna 按相邻原画复用光流，按显存预算分开计算两个方向或降低光流分辨率。最终画面保持目标尺寸。命令行指定小数补帧倍率时，从相邻整数倍率生成的画面中按时间选取最近的一帧。
+- 随附的 NCNN RIFE 4.7 计算图在 Vulkan 下会出现黑帧。插件按图文件摘要识别该版本并切换到 CPU。需要 GPU 加速时可选 NCNN 4.26 或 CUDA RIFE 4.7。
 
 ## 补帧模型
 
@@ -210,9 +222,9 @@ models\
 
 模型库、补帧模型库和当前设备不兼容的 TensorRT Engine 属于可选资源，不应阻止插件页面启动。选择 TensorRT 或 CUDA 时，仍需准备对应的 NVIDIA 驱动、运行时和模型权重。
 
-### 补帧开关不可用
+### 开启补帧时为什么提示关闭视频超分？
 
-BasicVSR++ 不支持与补帧组合。切换到 TensorRT、CUDA、NCNN 或其他可组合超分后端后，补帧开关会恢复可点击，但默认保持关闭。
+选用 BasicVSR++ 时，开启补帧需要先关闭视频超分。点击确认即可切换，取消会保留当前设置。要同时超分和补帧，可先把超分后端换成 CUDA、TensorRT 或 NCNN。
 
 ### TensorRT Engine 为空或构建失败
 

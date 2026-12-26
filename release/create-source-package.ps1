@@ -25,7 +25,9 @@ function Add-Source([string]$Path, [string]$Name, [string]$ExpectedHash = '') {
 foreach ($name in @('LICENSE','LICENSE-SCOPE.md','README.md','VideoEnhancer.slnx','deploy.ps1','.gitignore','.gitattributes')) {
     Add-Source (Join-Path $repo $name) "VideoEnhancer/$name"
 }
-Add-Source (Join-Path $repo 'docs/third-party-license-audit.md') 'VideoEnhancer/docs/third-party-license-audit.md'
+foreach ($name in @('third-party-license-audit.md','model-introduction-sources.md','model-quality-2026-12-26.csv','model-motion-2026-12-26.csv','model-pairs-2026-12-26.csv')) {
+    Add-Source (Join-Path $repo "docs/$name") "VideoEnhancer/docs/$name"
+}
 foreach ($name in @('cli','VideoEnhancerPlugin','installer','release')) {
     $directories = [Collections.Generic.Stack[string]]::new()
     $directories.Push((Join-Path $repo $name))

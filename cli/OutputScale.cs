@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace VideoEnhancer;
 
@@ -14,23 +13,25 @@ internal static class OutputScale
         throw new ArgumentException("-output-scale 必须是 1–8 的整数");
     }
 
-    internal static string Encoder(string encoder, int width, int height, int targetScale)
+    internal static void Apply(List<string> encoder, int width, int height, int targetScale)
     {
-        if (targetScale == 0) return encoder;
+        if (targetScale == 0) return;
         if (width <= 0 || height <= 0) throw new ArgumentException("无法探测输入尺寸，不能设置目标输出倍率");
-        // 显式目标倍率决定输出尺寸，避免预设里的 -s 再次覆盖 Lanczos 的结果。
-        encoder = Regex.Replace(encoder, "(?:^|\\s)-s(?::v(?::0)?)?\\s+(?:\"[^\"]*\"|[^\\s]+)", "").Trim();
-        var filter = $"scale={checked(width * targetScale)}:{checked(height * targetScale)}:flags=lanczos";
-        // 结果已是目标尺寸时无需缩放；保留兜底以支持用户裁剪等编码滤镜。
-        var match = Regex.Match(encoder, "(?:^|\\s)(?:-vf|-filter:v(?::0)?)\\s+(?<filter>\"[^\"]*\"|[^\\s]+)");
-        if (match.Success)
+        // 只处理视频参数，避免把元数据里的 -s 或 -vf 当成选项。
+        var filterIndex = -1;
+        for (var i = 0; i + 1 < encoder.Count; i++)
         {
-            var value = match.Groups["filter"];
-            var existing = value.Value.Trim('"');
-            var combined = existing + "," + filter;
-            if (value.Value.StartsWith('"')) combined = "\"" + combined + "\"";
-            return encoder[..value.Index] + combined + encoder[(value.Index + value.Length)..];
+            if (encoder[i] is "-s" or "-s:0" or "-s:v" or "-s:v:0" or "-s:V" or "-s:V:0")
+            {
+                encoder.RemoveRange(i--, 2);
+                continue;
+            }
+            if (FfmpegSettings.IsVideoFilter(encoder[i])) filterIndex = ++i;
         }
-        return encoder + " -vf " + filter;
+        var filter = $"scale={checked(width * targetScale)}:{checked(height * targetScale)}:flags=lanczos";
+        if (filterIndex >= 0)
+            encoder[filterIndex] += "," + filter;
+        else
+            encoder.AddRange(["-vf", filter]);
     }
 }

@@ -394,8 +394,11 @@ Namespace videoenhancer
                 Dim contentHeight = Math.Max(0, DisplayRectangle.Height - scaledContentTop)
                 Dim height = Math.Max(0, contentHeight - margin.Vertical)
                 If pair.Key.Anchor = AnchorStyles.None Then
-                    width = Math.Min(width, Math.Max(0, pair.Key.Width))
-                    height = Math.Min(height, Math.Max(0, pair.Key.Height))
+                    ' 开关始终从设计尺寸计算，避免切换 DPI 时再次缩放上次取整后的像素值。
+                    Dim desired = If(TypeOf pair.Key Is BooleanSwitch,
+                                     New Size(ScaleX(38), ScaleY(20)), pair.Key.Size)
+                    width = Math.Min(width, desired.Width)
+                    height = Math.Min(height, desired.Height)
                     pair.Key.SetBounds(left + margin.Left + Math.Max(0, (widths(index) - width - margin.Horizontal) \ 2),
                                        DisplayRectangle.Top + scaledContentTop + margin.Top +
                                            Math.Max(0, (contentHeight - height - margin.Vertical) \ 2),

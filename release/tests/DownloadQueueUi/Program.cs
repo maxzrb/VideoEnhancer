@@ -23,8 +23,14 @@ class Program {
    var cfg=Activator.CreateInstance(asm.GetType("videoenhancer.PluginConfig")!)!;
    using var panel=(Control)Activator.CreateInstance(asm.GetType("videoenhancer.PluginPanel")!,cfg,true)!;var handle=panel.Handle;
    Call(panel,"RenderDownloadModels","[{\"name\":\"backend\",\"path\":\"Backend/probe.7z\",\"size\":1},{\"name\":\"model\",\"path\":\"PTH/probe.pth\",\"size\":1}]","",0,"{\"state\":\"update-available\",\"installedVersion\":\"1\",\"latestVersion\":\"2\",\"mode\":\"patch\",\"downloadSize\":1,\"fullSize\":1}",0);
+   // 启动自检占用运行库时，后端更新需要先让自检退出并释放文件。
+   if(mode=="success"){
+    Call(panel,"RunEnvironmentCheck",Path.Combine(core,"videoenhancer.exe"));
+    Wait(()=>File.Exists(Path.Combine(trace,"check.started")));
+   }
    Call(panel,"OnDownloadAllClick",panel,EventArgs.Empty);
    Wait(()=>File.Exists(Path.Combine(trace,"backend.started")));
+   Check(!File.Exists(Path.Combine(trace,"check.busy")),"后端更新启动前已释放自检文件");
    Check(!File.Exists(Path.Combine(trace,"model.started")),mode+": models wait for backend");
    var button=Field(panel,"_btnDownloadPluginUpdate");Check((string)button.GetType().GetProperty("Text")!.GetValue(button)! == "停止全部","download-all becomes stop-all");
    if(mode=="cancel"){
@@ -73,7 +79,18 @@ class Program {
    while(!File.Exists(Path.Combine(trace,"release-all"))){if(File.Exists(cancel)){Console.Error.WriteLine("DOWNLOAD_CANCELLED|probe");return 1;}if(DateTime.UtcNow>deadline)return 2;Thread.Sleep(10);}
    return 0;
   }
-  var backend=args[0]=="--update-backend";File.WriteAllText(Path.Combine(trace,backend?"backend.started":"model.started"),"");
+  if(args[0]=="--check"){
+   using var file=File.Create(Path.Combine(trace,"check.lock"));
+   File.WriteAllText(Path.Combine(trace,"check.started"),"");
+   Wait(()=>File.Exists(Path.Combine(trace,"release")));
+   return 0;
+  }
+  var backend=args[0]=="--update-backend";
+  if(backend && mode=="success"){
+   try {using var file=File.Open(Path.Combine(trace,"check.lock"),FileMode.Open,FileAccess.Read,FileShare.None);}
+   catch(IOException){File.WriteAllText(Path.Combine(trace,"check.busy"),"");}
+  }
+  File.WriteAllText(Path.Combine(trace,backend?"backend.started":"model.started"),"");
   if(!backend)return 0;
   if(mode=="stop-install"){Console.WriteLine("BACKEND_INSTALL_START|安装中");Console.Out.Flush();}
   var marker=Environment.GetEnvironmentVariable("VIDEOENHANCER_CANCEL_FILE");

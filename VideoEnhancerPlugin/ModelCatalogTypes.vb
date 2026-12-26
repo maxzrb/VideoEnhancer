@@ -13,6 +13,7 @@ Namespace videoenhancer
             Public Property Scale As Integer
             Public Property InputMultiple As Integer = 1
             Public Property Source As String = ""
+            Public Property ContentSha256 As String = ""
             Public Property Backends As String() = Array.Empty(Of String)()
         End Class
 

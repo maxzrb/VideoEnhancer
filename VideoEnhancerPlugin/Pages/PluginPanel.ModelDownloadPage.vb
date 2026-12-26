@@ -904,10 +904,16 @@ Namespace videoenhancer
             _downloadCancellations(relativePath) = cancellation
             Dim watch = Stopwatch.StartNew()
             Try
-                Dim result = Await Task.Run(Function() ExecuteModelDownload(exePath, relativePath,
-                    Sub(text)
-                        If Not cancellation.Requested Then progress(text)
-                    End Sub, cancellation, forceBackendFull, stopBackendProcess))
+                Dim isBackendUpdate = DownloadCategory(relativePath).Equals("Backend", StringComparison.OrdinalIgnoreCase)
+                Dim result As DownloadExecutionResult
+                If isBackendUpdate AndAlso Not Await StopEnvironmentCheckAsync() Then
+                    result = New DownloadExecutionResult With {.Errors = "启动环境检查未能及时停止，请稍后重试"}
+                Else
+                    result = Await Task.Run(Function() ExecuteModelDownload(exePath, relativePath,
+                        Sub(text)
+                            If Not cancellation.Requested Then progress(text)
+                        End Sub, cancellation, isBackendUpdate, forceBackendFull, stopBackendProcess))
+                End If
                 result.Cancelled = result.ExitCode <> 0 AndAlso
                     (cancellation.Requested OrElse result.Errors.Contains("DOWNLOAD_CANCELLED|"))
                 If result.ExitCode <> 0 Then
@@ -950,17 +956,11 @@ Namespace videoenhancer
         End Sub
 
         Private Function ExecuteModelDownload(exePath As String, relativePath As String, progress As Action(Of String),
-                                              cancellation As DownloadCancellationRequest, forceBackendFull As Boolean,
+                                              cancellation As DownloadCancellationRequest, isBackendUpdate As Boolean, forceBackendFull As Boolean,
                                               stopBackendProcess As String) As DownloadExecutionResult
             Dim result As New DownloadExecutionResult()
             Dim errors As New StringBuilder()
             Try
-                Dim isBackendUpdate = DownloadCategory(relativePath).Equals("Backend", StringComparison.OrdinalIgnoreCase)
-                If isBackendUpdate AndAlso Not StopEnvironmentCheck(10000) Then
-                    errors.AppendLine("启动环境检查未能及时停止，请稍后重试")
-                    result.Errors = errors.ToString()
-                    Return result
-                End If
                 Dim psi As New ProcessStartInfo With {
                     .FileName = exePath, .WorkingDirectory = Path.GetDirectoryName(exePath),
                     .UseShellExecute = False, .RedirectStandardOutput = True,

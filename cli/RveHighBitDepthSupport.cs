@@ -35,32 +35,106 @@ internal static class RveHighBitDepthSupport
                 throw new FileNotFoundException("独立高位深后端不完整，现有脚本未改动：" + file);
     }
 
-    // 独立后端的文件哈希参与增量更新。只在当前进程中替换带旧清理逻辑的模块。
-    internal static bool UseSafeTensorRtHandler(ProcessStartInfo start, string version)
+    // 独立后端会核对增量更新前的文件哈希。只对已核对过的版本启用进程内替换，
+    // 后续独立组件带有自己的改动时，直接使用新组件，保留原目录的完整性。
+    private static readonly (string Module, string Hash)[] RenderModules =
+    [
+        ("src.temporal_video", "5B7D77F87953F34A49A8221888E06CACBA6C5EBA97AA339DDD47D56E6E8C59F0"),
+        ("src.FFmpegBuffers", "6CDE4F07FC479D3A5C63A081EE505435869FE3AABEF3DC007055051F04C6B660"),
+        ("src.utils.VideoInfo", "ADE233206E7478F57F9C8DBE4ADECB4EF4AABA270729889683AD36D1FD08F54D"),
+        ("src.utils.Frame", "7127C7DAD71D4021E4AB491C78A35AE2F55DA01D011B047253AAF80AE0060A27"),
+        ("src.utils.PixelFormat", "35325294C6CF9E37283580E902B6F48FA73EB3816DD2961CA25F066899F9C95E"),
+        ("src.onnx.UpscaleONNX", "37DA8C1229F84761D275EC10966583121023CFEF9D046B2822F206FC75706CD5"),
+        ("src.pytorch.TorchUtils", "C644E87425C7E596D531023E4EA8205CC91FFCDDDC4041CCE6A898DDD3FB6540"),
+        ("src.pytorch.InterpolateGMFSS", "E9B635C66932088C89B7DB3F612F9C3E9CD9E3F13D029D214404FC252EEBE0D8"),
+        ("src.ncnn.UpscaleNCNN", "B1DABD203C32FB41783EACFC85829C8E68878BEEE48B434C1F99027FB1679F89"),
+        ("src.ncnn.UpscaleFloat", "195C1C45D63988D97985A8D0C3C10FBEA0B2E763DD7BC6F21306755D37252086"),
+        ("src.ncnn.InterpolateNCNN", "C3C943D77D120E916FBDF1080AD30CDF962F4BCE8D5BC036EEB81DE6DEC257AA"),
+    ];
+
+    private const string UpscaleTorch = "src.pytorch.UpscaleTorch";
+    private const string UpscaleTorchHash = "11616A8B429F7221C74A02935F1063686B8EF48392237F5253882E5ADB4E777E";
+
+    private static bool Matches(string path, string hash)
+    {
+        if (!File.Exists(path)) return false;
+        using var file = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(file)) == hash;
+    }
+
+    internal static bool UseBundledRunner(string path)
+    {
+        return Path.GetFileName(path) switch
+        {
+            "rve-segmented-backend.py" => Matches(path, "FCAAA170A7C4DAA51EB2B3D85676620FA9D4DAE41A9ADF0E16C509484C9B970A")
+                && UseBundledRunner(Path.Combine(Path.GetDirectoryName(path)!, "rve-image-backend.py")),
+            "rve-image-backend.py" => Matches(path, "C3BD09A6DDD463D98FF02CBE48D6BC29BFF2EEA2C75CA9581FD3B5EF4101FB4C"),
+            "rve-ordered-backend.py" => Matches(path, "380D44C7C4D9F9E232810EE29DD0BE1BFE2C9E47834F0F282444D96A58D0005B"),
+            "rve-flashvsr-backend.py" => Matches(path, "1B3A4E5D3E42D644FBAC92F73E9A07A15D4C67B2BBA4DBD6F5671D6C4FC90109"),
+            "inspect_upscale_models.py" => Matches(path, "13DBCD2DC2096E2DF2BE245FC533BB3374D3EABC6E34940190EF2A5036B83BB6"),
+            "convert_tensorrt.py" => Matches(path, "AEF19870FB8425D6EE3D7A7345798569F37639F581126F0E5F5794D8C23E93C1"),
+            _ => false
+        };
+    }
+
+    internal static bool PrepareModules(ProcessStartInfo start, string version, bool rendering, bool tensorRt)
     {
         var backend = Path.Combine(PortablePaths.CoreRoot, "python", "backend");
-        const string relative = "src/pytorch/TensorRTHandler.py";
-        var handler = Path.Combine(backend, relative);
-        if (!File.Exists(handler) || !File.ReadAllText(handler).Contains("os.remove(model_path)", StringComparison.Ordinal))
-            return false;
+        if (IsManaged(backend)) return false;
+        var modules = new List<string>();
+        if (rendering)
+        {
+            if (Matches(Path.Combine(backend, "src/pytorch/InterpolateTorch.py"),
+                    "C7EEF8551C75B5B2BF0A650EC430B7C2456F75E313D7AD2CF352D1EBE0896061"))
+            {
+                modules.Add("src.pytorch.InterpolateTorch");
+                modules.Add("src.pytorch.InterpolateGimmVideo");
+                modules.Add("src.pytorch.FlowFormer");
+            }
+            foreach (var (module, hash) in RenderModules)
+            {
+                var path = Path.Combine(backend, module.Replace('.', '/') + ".py");
+                if (Matches(path, hash)) modules.Add(module);
+            }
+        }
+        if (Matches(Path.Combine(backend, "src/pytorch/UpscaleTorch.py"), UpscaleTorchHash))
+            modules.Add(UpscaleTorch);
+        if (modules.Contains(UpscaleTorch) || modules.Contains("src.onnx.UpscaleONNX"))
+            modules.Add("src.utils.TiledInference");
+
+        const string tensorRtModule = "src.pytorch.TensorRTHandler";
+        if (tensorRt)
+        {
+            var path = Path.Combine(backend, "src/pytorch/TensorRTHandler.py");
+            if (File.Exists(path) && File.ReadAllText(path).Contains("os.remove(model_path)", StringComparison.Ordinal))
+                modules.Add(tensorRtModule);
+        }
+        if (modules.Count == 0) return false;
 
         var assembly = Assembly.GetExecutingAssembly();
-        var resource = assembly.GetManifestResourceNames().Single(name =>
-            name.Replace('\\', '/') == ResourcePrefix + relative);
-        var directory = Path.Combine(PortablePaths.EmbeddedToolsRoot(version), "pytorch");
-        InstallModule(assembly, resource, Path.Combine(directory, "TensorRTHandler.py"));
+        var resources = assembly.GetManifestResourceNames();
+        var directory = Path.Combine(PortablePaths.EmbeddedToolsRoot(version), "rve");
+        foreach (var module in modules)
+        {
+            var relative = module.Replace('.', '/') + ".py";
+            var resource = resources.Single(name => name.Replace('\\', '/') == ResourcePrefix + relative);
+            // 每个模块独占一个搜索目录，旧缓存里的相邻文件不能遮住新版后端。
+            InstallModule(assembly, resource, Path.Combine(directory, module, Path.GetFileName(relative)));
+        }
         start.ArgumentList.Add("-c");
         start.ArgumentList.Add("""
-            import runpy, sys
+            import importlib, os, runpy, sys
             sys.path.insert(0, sys.argv[1])
-            import src.pytorch
-            src.pytorch.__path__.insert(0, sys.argv[2])
-            sys.argv = sys.argv[3:]
+            for module in sys.argv[3].split(','):
+                package = importlib.import_module(module.rpartition('.')[0])
+                package.__path__ = [os.path.join(sys.argv[2], module), *package.__path__]
+            sys.argv = sys.argv[4:]
             runpy.run_path(sys.argv[0], run_name="__main__")
             """);
         start.ArgumentList.Add(backend);
         start.ArgumentList.Add(directory);
-        return true;
+        start.ArgumentList.Add(string.Join(',', modules));
+        return modules.Contains(tensorRtModule);
     }
 
     internal static void Install(string backendDirectory)

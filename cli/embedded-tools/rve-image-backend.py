@@ -18,7 +18,7 @@ import numpy as np
 import cv2
 from PIL import Image
 
-BACKEND_ROOT = Path(__file__).resolve().parent
+BACKEND_ROOT = Path(os.environ.get("VIDEOENHANCER_BACKEND_DIR", Path(__file__).resolve().parent))
 sys.path.insert(0, str(BACKEND_ROOT))
 from src.utils.PixelFormat import to_uint16
 
@@ -68,15 +68,8 @@ def collect_inputs(files: list[str], folders: list[str]) -> list[Path]:
     return sorted(found.values(), key=lambda path: str(path).lower())
 
 
-from src.ncnn.UpscaleFloat import NCNNImageUpscaler, tiled_rgb
-
-
-def onnx_tiled(upscaler, image: np.ndarray, tile: int = 256, pad: int = 8) -> np.ndarray:
-    return tiled_rgb(upscaler._run, image, int(upscaler.scale), tile, pad)
-
-
-
-
+from src.ncnn.UpscaleFloat import NCNNImageUpscaler
+from src.utils.Frame import Frame
 from rve_output_scale import resize_frame
 
 
@@ -103,7 +96,9 @@ class ImageUpscaler:
             if backend != "cuda":
                 raise
             self.scale = 0
+        self.frame_precision = "float16" if backend == "ncnn" else "float32"
         self.model = self._create()
+        self.uses_temporal_window = getattr(self.model, "uses_temporal_window", False)
         if backend in ("cuda", "tensorrt"):
             self.scale = int(self.model.getScale())
 
@@ -111,13 +106,13 @@ class ImageUpscaler:
         if self.backend == "onnx":
             from src.onnx.UpscaleONNX import UpscaleONNX
             return UpscaleONNX(str(self.model_path), device="default", width=self.width,
-                               height=self.height, scale=self.scale, tilesize=256, tile_pad=8)
+                               height=self.height, scale=self.scale, tilesize=self.tile_size or 256, tile_pad=8)
         if self.backend in ("cuda", "tensorrt"):
             import torch
             from src.pytorch.UpscaleTorch import UpscalePytorch
             model = UpscalePytorch(str(self.model_path), device="cuda",
                                    precision=os.environ.get("VIDEOENHANCER_UPSCALE_PRECISION", "auto"),
-                                   width=self.width, height=self.height, tilesize=256, tile_pad=10,
+                                   width=self.width, height=self.height, tilesize=self.tile_size or 256, tile_pad=10,
                                    backend="pytorch" if self.backend == "cuda" else "tensorrt")
             actual_dtype = model.dtype
             if self.backend == "cuda":
@@ -131,7 +126,7 @@ class ImageUpscaler:
         if self.backend == "ncnn":
             model = next(self.model_path.glob("*.param")).with_suffix("") if self.model_path.is_dir() else self.model_path.with_suffix("")
             if not self.use_rve_ncnn:
-                return NCNNImageUpscaler(model, self.scale)
+                return NCNNImageUpscaler(model, self.scale, tile=self.tile_size or 256)
             import ncnn
             from src.ncnn.UpscaleNCNN import UpscaleNCNN
             return UpscaleNCNN(
@@ -145,33 +140,43 @@ class ImageUpscaler:
             )
         raise ValueError(f"不支持的图片推理后端：{self.backend}")
 
-    def __call__(self, rgb: np.ndarray) -> np.ndarray:
-        rgb = to_uint16(rgb)
-        if self.backend == "onnx":
-            return onnx_tiled(self.model, rgb)
-        if self.backend == "ncnn":
-            if not self.use_rve_ncnn:
-                return self.model(rgb)
-            return np.frombuffer(self.process_bytes(rgb.tobytes()), dtype=np.uint16).reshape(
-                self.height * self.scale, self.width * self.scale, 3
-            )
-        from src.utils.Frame import Frame
+    def _frame(self):
         internal = "pytorch" if self.backend == "cuda" else self.backend
-        frame = Frame(internal, self.width, self.height, "cuda", 0, False, self.frame_precision).set_frame_bytes(to_uint16(rgb).tobytes())
-        result = self.model(frame)
+        return Frame(internal, self.width, self.height, "cuda", 0, False, self.frame_precision)
+
+    def __call__(self, rgb: np.ndarray) -> np.ndarray:
+        if self.backend == "ncnn" and not self.use_rve_ncnn:
+            return self.model(to_uint16(rgb))
+        # 批量图片共用模型。每张图片独立创建帧，画幅不沿用第一张图的宽高。
+        self.height, self.width = rgb.shape[:2]
+        # 静态 ONNX 图的长宽可能不同，交给视频同一入口决定补边、分块与裁剪。
+        result = self.model(self._frame().set_frame_np(rgb))
         if self.output_scale:
             result = resize_frame(result, self.width * self.output_scale, self.height * self.output_scale)
-        return np.frombuffer(result.get_frame_bytes(), dtype=np.uint16).reshape(
-            result.height, result.width, 3)
+        return result.get_frame_np()
 
-    def process_bytes(self, payload: bytes) -> bytes:
-        if self.backend != "ncnn" or not self.use_rve_ncnn:
-            raise ValueError("process_bytes 仅用于分段视频的 RVE NCNN 优化路径")
-        from src.utils.Frame import Frame
-        frame = Frame(
-            "ncnn", self.width, self.height, "cuda", 0, False, "float16"
-        ).set_frame_bytes(payload)
-        return self.model(frame).get_frame_bytes()
+    def process_bytes(self, payload: bytes, previous=None, following=None):
+        """接收解码器的 RGB48 字节，按原布局交给分段编码器。"""
+        frame = self._frame().set_frame_bytes(payload)
+        if previous is None:
+            result = self.model(frame)
+        else:
+            from src.temporal_video import hard_cut, shot_preview
+
+            preview = shot_preview(frame.get_frame_np())
+
+            def neighbor(data):
+                if data is payload:
+                    return frame
+                other = self._frame().set_frame_bytes(data)
+                return frame if hard_cut(preview, shot_preview(other.get_frame_np())) else other
+
+            result = self.model(frame, previous=neighbor(previous), following=neighbor(following))
+        if self.output_scale:
+            result = resize_frame(result, self.width * self.output_scale, self.height * self.output_scale)
+        if self.backend == "onnx":
+            return memoryview(result.get_frame_np()).cast("B")
+        return result.get_frame_bytes()
 
 
 def run_checked(command: list[str], stage: str) -> None:
@@ -197,10 +202,14 @@ def temporal_upscale(source: Path, backend: str, model: Path, ffmpeg: Path, work
                  "-pix_fmt", "gbrp16le", str(input_video)], "图片转单帧视频")
     encoder = "-c:v ffv1 -level 3 -pix_fmt gbrp16le"
     if backend == "flashvsr":
-        command = [sys.executable, str(BACKEND_ROOT / "rve-flashvsr-backend.py"),
+        runner = os.environ.get("VIDEOENHANCER_FLASHVSR_RUNNER", str(BACKEND_ROOT / "rve-flashvsr-backend.py"))
+        precision = os.environ.get("VIDEOENHANCER_UPSCALE_PRECISION", "auto")
+        command = [sys.executable, runner,
                    "--input", str(input_video), "--output", str(output_video), "--model-dir", str(model),
                    "--ffmpeg-path", str(ffmpeg), "--custom-encoder", encoder, "--scale", str(scale),
                    "--window-length", "21", "--window-context", "0", "--overwrite"]
+        if precision != "auto":
+            command.extend(["--precision", "fp16" if precision == "float16" else "fp32"])
     else:
         command = [sys.executable, str(BACKEND_ROOT / "rve-basicvsrpp-backend.py"),
                    "--input", str(input_video), "--output", str(output_video), "--model", str(model),
@@ -259,6 +268,7 @@ def main() -> int:
     parser.add_argument("--backend", choices=("ncnn", "cuda", "tensorrt", "onnx", "flashvsr", "basicvsrpp"), required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--native-scale", type=int, default=0)
+    parser.add_argument("--tile-size", type=int, default=0)
     parser.add_argument("--output-scale", type=int, choices=range(1, 9), default=0)
     parser.add_argument("--ffmpeg-path", default="")
     args = parser.parse_args()
@@ -274,7 +284,7 @@ def main() -> int:
     started = time.monotonic()
     timestamp = time.strftime("%Y%m%d-%H%M%S")
     model_suffix = re.sub(r"[^0-9A-Za-z_.\u4e00-\u9fff-]+", "_", model_path.stem)
-    cache: dict[tuple[int, int], ImageUpscaler] = {}
+    upscaler = None
     total = len(sources)
     for index, source in enumerate(sources, 1):
         try:
@@ -295,20 +305,23 @@ def main() -> int:
                 ) as temporary:
                     value = temporal_upscale(source, args.backend, model_path, ffmpeg, Path(temporary), args.native_scale)
             else:
-                key = (width, height)
-                if key not in cache:
-                    cache[key] = ImageUpscaler(args.backend, model_path, width, height, native_scale=args.native_scale, output_scale=args.output_scale)
-                upscaler = cache[key]
+                if upscaler is None:
+                    upscaler = ImageUpscaler(args.backend, model_path, width, height, tile_size=args.tile_size,
+                                             native_scale=args.native_scale, output_scale=args.output_scale)
                 value = upscaler(rgb)
-                if args.backend in ("cuda", "tensorrt") and float(rgb.std()) > 5.0 * 257:
-                    output_mean = float(value.mean())
-                    if float(value.std()) < 257.0 or output_mean < 128.5 or output_mean > 65406.5:
-                        raise RuntimeError("该模型对图片不兼容，请选择 NCNN/ONNX 模型")
+                if args.backend in ("cuda", "tensorrt"):
+                    # 三个通道一起统计，避免对整张 16 位大图额外分配 float64 临时数组。
+                    _, source_std = cv2.meanStdDev(rgb.reshape(-1, 1))
+                    if source_std.item() > 5.0 * 257:
+                        mean, std = cv2.meanStdDev(value.reshape(-1, 1))
+                        if std.item() < 257.0 or not 128.5 <= mean.item() <= 65406.5:
+                            raise RuntimeError("模型输出接近纯色，请更换模型或尝试 FP32")
             if args.output_scale and value.shape[:2] != (height * args.output_scale, width * args.output_scale):
                 print(f"IMAGE_STAGE|{source}|原生推理后缩放至 {args.output_scale}x", flush=True)
                 value = cv2.resize(value, (width * args.output_scale, height * args.output_scale), interpolation=cv2.INTER_LANCZOS4)
             target = output_path(source, args, timestamp if args.suffix == "timestamp" else model_suffix)
             save_image(value, alpha, target)
+            del value, rgb, alpha, decoded
         except Exception as exc:
             raise RuntimeError(f"处理图片 {source} 失败：{type(exc).__name__}: {exc}") from exc
         elapsed = time.monotonic() - started

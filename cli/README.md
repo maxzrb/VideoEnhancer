@@ -50,16 +50,18 @@ videoenhancer.exe -i <输入视频> -no-upscale -backend cuda -interp-model <CUD
 - `-modelpath` / `--modelpath` / `--model`：放大模型（完整路径 / models 下相对路径 / 模型名），省略用默认模型。NCNN、CUDA、TensorRT 都会递归搜索 `models` 的分类子目录，并排除独立的 `models\Frame-Interpolation` 和旧 `models\RIFE` 补帧目录；配合 `-no-upscale` 时可不提供（仅补帧模式）。
 - `-interp-model` / `--interp-model`：补帧模型，优先放在 `models\Frame-Interpolation` 并使用架构相对路径，如 `RIFE/rife-v4.25`、`GIMM-VFI/gimm-vfi`、`GMFSS/gmfss`；旧 `models\RIFE` 目录继续兼容。NCNN 使用含 `.param/.bin` 的目录，CUDA 递归识别 `.pth/.pt/.pkl`；TensorRT 目前只支持 RIFE `.pth/.pt/.pkl`，首次使用时由 RVE 按实际输入尺寸和当前 GPU 自动构建 Engine，GIMM/GMFSS 暂不提供 TensorRT。
 - `-interp-factor <N>`：补帧倍率（帧率倍数，默认 2，需大于 1；透传给 RIFE `--interpolate_factor`）。
-- `-interp-backend <ncnn|cuda|tensorrt>`：独立补帧后端；NCNN 使用 Vulkan 模型目录并运行 8bit 兼容模式（输入从 RGB48 量化到 RGB24，插帧后扩展回 RGB48；主链路和最终编码仍为 10bit/16bit），CUDA/PyTorch 使用权重文件，TensorRT 从 RIFE 权重自动构建 Engine。GIMM-VFI 与 GMFSS 选择后会自动切换到 CUDA。
+- `-interp-backend <ncnn|cuda|tensorrt>`：独立补帧后端；NCNN 使用模型目录，内置 RIFE 以 FP32 处理 RGB48，4.7 在 CPU 上运行，其他四款使用 Vulkan。旧目录的其他计算图使用 RGB24 兼容接口。CUDA/PyTorch 使用权重文件，TensorRT 从 RIFE 权重自动构建 Engine。GIMM-VFI 与 GMFSS 选择后会自动切换到 CUDA。
 - `-scene-threshold <N>`：转场检测阈值，使用 RVE 官方外部 0-10 标尺，默认 4；数值越低越敏感，越容易跳过转场处的插帧，直接透传给 RVE。
-- `-dynamic-optical-flow`：开启动态光流尺度，仅 CUDA/PyTorch RIFE 有效；TensorRT 会由 RVE 自动禁用。
-- `-tile-size <N>`：超分分块边长，0 表示 RVE 默认处理（不按显存自动试探）；显式值是输入帧边长，用于降低峰值显存但会增加处理时间。支持 NCNN、CUDA/PyTorch、TensorRT 和动态输入 ONNX；FlashVSR 不使用该参数。
-- `-process-order <upscale-first|interp-first>`：组合处理顺序；同一后端时在单进程内逐帧执行，只进行一次最终编码且不产生整段中间视频；跨后端时才使用无损 RGB FFV1 中间视频（SDR `gbrp10le`，HDR `gbrp16le`），任务结束后自动清理。SDR/HDR主帧均为RGB48/uint16；只有NCNN RIFE兼容模式会在插帧调用边界降为RGB24，再扩回RGB48，最终输出位深不代表该插帧步骤拥有同等有效精度。
-- 位深与 HDR：PQ/HLG HDR 使用 16-bit `rgb48le`，且只允许 CUDA/PyTorch 或 TensorRT；NCNN、ONNX、FlashVSR 遇到 HDR 会明确报错，避免静默降为 SDR。
+- `-dynamic-optical-flow`：CUDA/PyTorch 的 RIFE 和 GMFSS 按帧对调整光流尺度。GIMM-VFI 根据画幅选择固定尺度。
+- `-tile-size <N>`：超分分块边长，0 表示 RVE 默认处理（不按显存自动试探）；显式值是输入帧边长，用于降低峰值显存但会增加处理时间。NCNN、CUDA/PyTorch、TensorRT 和动态输入 ONNX 可指定分块。固定输入 ONNX 使用模型自带的窗口，FlashVSR 单独管理分块。
+- 非方形像素片源按存储像素处理。普通超分、补帧、RTX 和固定倍率分段在用户滤镜前恢复像素宽高比。自定义 `setsar` 或 `setdar` 仍按命令中的顺序生效。
+- `-process-order <upscale-first|interp-first>` 选择先超分或先补帧。常规 RVE 组合在同一后端内逐帧传递，跨后端时使用 FFV1 无损中间视频，SDR 和 HDR 均为 `gbrp16le`，任务结束后自动清理。
+- RVE 主画面以 RGB48 传递。旧版 NCNN RIFE 兼容接口会把插帧输入转为 RGB24，再扩回 RGB48。检测到 PQ 或 HLG 时，NCNN、ONNX 和 FlashVSR 超分会拒绝处理。
+- RTX VSR 的通用帧管道以 10 位 P010 传给 FFmpeg，RTX HDR 使用 10 位 RGB。RVE 接 RTX 前会转换为 10 位 4:2:0，选择 16 位导出也无法恢复转换时舍弃的信息。需要 10 位成片时，选择支持 10 位的编码器和像素格式，例如 `-c:v libx265 -pix_fmt yuv420p10le`。自定义滤镜和编码器仍可能降位。
 - `-backend <ncnn|cuda|tensorrt|onnx|flashvsr>`：推理后端。`ncnn`（默认，Vulkan）；`cuda`（PyTorch）——
   放大模型使用 `models` 及子目录下的 `.pth/.pt/.pkl/.ckpt/.safetensors` 文件（如 `PTH/AnimeJaNai-V2-2x-Compact-36K`），
   补帧模型使用 `models\Frame-Interpolation` 下的 `.pth/.pt/.pkl` 文件；超分与补帧可独立使用。
-  `tensorrt` 的超分只选择 PTH 源模型，任务启动时按当前 GPU、输入宽高、输出倍率、分块、精度及转换器版本自动生成或复用 `models\Engine-Cache\TensorRT-Auto` 中的 Engine；不再使用远端预置 `.engine`。补帧只选择 RIFE 权重并自动生成 flow/encode Engine，统一写入 `models\Engine-Cache\RIFE\<模型>`，权重或运行时变化会使用新缓存，加载失败会删除成对缓存后自动重建。NCNN 使用递归发现的 `.param/.bin` 模型文件夹。放大模型列表统一以相对 `models` 的路径显示。
+  `tensorrt` 超分选择支持转换的 PyTorch 或 ONNX 源模型，任务启动时按当前 GPU、输入宽高、输出倍率、分块、精度及转换器版本自动生成或复用 `models\Engine-Cache\TensorRT-Auto` 中的 Engine；不再使用远端预置 `.engine`。补帧只选择 RIFE 权重并自动生成 flow/encode Engine，统一写入 `models\Engine-Cache\RIFE\<模型>`，权重或运行时变化会使用新缓存，加载失败会删除成对缓存后自动重建。NCNN 使用递归发现的 `.param/.bin` 模型文件夹。放大模型列表统一以相对 `models` 的路径显示。
 - `-no-upscale`：不放大（仅补帧模式，需配合 `-interp-model`）。
 - `--inspect-interp-model <权重>`：读取 `.pth/.pt/.pkl` 内部结构并输出架构及 CUDA/TensorRT 能力 JSON，不用文件扩展名或目录名猜测。
 - `--inspect-upscale-model <权重>`：安全读取 PTH/PT/CKPT/safetensors 或 ONNX，输出架构、用途、倍率、输入尺寸和后端能力。
@@ -75,7 +77,7 @@ videoenhancer.exe -i <输入视频> -no-upscale -backend cuda -interp-model <CUD
   - FPS 精确重算：用「已渲染帧数 / 有效耗时（总耗时 − 暂停耗时）」计算并保留两位小数
     （后端自报为取整且包含暂停时间），ETA 按相同速率重算；暂停状态来自 `-pause-shm` 共享内存字节。
 - `-h`：帮助（含固定便携目录说明）；`-scale <N>`：强制倍率；`--list-models` / `--search-models`：按后端递归列出 `models` 子目录中的放大模型，并排除补帧目录；`--list-interp-models`：列出 `models\Frame-Interpolation` 与旧 `models\RIFE` 下的兼容补帧模型（CUDA 列全部权重，TensorRT 只列可自动构建的 RIFE 权重；均可用 `--json` 输出一行 JSON 数组，供插件下拉框解析）；`--check`：仅检测环境。
-- `-pause-shm <ID>`：透传暂停共享内存名（供插件暂停/恢复后端）；`-stop-shm <ID>`：停止共享内存名，字节变 1 时优雅停止，已处理部分正常写入输出文件（退出码 130）。
+- `-pause-shm <ID>`：透传暂停共享内存名（供插件暂停/恢复后端）；`-stop-shm <ID>`：停止共享内存名。字节变为 1 时，命令行等待 FFmpeg 封装并以 130 退出。新建 MP4 保留已完成的画面，插件按宿主设置清理确认残缺的文件。目标已存在且指定 -y 时，视频先写到插件的 .work 目录，完整任务成功后再替换原文件。
 - `--debug-split`：仅打印 `-ffmpeg-settings` 的拆分结果（`custom_encoder` / `output` / `overwrite`），用于调试 -map 剥除逻辑。
 
 PowerShell 示例：

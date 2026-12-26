@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
@@ -166,15 +167,16 @@ internal static class Program
     // ── Windows Job Object：CLI 进程被 3fui 停止/退出时，整棵后端进程树（python + ffmpeg）一并终止 ──
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
+    private static extern SafeFileHandle CreateJobObject(IntPtr lpJobAttributes, string? lpName);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetInformationJobObject(IntPtr hJob, int JobObjectInfoClass, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+    private static extern bool SetInformationJobObject(SafeFileHandle hJob, int infoClass,
+        in JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint length);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+    private static extern bool AssignProcessToJobObject(SafeFileHandle hJob, SafeProcessHandle hProcess);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -225,40 +227,20 @@ internal static class Program
         public UIntPtr PeakJobMemoryUsed;
     }
 
-    /// <summary>创建"最后一个句柄关闭即终止作业内进程"的作业对象；失败返回 IntPtr.Zero。</summary>
-    private static IntPtr CreateKillOnCloseJob()
+    /// <summary>将子进程加入随句柄关闭而终止的作业，调用方用 using 管理生命周期。</summary>
+    private static SafeFileHandle? OwnProcessTree(Process process)
     {
-        try
-        {
-            var job = CreateJobObject(IntPtr.Zero, null);
-            if (job == IntPtr.Zero)
-            {
-                return IntPtr.Zero;
-            }
-
-            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            var size = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
-            var ptr = Marshal.AllocHGlobal(size);
-            try
-            {
-                Marshal.StructureToPtr(info, ptr, false);
-                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, (uint)size))
-                {
-                    CloseHandle(job);
-                    return IntPtr.Zero;
-                }
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(ptr);
-            }
+        var job = CreateJobObject(IntPtr.Zero, null);
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!job.IsInvalid && SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+                in info, (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
+            && AssignProcessToJobObject(job, process.SafeHandle))
             return job;
-        }
-        catch
-        {
-            return IntPtr.Zero;
-        }
+
+        // 宿主可能已有不可嵌套的作业。此时仍可通过 Process 停止正在运行的子树。
+        job.Dispose();
+        return null;
     }
 
     /// <summary>进度行节流：rve-backend 每秒输出大量 "FPS:…" 行，逐行转发会让 3fui 队列整行重绘闪烁。</summary>
@@ -298,15 +280,13 @@ internal static class Program
         return "";
     }
 
-    private static double ResolveRtxScale(string input, string target)
+    private static double ResolveRtxScale(int width, int height, string target)
     {
         if (target.EndsWith('x')
             && double.TryParse(target[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var direct))
             return Math.Clamp(direct, 1.0, 4.0);
 
-        var (width, height) = GetInputResolution(input);
-        if (width <= 0 || height <= 0) throw new InvalidOperationException("RTX VSR 无法探测输入分辨率：" + input);
-        var reference = width >= height ? height : width;
+        var reference = Math.Min(width, height);
         var requested = target switch
         {
             "1080p" => 1080,
@@ -318,9 +298,30 @@ internal static class Program
         return Math.Clamp((double)requested / reference, 1.0, 4.0);
     }
 
-    private static string SelectRtxCodec(string customEncoder, bool hdr)
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct FileId(ulong Volume, ulong Low, ulong High);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle handle, int infoClass, out FileId info, int length);
+
+    private static bool SameVideoFile(string input, string output)
     {
-        var lower = customEncoder.ToLowerInvariant();
+        if (string.Equals(input, output, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!File.Exists(output)) return false;
+        // Windows 的硬链接和目录联接可以让两个不同路径指向同一份源视频。
+        const int fileIdInfo = 18;
+        const FileShare share = FileShare.ReadWrite | FileShare.Delete;
+        using var source = File.OpenHandle(input, FileMode.Open, FileAccess.Read, share);
+        using var target = File.OpenHandle(output, FileMode.Open, FileAccess.Read, share);
+        return GetFileInformationByHandleEx(source, fileIdInfo, out var a, Marshal.SizeOf<FileId>())
+            && GetFileInformationByHandleEx(target, fileIdInfo, out var b, Marshal.SizeOf<FileId>())
+            && a == b;
+    }
+
+    private static string SelectRtxCodec(IReadOnlyList<string> customEncoder, bool hdr)
+    {
+        var lower = VideoEncodingDefaults.VideoEncoder(customEncoder)?.ToLowerInvariant() ?? "";
         // sidecar 仅输出 RTX 处理后的原始帧，最终编码器由 3FUI FFmpeg 打开；
         // 因此这里识别编码族只用于 10-bit/HDR 参数校验，不能再依赖 sidecar 的 NVENC 能力。
         if (lower.Contains("av1", StringComparison.Ordinal)) return "av1";
@@ -338,10 +339,10 @@ internal static class Program
     }
 
     private static int RunVideoWithRtx(
-        string input, string outputFile, string model, string customEncoder, string originalFfmpegSettings,
+        string input, string outputFile, string model, IReadOnlyList<string> customEncoder, IReadOnlyList<string> maps,
         bool overwrite, string? scale,
         string pauseShm, StopWatcher? stopWatcher, string? interpModel, string? interpFactor,
-        string upscaleBackend, string interpBackend, string processOrder, string? hdrTransfer, bool dynamicOpticalFlow,
+        string upscaleBackend, string interpBackend, string processOrder, InputVideo source, bool dynamicOpticalFlow,
         double sceneThreshold, int tileSize, string requestedUpscalePrecision, string requestedInterpPrecision,
         bool rtxVsr, bool rtxHdr, bool rtxHdrFastMode, string rtxTarget, int rtxQuality,
         int rtxHdrContrast, int rtxHdrSaturation, int rtxHdrMiddleGray, int rtxHdrMaxLuminance)
@@ -350,13 +351,12 @@ internal static class Program
         if (string.IsNullOrWhiteSpace(outputDir)) outputDir = Environment.CurrentDirectory;
         Directory.CreateDirectory(outputDir);
         if (File.Exists(outputFile) && !overwrite) return Fail("输出文件已存在；请在 FFmpeg 参数中加入 -y 允许覆盖：" + outputFile, 1);
-        var gracefulStopMarker = stopWatcher?.MarkerPath;
-        try { if (File.Exists(gracefulStopMarker)) File.Delete(gracefulStopMarker); } catch { }
 
+        var hdrTransfer = source.HdrTransfer;
         var hdrMode = hdrTransfer is not null;
         var rveInput = input;
         string? intermediate = null;
-        var outputTouched = false;
+        var outputStarted = false;
         var finalOutputCompleted = false;
         var useRegularUpscale = !rtxVsr && !string.IsNullOrEmpty(model);
         var useRve = useRegularUpscale || interpModel is not null;
@@ -386,8 +386,14 @@ internal static class Program
                 if (!File.Exists(intermediate) || new FileInfo(intermediate).Length == 0)
                     return Fail("RTX 前置阶段未生成有效的无损中间视频：" + intermediate, 1);
                 rveInput = intermediate;
+                // 上一阶段可能同时改变尺寸和帧率，原始素材的 HDR 标记仍用于最终封装。
+                source = ProbeInputStream(intermediate);
             }
 
+            // RTX 硬解按编码行宽返回纹理。显示矩阵交给帧管道在宿主滤镜之前应用。
+            var (sourceWidth, sourceHeight) = (source.Width, source.Height);
+            if (sourceWidth <= 0 || sourceHeight <= 0)
+                return Fail("RTX Video 无法探测输入分辨率：" + rveInput, 1);
             using var cancellation = new CancellationTokenSource();
             using var client = RtxVideoBackendClient.StartAsync(RtxVideoBackendExe, cancellation.Token).GetAwaiter().GetResult();
             var capabilities = client.GetCapabilitiesAsync(cancellation.Token).GetAwaiter().GetResult();
@@ -396,8 +402,7 @@ internal static class Program
             if (rtxVsr && !capabilities.VsrAvailable) return Fail("当前 GPU/驱动不支持 RTX VSR", 1);
             if (rtxHdr && !capabilities.TruehdrAvailable) return Fail("当前 GPU/驱动不支持 RTX Video HDR", 1);
 
-            var resolvedScale = rtxVsr ? ResolveRtxScale(rveInput, rtxTarget) : 1.0;
-            var (sourceWidth, sourceHeight) = GetInputResolution(rveInput);
+            var resolvedScale = rtxVsr ? ResolveRtxScale(sourceWidth, sourceHeight, rtxTarget) : 1.0;
             var outputWidth = Math.Max(2, (int)Math.Round(sourceWidth * resolvedScale));
             var outputHeight = Math.Max(2, (int)Math.Round(sourceHeight * resolvedScale));
             if ((outputWidth & 1) != 0) outputWidth++;
@@ -408,29 +413,26 @@ internal static class Program
             }
             var codec = SelectRtxCodec(customEncoder, rtxHdr);
             var supportedEncoderOptions = GetSupportedRtxEncoderOptions(capabilities, codec);
-            var hostEncoder = NormalizeRtxHostEncoder(customEncoder, rtxHdr);
             var encoderOptions = ParseRtxEncoderOptions(customEncoder, supportedEncoderOptions);
-            var pixelFormat = ParseRtxPixelFormat(customEncoder, rtxHdr);
-            if (pixelFormat == "p010le"
-                && customEncoder.Contains("h264_nvenc", StringComparison.OrdinalIgnoreCase))
+            var h264Nvenc = string.Equals(VideoEncodingDefaults.VideoEncoder(customEncoder), "h264_nvenc", StringComparison.OrdinalIgnoreCase);
+            var outputFormat = VideoEncodingDefaults.PixelFormat(customEncoder)?.TrimStart('+').ToLowerInvariant();
+            if (h264Nvenc && outputFormat is "p010" or "p010le" or "yuv420p10le")
                 return Fail("H.264 NVENC does not support the requested 10-bit output", 1);
-            // SplitFfmpegSettings 会剥掉 -map；RTX 的宿主 FFmpeg 映射必须从原始设置解析。
-            var (audioStreamIndices, subtitleStreamIndices) = ParseRtxStreamSelection(originalFfmpegSettings);
+            var (audioStreamIndices, subtitleStreamIndices) = ParseRtxStreamSelection(maps);
             if (encoderOptions.Count > 0)
             {
                 Console.WriteLine("[RTX Video] 3FUI 编码参数：" + string.Join("，", encoderOptions.Select(o => o.Key + "=" + o.Value)));
             }
-            if (rtxHdrFastMode &&
+            if (rtxHdrFastMode && source.Rotation == 0 &&
                 TryBuildRtxDirectNvencPlan(
                     customEncoder, rtxHdr, supportedEncoderOptions, out var directNvencPlan))
             {
                 Console.WriteLine("[RTX Video] 编码路径：NVENC 直出（处理后纹理留在显存）");
-                outputTouched = true;
                 var directExit = RunRtxDirectNvenc(
                     client, input, rveInput, outputFile, overwrite, rtxVsr, rtxQuality, resolvedScale,
                     rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance,
                     directNvencPlan, encoderOptions, audioStreamIndices, subtitleStreamIndices,
-                    pauseShm, stopWatcher, cancellation.Token);
+                    pauseShm, stopWatcher, cancellation.Token, out outputStarted);
                 if (directExit == 0)
                 {
                     finalOutputCompleted = true;
@@ -442,19 +444,29 @@ internal static class Program
                 ? "[RTX Video] 编码路径：通用帧管道（快速模式条件不满足，已自动回退）"
                 : "[RTX Video] 编码路径：通用帧管道");
             // RTX SDK 只产出处理后的原始帧；最终编码、映射和封装统一交回 3FUI FFmpeg。
-            outputTouched = true;
-            if (overwrite && File.Exists(outputFile)) File.Delete(outputFile);
             var pipeName = "videoenhancer-rtx-" + Guid.NewGuid().ToString("N");
             var pipePath = @"\\.\pipe\" + pipeName;
-            var rawPixelFormat = rtxHdr ? "x2bgr10le" : pixelFormat == "p010le" ? "p010le" : "nv12";
-            var frameRate = GetInputFrameRate(rveInput);
+            // 通用管道的 auto 会退到 NV12。传输固定为 10 位，用户预设只决定最终编码格式。
+            const string pipeFormat = "p010le";
+            var rawPixelFormat = rtxHdr ? "x2bgr10le" : pipeFormat;
+            var hostEncoder = NormalizeRtxHostEncoder(customEncoder);
+            // 未指定格式的 H.264 NVENC 仍按原来的 8 位导出，避免旧显卡按 P010 协商编码失败。
+            if (h264Nvenc && outputFormat is null)
+                hostEncoder = [.. hostEncoder, "-pix_fmt:v:0", "nv12"];
+            var frameRate = source.FrameRate;
+            if (frameRate is null)
+            {
+                Console.Error.WriteLine("[警告] 无法读取源帧率，RTX 帧管道回退为 30/1");
+                frameRate = "30/1";
+            }
             using var framePipe = new NamedPipeServerStream(
                 pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous, 4 * 1024 * 1024, 4 * 1024 * 1024);
             using var ffmpeg = StartRtxHostEncoder(
                 input, outputFile, hostEncoder, overwrite, rawPixelFormat,
-                outputWidth, outputHeight, frameRate, rtxHdr ? "smpte2084" : hdrTransfer,
+                outputWidth, outputHeight, source.Rotation, frameRate, rtxHdr ? "smpte2084" : hdrTransfer,
                 audioStreamIndices, subtitleStreamIndices);
+            outputStarted = true;
             Console.WriteLine("[RTX Video] 最终编码：3FUI FFmpeg（" + ffmpeg.StartInfo.FileName + "）");
             var ffmpegErrorTask = ffmpeg.StandardError.ReadToEndAsync();
             using var relayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
@@ -472,7 +484,7 @@ internal static class Program
             {
                 result = client.RunAsync(rveInput, outputFile, rtxVsr, rtxQuality, resolvedScale,
                     rtxHdr, rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance,
-                    codec, "rawvideo", "none", pixelFormat,
+                    codec, "rawvideo", "none", pipeFormat,
                     new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                     audioStreamIndices, subtitleStreamIndices, pipePath,
                     () => stopWatcher?.IsStopRequested() == true,
@@ -510,11 +522,13 @@ internal static class Program
                                 if (new FileInfo(outputFile).Length > 0)
                                 {
                                     finalOutputCompleted = true;
-                                    if (gracefulStopMarker != null) WriteGracefulStopMarker(gracefulStopMarker);
                                     Console.WriteLine("[停止] RTX Video 已完成尾部封装，保留非空部分输出：" + outputFile);
                                 }
                             }
-                            catch { }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                Console.Error.WriteLine("[警告] 无法保留停止时的部分输出：" + ex.Message);
+                            }
                         }
                     }
                     else
@@ -556,14 +570,10 @@ internal static class Program
         }
         finally
         {
-            if (outputTouched && !finalOutputCompleted)
-            {
-                try { if (File.Exists(outputFile)) File.Delete(outputFile); }
-                catch (Exception ex) { Console.Error.WriteLine("[警告] 无法清理失败的 RTX 输出文件：" + ex.Message); }
-            }
             if (!finalOutputCompleted)
             {
-                try { if (File.Exists(gracefulStopMarker)) File.Delete(gracefulStopMarker); } catch { }
+                try { if (outputStarted && File.Exists(outputFile)) File.Delete(outputFile); }
+                catch (Exception ex) { Console.Error.WriteLine("[警告] 无法清理失败的 RTX 输出文件：" + ex.Message); }
             }
             if (!string.IsNullOrWhiteSpace(intermediate))
             {
@@ -581,16 +591,16 @@ internal static class Program
     /// 系统内存。其他滤镜、编码参数或编码器继续走通用帧管道。
     /// </summary>
     private static bool TryBuildRtxDirectNvencPlan(
-        string customEncoder, bool rtxHdr,
+        IReadOnlyList<string> tokens, bool rtxHdr,
         IReadOnlyCollection<string> supportedEncoderOptions,
         out RtxDirectNvencPlan plan)
     {
         plan = null!;
-        if (!rtxHdr || string.IsNullOrWhiteSpace(customEncoder)) return false;
+        if (!rtxHdr) return false;
 
-        var tokens = Tokenize(customEncoder);
         var remuxArguments = new List<string>();
         var supportedOptions = supportedEncoderOptions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var basicNvenc = supportedOptions.IsSubsetOf(BaselineRtxEncoderOptionNames);
         string? codec = null;
         for (var i = 0; i < tokens.Count; i++)
         {
@@ -604,6 +614,7 @@ internal static class Program
             var name = option.OptionName.ToLowerInvariant();
             var optionName = option.OptionName;
             var videoScoped = option.IsVideoScoped;
+            if (videoScoped && !option.AppliesToFirstVideo) return false;
             var knownEncoderName = RtxKnownEncoderOptionNames.Contains(
                 optionName, StringComparer.OrdinalIgnoreCase);
             var knownEncoderOption = knownEncoderName &&
@@ -649,6 +660,9 @@ internal static class Program
                 if (i + 1 >= tokens.Count) return false;
                 value = tokens[++i];
             }
+            if (knownEncoderOption && (value.Length is 0 or > 64 ||
+                (basicNvenc && !CanMapBasicNvencValue(name, value))))
+                return false;
             if (name == "vf" || (videoScoped && name == "filter"))
             {
                 var filters = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -711,15 +725,40 @@ internal static class Program
         return true;
     }
 
+    // 20261004 组件会把无法识别的值换成默认值并报告成功。只直出可明确映射的写法，
+    // 其余别名、表达式和越界值交给用户选择的 FFmpeg 原样解析。
+    private static bool CanMapBasicNvencValue(string name, string value)
+    {
+        static bool IntegerInRange(string text, int min, int max) =>
+            int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n >= min && n <= max;
+
+        return name switch
+        {
+            "preset" => value is ['p', >= '1' and <= '7'],
+            "tune" => value is "hq" or "uhq" or "ll" or "ull" or "lossless",
+            "rc" => value is "constqp" or "vbr" or "cbr" or "0" or "1" or "2",
+            "cq" => double.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var cq)
+                    && cq is >= 0 and <= 51,
+            "qp" => IntegerInRange(value, 0, 51),
+            "spatial-aq" or "temporal-aq" => value is "0" or "1",
+            "aq-strength" => IntegerInRange(value, 1, 15),
+            "rc-lookahead" => IntegerInRange(value, 0, 32),
+            "multipass" => value is "disabled" or "qres" or "fullres" or "0" or "1" or "2",
+            _ => false,
+        };
+    }
+
     private static int RunRtxDirectNvenc(
         RtxVideoBackendClient client, string input, string rveInput, string outputFile,
         bool overwrite, bool rtxVsr, int rtxQuality, double resolvedScale,
         int rtxHdrContrast, int rtxHdrSaturation, int rtxHdrMiddleGray, int rtxHdrMaxLuminance,
         RtxDirectNvencPlan plan, IReadOnlyDictionary<string, string> encoderOptions,
         IReadOnlyList<int>? audioStreamIndices, IReadOnlyList<int>? subtitleStreamIndices,
-        string pauseShm, StopWatcher? stopWatcher, CancellationToken cancellationToken)
+        string pauseShm, StopWatcher? stopWatcher, CancellationToken cancellationToken, out bool outputStarted)
     {
-        var directVideo = PortablePaths.CreateWorkFilePath("rtx-direct-video", ".mkv");
+        outputStarted = false;
+        // MP4 保留编码时间基，避免先经毫秒精度的 MKV 再封装时丢失分数帧率。
+        var directVideo = PortablePaths.CreateWorkFilePath("rtx-direct-video", ".mp4");
         try
         {
             try { if (File.Exists(directVideo)) File.Delete(directVideo); } catch { }
@@ -729,7 +768,7 @@ internal static class Program
                 result = client.RunAsync(
                     rveInput, directVideo, rtxVsr, rtxQuality, resolvedScale,
                     true, rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance,
-                    plan.Codec, "matroska", "none", "p010le", encoderOptions,
+                    plan.Codec, "mp4", "none", "p010le", encoderOptions,
                     Array.Empty<int>(), Array.Empty<int>(), null,
                     () => stopWatcher?.IsStopRequested() == true,
                     null,
@@ -755,6 +794,7 @@ internal static class Program
             if (!File.Exists(directVideo) || new FileInfo(directVideo).Length == 0)
                 return Fail("RTX Video NVENC 直出未生成有效视频：" + directVideo, 1);
 
+            outputStarted = true;
             return RemuxRtxDirectNvenc(input, directVideo, outputFile, overwrite,
                 plan.RemuxArguments, audioStreamIndices, subtitleStreamIndices);
         }
@@ -785,7 +825,6 @@ internal static class Program
         IReadOnlyList<string> remuxArguments,
         IReadOnlyList<int>? audioStreamIndices, IReadOnlyList<int>? subtitleStreamIndices)
     {
-        if (overwrite && File.Exists(outputFile)) File.Delete(outputFile);
         var start = new ProcessStartInfo
         {
             FileName = FfmpegExe,
@@ -857,19 +896,17 @@ internal static class Program
     }
 
     private static Dictionary<string, string> ParseRtxEncoderOptions(
-        string customEncoder, IReadOnlyCollection<string> supportedEncoderOptions)
+        IReadOnlyList<string> tokens, IReadOnlyCollection<string> supportedEncoderOptions)
     {
         var options = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (string.IsNullOrWhiteSpace(customEncoder)) return options;
         var supported = supportedEncoderOptions.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var tokens = Tokenize(customEncoder);
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
             if (!FfmpegOptionSpec.TryParse(token, out var option)) continue;
             var optionName = option.OptionName;
             string? value = option.InlineValue.Length > 0 ? option.InlineValue : null;
-            if (!supported.Contains(optionName)) continue;
+            if (!option.AppliesToFirstVideo || !supported.Contains(optionName)) continue;
             if (value is null)
             {
                 if (i + 1 >= tokens.Count) break;
@@ -884,19 +921,16 @@ internal static class Program
     }
 
     /// <summary>
-    /// RTX HDR 已输出 10-bit RGB 原始帧。3FUI 预设直接使用 scale_cuda
+    /// RTX 通用管道输出的是系统内存中的 10 位原始帧。3FUI 预设直接使用 scale_cuda
     /// 时缺少从系统内存上传到 CUDA 的步骤，会在首帧后死锁。只在用户滤镜前补上
     /// hwupload_cuda，完整保留预设的滤镜链、像素格式和编码参数。
     /// </summary>
-    private static string NormalizeRtxHostEncoder(string customEncoder, bool rtxHdr)
+    private static IReadOnlyList<string> NormalizeRtxHostEncoder(IReadOnlyList<string> customEncoder)
     {
-        if (!rtxHdr || string.IsNullOrWhiteSpace(customEncoder)) return customEncoder;
-        var tokens = Tokenize(customEncoder);
+        var tokens = customEncoder.ToList();
         for (var i = 0; i + 1 < tokens.Count; i++)
         {
-            if (!tokens[i].Equals("-filter:v", StringComparison.OrdinalIgnoreCase)
-                && !tokens[i].Equals("-vf", StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (!FfmpegSettings.IsVideoFilter(tokens[i])) continue;
 
             var filters = tokens[i + 1]
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -911,12 +945,12 @@ internal static class Program
             }
             tokens[i + 1] = string.Join(",", filters);
         }
-        return string.Join(" ", tokens);
+        return tokens;
     }
 
     private static Process StartRtxHostEncoder(
-        string sourceInput, string outputFile, string customEncoder, bool overwrite,
-        string rawPixelFormat, int width, int height, string frameRate, string? hdrTransfer,
+        string sourceInput, string outputFile, IReadOnlyList<string> customEncoder, bool overwrite,
+        string rawPixelFormat, int width, int height, int rotation, string frameRate, string? hdrTransfer,
         IReadOnlyList<int>? audioStreamIndices, IReadOnlyList<int>? subtitleStreamIndices)
     {
         var start = new ProcessStartInfo
@@ -935,6 +969,11 @@ internal static class Program
             "-video_size", width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture),
             "-framerate", frameRate,
         }) start.ArgumentList.Add(value);
+        if (rotation != 0)
+        {
+            start.ArgumentList.Add("-display_rotation:v:0");
+            start.ArgumentList.Add(rotation.ToString(CultureInfo.InvariantCulture));
+        }
         // NVENC 会从输入帧读取原色与传递函数，仅设置输出标签时可能写入 unknown。
         if (hdrTransfer is not null)
         {
@@ -958,7 +997,7 @@ internal static class Program
                 "-colorspace", "bt2020nc", "-color_range", "tv",
             }) start.ArgumentList.Add(value);
         }
-        foreach (var value in Tokenize(customEncoder)) start.ArgumentList.Add(value);
+        foreach (var value in customEncoder) start.ArgumentList.Add(value);
         start.ArgumentList.Add(outputFile);
         start.ArgumentList.Add(overwrite ? "-y" : "-n");
         var process = new Process { StartInfo = start };
@@ -981,17 +1020,28 @@ internal static class Program
         }
     }
 
-    /// <summary>通知插件：RTX 任务被优雅停止且最终 FFmpeg 已完成非空封装。</summary>
-    private static void WriteGracefulStopMarker(string markerPath)
+    /// <summary>仅检查本任务新建的部分 MP4。插件只有拿到明确的残缺记录后才可按宿主设置清理。</summary>
+    private static void WriteGracefulStopMarker(string markerPath, string output)
     {
+        if (!Path.GetExtension(output).Equals(".mp4", StringComparison.OrdinalIgnoreCase) || !File.Exists(output))
+            return;
         try
         {
+            // 只读取首个视频包。帧管道已关闭，正常封装的 MP4 此时应有 moov 和非空视频轨道。
+            var probe = RunProcessCapture(FfprobeExe, new[] {
+                "-v", "error", "-select_streams", "V:0", "-read_intervals", "%+#1",
+                "-show_entries", "packet=size", "-of", "csv=p=0", output
+            }, 3);
+            var hasVideo = probe.Ok && !string.IsNullOrWhiteSpace(probe.Output);
+            var incomplete = new FileInfo(output).Length == 0 || probe.Error.Contains("moov atom not found",
+                StringComparison.OrdinalIgnoreCase);
+            if (!hasVideo && !incomplete) return;
             Directory.CreateDirectory(PortablePaths.WorkRoot);
-            File.WriteAllText(markerPath, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            File.WriteAllText(markerPath, hasVideo ? "complete" : "incomplete");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine("[警告] 无法写入优雅停止标记：" + ex.Message);
+            Console.Error.WriteLine("[警告] 无法记录停止时的封装状态：" + ex.Message);
         }
     }
 
@@ -1010,46 +1060,21 @@ internal static class Program
         }
     }
 
-    /// <summary>提取用户预设的视频像素格式；RTX HDR 始终使用 10-bit 输出。</summary>
-    private static string ParseRtxPixelFormat(string customEncoder, bool hdr)
-    {
-        if (hdr) return "p010le";
-        var tokens = Tokenize(customEncoder);
-        for (var i = 0; i + 1 < tokens.Count; i++)
-        {
-            var name = tokens[i].TrimStart('-');
-            var colon = name.IndexOf(':');
-            if (colon > 0) name = name[..colon];
-            if (!name.Equals("pix_fmt", StringComparison.OrdinalIgnoreCase)) continue;
-            return tokens[i + 1].ToLowerInvariant() switch
-            {
-                "p010" or "p010le" or "yuv420p10le" => "p010le",
-                "nv12" or "yuv420p" => "nv12",
-                _ => "auto",
-            };
-        }
-        return "auto";
-    }
-
     /// <summary>
     /// 解析 3FUI 生成的正向 -map 选流。null 表示沿用 sidecar 的“复制全部”行为，
     /// 空数组表示用户显式映射但没有选择该类型；索引按音频/字幕类型分别计数。
     /// </summary>
     private static (IReadOnlyList<int>? Audio, IReadOnlyList<int>? Subtitles) ParseRtxStreamSelection(
-        string customEncoder)
+        IReadOnlyList<string> maps)
     {
-        var tokens = Tokenize(customEncoder);
-        var sawMap = false;
+        if (maps.Count == 0) return (null, null);
         var allAudio = false;
         var allSubtitles = false;
         var audio = new SortedSet<int>();
         var subtitles = new SortedSet<int>();
-        for (var i = 0; i < tokens.Count; i++)
+        foreach (var targetMap in maps)
         {
-            if (!tokens[i].Equals("-map", StringComparison.OrdinalIgnoreCase)) continue;
-            if (++i >= tokens.Count) throw new ArgumentException("-map 缺少流选择表达式");
-            sawMap = true;
-            var map = tokens[i];
+            var map = targetMap;
             if (map.StartsWith('-'))
                 throw new ArgumentException("RTX Video 暂不支持排除式 -map，请改用明确的正向流映射：" + map);
             map = map.TrimEnd('?');
@@ -1072,7 +1097,6 @@ internal static class Program
             if (target == "a") audio.Add(index);
             else subtitles.Add(index);
         }
-        if (!sawMap) return (null, null);
         return (allAudio ? null : audio.ToArray(), allSubtitles ? null : subtitles.ToArray());
     }
 
@@ -1232,31 +1256,23 @@ internal static class Program
         PortablePaths.ConfigureChildProcess(start);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         // 按字节转发标准流，不改写滤镜列表、评测日志或二进制输出；宿主可继续发送 q 停止。
-        var job = CreateKillOnCloseJob();
-        try
+        using var process = Process.Start(start) ?? throw new IOException("无法启动 FFmpeg");
+        using var job = OwnProcessTree(process);
+        var stdout = process.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput());
+        var stderr = process.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError());
+        _ = Task.Run(async () =>
         {
-            using var process = Process.Start(start) ?? throw new IOException("无法启动 FFmpeg");
-            if (job != IntPtr.Zero) AssignProcessToJobObject(job, process.Handle);
-            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Console.OpenStandardOutput());
-            var stderr = process.StandardError.BaseStream.CopyToAsync(Console.OpenStandardError());
-            _ = Task.Run(async () =>
+            try
             {
-                try
-                {
-                    await Console.OpenStandardInput().CopyToAsync(process.StandardInput.BaseStream);
-                    process.StandardInput.Close();
-                }
-                catch (IOException) { } // 子进程退出后不再接收输入。
-                catch (ObjectDisposedException) { }
-            });
-            process.WaitForExit();
-            Task.WaitAll(stdout, stderr);
-            return process.ExitCode;
-        }
-        finally
-        {
-            if (job != IntPtr.Zero) CloseHandle(job);
-        }
+                await Console.OpenStandardInput().CopyToAsync(process.StandardInput.BaseStream);
+                process.StandardInput.Close();
+            }
+            catch (IOException) { } // 子进程退出后不再接收输入。
+            catch (ObjectDisposedException) { }
+        });
+        process.WaitForExit();
+        Task.WaitAll(stdout, stderr);
+        return process.ExitCode;
     }
 
     private static int Run(string[] args)
@@ -1520,50 +1536,44 @@ internal static class Program
         if (o.ImageInputs.Count > 0 || o.ImageFolders.Count > 0)
         {
             if (o.Backend == "rtxvsr") return Fail("RTX VSR 仅支持视频；图片请改用 NCNN、CUDA、TensorRT、ONNX、FlashVSR 或 BasicVSR++");
-            return RunImageJob(o);
+            return RunImageJob(o, tileSize);
         }
 
-        if (o.DebugSplit)
-        {
-            if (!o.HasFfmpegSettings)
-            {
-                return Fail("--debug-split 需要 -ffmpeg-settings 参数");
-            }
-            var (customDebug, outputDebug, overwriteDebug) = SplitFfmpegSettings(o.FfmpegSettings);
-            Console.WriteLine("custom_encoder: " + customDebug);
-            Console.WriteLine("output: " + outputDebug);
-            Console.WriteLine("overwrite: " + overwriteDebug);
-            return 0;
-        }
-
-        if (!o.HasInput)
-        {
+        if (!o.DebugSplit && !o.HasInput)
             return Fail("缺少必需参数：-i <输入视频路径>");
-        }
-
         if (!o.HasFfmpegSettings)
-        {
             return Fail("缺少必需参数：-ffmpeg-settings \"<FFmpeg 编码参数 + 输出路径>\"");
-        }
 
         // 在检查推理环境和构建 Engine 前确认最终编码，避免长时间推理后才发现编码器不兼容。
-        string customEncoder;
-        string outputFile;
-        bool overwrite;
+        FfmpegSettings settings;
         try
         {
-            (customEncoder, outputFile, overwrite) = SplitFfmpegSettings(o.FfmpegSettings);
+            settings = FfmpegSettings.Parse(o.FfmpegSettings);
         }
         catch (ArgumentException ex)
         {
             return Fail(ex.Message);
         }
+        var (customEncoder, maps, outputFile, overwrite) = settings;
+        if (o.DebugSplit)
+        {
+            Console.WriteLine("custom_encoder: " + FfmpegSettings.Format(customEncoder));
+            Console.WriteLine("output: " + outputFile);
+            Console.WriteLine("overwrite: " + overwrite);
+            return 0;
+        }
+        var input = Path.GetFullPath(o.Input);
+        outputFile = Path.GetFullPath(outputFile);
+        if (!File.Exists(input)) return Fail("输入视频不存在：" + input);
+        if (SameVideoFile(input, outputFile)) return Fail("输入和输出指向同一个视频，请更换输出路径");
+        if (!overwrite && File.Exists(outputFile))
+            return Fail("输出文件已存在；请在 FFmpeg 参数中加入 -y 允许覆盖：" + outputFile);
         if (o.RtxHdr)
         {
             try { SelectRtxCodec(customEncoder, hdr: true); }
             catch (InvalidOperationException ex) { return Fail(ex.Message); }
         }
-        if (VideoEncodingDefaults.RequiresSvtY412(Tokenize(customEncoder)))
+        if (VideoEncodingDefaults.RequiresSvtY412(customEncoder))
         {
             var encoderHelp = RunProcessCapture(FfmpegExe, new[] { "-hide_banner", "-h", "encoder=libsvtav1" }, 10);
             if (!encoderHelp.Ok || !VideoEncodingDefaults.SupportsY412(encoderHelp.Output + "\n" + encoderHelp.Error))
@@ -1571,28 +1581,21 @@ internal static class Program
         }
 
         // 停止共享内存在此处就创建并持有（进程结束自动释放），插件点击“停止”时按名打开写入 1 即可触发
-        var stopWatcher = o.HasStopShm ? new StopWatcher(o.StopShm) : null;
+        using var stopWatcher = o.HasStopShm ? new StopWatcher(o.StopShm) : null;
         var segmentedUpscale = !string.IsNullOrWhiteSpace(o.SegmentsBase64);
 
         // 1. 环境检测（ffmpeg / python 库 / 模型库）
-        if (!segmentedUpscale && !RunCheck(verbose: false, backend: o.Backend))
+        // 纯 RTX 任务由真正处理视频的实例探测能力，避免重复启动 SDK。
+        // 存在耗时的 RVE 前置步骤时，仍要提前检查最终需要的 RTX 功能。
+        var useRtxVsr = o.Backend == "rtxvsr" && !o.NoUpscale;
+        var needsRve = o.HasInterpModel || (!o.NoUpscale && o.Backend != "rtxvsr");
+        if (!segmentedUpscale && needsRve)
         {
-            return 1;
-        }
-        if (o.Backend == "rtxvsr" && o.HasInterpModel && !RunCheck(verbose: false, backend: o.InterpBackend))
-        {
-            return 1;
-        }
-        if (o.RtxHdr && o.Backend != "rtxvsr" && !RunRtxCheck(verbose: false, requireVsr: false, requireHdr: true))
-        {
-            return 1;
-        }
-
-        // 2. 输入视频
-        var input = Path.GetFullPath(o.Input);
-        if (!File.Exists(input))
-        {
-            return Fail("输入视频不存在：" + input);
+            if (!RunCheck(verbose: false, backend: o.NoUpscale || useRtxVsr ? o.InterpBackend : o.Backend))
+                return 1;
+            if ((useRtxVsr || o.RtxHdr)
+                && !RunRtxCheck(verbose: false, requireVsr: useRtxVsr, requireHdr: o.RtxHdr))
+                return 1;
         }
 
         if (segmentedUpscale && o.NoUpscale)
@@ -1605,9 +1608,9 @@ internal static class Program
         }
         var useUpscale = !o.NoUpscale;
         // TensorRT Engine 与输入 profile 绑定，先探测尺寸再解析/构建模型。
-        (int W, int H)? probedSize = null;
-        (int W, int H) SourceSize() => probedSize ??= GetInputResolution(input);
-        var inputResolution = useUpscale && o.Backend == "tensorrt" ? SourceSize() : (0, 0);
+        InputVideo? sourceInfo = null;
+        InputVideo SourceInfo() => sourceInfo ??= ProbeInputStream(input);
+        var inputResolution = useUpscale && o.Backend == "tensorrt" ? SourceInfo().Size : (0, 0);
         if (useUpscale && o.Backend == "tensorrt" && (inputResolution.Item1 <= 0 || inputResolution.Item2 <= 0))
         {
             return Fail("TensorRT 无法探测输入尺寸，不能生成安全的 Engine 缓存键：" + input);
@@ -1658,17 +1661,7 @@ internal static class Program
                     if (targetOutputScale > 0 && engineScale > targetOutputScale)
                         engineScale = targetOutputScale;
                     requestedScale = engineScale.ToString(CultureInfo.InvariantCulture);
-                    var engineWidth = inputResolution.Item1;
-                    var engineHeight = inputResolution.Item2;
-                    if (ModelCapabilityCatalog.TryGet(model, ModelsDir, out var engineCapability)
-                        && engineCapability.InputMultiple > 1)
-                    {
-                        engineWidth = (engineWidth + engineCapability.InputMultiple - 1)
-                            / engineCapability.InputMultiple * engineCapability.InputMultiple;
-                        engineHeight = (engineHeight + engineCapability.InputMultiple - 1)
-                            / engineCapability.InputMultiple * engineCapability.InputMultiple;
-                    }
-                    model = EnsureTensorRtEngine(model, engineWidth, engineHeight, stopWatcher, tileSize, engineScale,
+                    model = EnsureTensorRtEngine(model, inputResolution.Item1, inputResolution.Item2, stopWatcher, tileSize, engineScale,
                         o.UpscalePrecision);
                     if (model.Length == 0) return stopWatcher?.IsStopRequested() == true ? 130 : 1;
                 }
@@ -1715,21 +1708,21 @@ internal static class Program
         if (interpModel is not null)
         {
             interpFactor = o.HasInterpFactor ? o.InterpFactor : "2";
-            if (!double.TryParse(interpFactor, out var f) || f <= 1.0)
+            if (!double.TryParse(interpFactor, NumberStyles.Float, CultureInfo.InvariantCulture, out var f)
+                || !double.IsFinite(f) || f <= 1.0)
             {
                 return Fail("-interp-factor 必须是大于 1 的数字，当前值：" + interpFactor);
             }
         }
 
-        outputFile = Path.GetFullPath(outputFile);
         if (targetOutputScale > 0)
         {
             if (!useUpscale || o.Backend == "rtxvsr" || segmentedUpscale)
                 return Fail("-output-scale 用于模型超分；RTX VSR 和分段模式请使用各自的输出规格");
-            var sourceSize = SourceSize();
+            var sourceSize = SourceInfo().Size;
             if (o.Backend is not ("flashvsr" or "basicvsrpp"))
                 scale = targetOutputScale.ToString(CultureInfo.InvariantCulture);
-            try { customEncoder = OutputScale.Encoder(customEncoder, sourceSize.W, sourceSize.H, targetOutputScale); }
+            try { OutputScale.Apply(customEncoder, sourceSize.W, sourceSize.H, targetOutputScale); }
             catch (ArgumentException ex) { return Fail(ex.Message); }
             Console.WriteLine($"[输出倍率] 超分结果先调整到 {targetOutputScale}x，再进入补帧、预览和编码；TRT 低倍率沿用图内双三次，其余结果缩放使用 Lanczos。");
         }
@@ -1737,7 +1730,7 @@ internal static class Program
         // 5.5 超大输出分辨率预警（ncnn 帧队列在高分辨率下容易内存不足）
         if (scale != null && int.TryParse(scale, out var scaleNum) && scaleNum >= 2)
         {
-            var (srcW, srcH) = SourceSize();
+            var (srcW, srcH) = SourceInfo().Size;
             if (srcW > 0 && srcH > 0)
             {
                 var outW = (long)srcW * scaleNum;
@@ -1751,8 +1744,7 @@ internal static class Program
         }
 
         // 6. 自动识别 PQ/HLG；HDR 组合阶段必须保留 16-bit RGB 数据。
-        var hdrTransfer = DetectHdrTransfer(input);
-        var hdrMode = hdrTransfer is not null;
+        var hdrMode = SourceInfo().HdrTransfer is not null;
         if (o.RtxHdr && hdrMode)
         {
             return Fail("输入已经是 PQ/HLG HDR，不能再次应用 RTX HDR 映射；请关闭 RTX HDR");
@@ -1772,27 +1764,66 @@ internal static class Program
             }
             Console.WriteLine("[HDR] 检测到 PQ/HLG 视频；组合中间帧将使用 16-bit RGB FFV1，并向 RVE 后端启用 HDR 模式。");
         }
-        if (segmentedUpscale)
+        int RenderTo(string target)
         {
-            if (hdrMode)
+            if (segmentedUpscale)
             {
-                return Fail("分段超分已使用 RGB48，但尚未完成 PQ/HLG 色彩元数据链路验证");
+                if (hdrMode)
+                {
+                    return Fail("分段超分已使用 RGB48，但尚未完成 PQ/HLG 色彩元数据链路验证");
+                }
+                return RunSegmentedVideo(o, input, target, customEncoder, overwrite, o.PauseShm,
+                    stopWatcher, tileSize, SourceInfo());
             }
-            return RunSegmentedVideo(o, input, outputFile, customEncoder, overwrite, o.PauseShm,
-                stopWatcher, tileSize);
+            FfmpegSettings.RestoreSampleAspectRatio(customEncoder, SourceInfo().SampleAspectRatio, SourceInfo().Rotation);
+            if (useRtxVsr || o.RtxHdr)
+            {
+                return RunVideoWithRtx(input, target, model, customEncoder, maps, overwrite, scale,
+                    o.PauseShm, stopWatcher, interpModel, interpFactor, o.Backend, o.InterpBackend,
+                    o.ProcessOrder, SourceInfo(), o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision,
+                    o.InterpPrecision, useRtxVsr, o.RtxHdr, o.RtxHdrFastMode,
+                    o.RtxTarget, rtxQuality,
+                    rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance);
+            }
+            return RunVideoPipeline(input, target, model, FfmpegSettings.Format(customEncoder), overwrite, scale,
+                o.PauseShm, stopWatcher, interpModel, interpFactor, o.Backend, o.InterpBackend, o.ProcessOrder, hdrMode,
+                o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision, o.InterpPrecision);
         }
-        if (o.Backend == "rtxvsr" || o.RtxHdr)
+
+        // 新建文件直接输出，便于实时预览。已有文件只在完整任务成功后替换，停止时保留原版。
+        if (!File.Exists(outputFile))
         {
-            return RunVideoWithRtx(input, outputFile, model, customEncoder, o.FfmpegSettings, overwrite, scale,
-                o.PauseShm, stopWatcher, interpModel, interpFactor, o.Backend, o.InterpBackend,
-                o.ProcessOrder, hdrTransfer, o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision,
-                o.InterpPrecision, o.Backend == "rtxvsr" && useUpscale, o.RtxHdr, o.RtxHdrFastMode,
-                o.RtxTarget, rtxQuality,
-                rtxHdrContrast, rtxHdrSaturation, rtxHdrMiddleGray, rtxHdrMaxLuminance);
+            var code = RenderTo(outputFile);
+            if (code == 130 && stopWatcher is not null)
+                WriteGracefulStopMarker(stopWatcher.MarkerPath, outputFile);
+            return code;
         }
-        return RunVideoPipeline(input, outputFile, model, customEncoder, overwrite, scale,
-            o.PauseShm, stopWatcher, interpModel, interpFactor, o.Backend, o.InterpBackend, o.ProcessOrder, hdrMode,
-            o.DynamicOpticalFlow, sceneThreshold, tileSize, o.UpscalePrecision, o.InterpPrecision);
+        if (!overwrite) return Fail("输出文件已存在：" + outputFile);
+        var staged = PortablePaths.CreateWorkFilePath("video-output", Path.GetExtension(outputFile));
+        try
+        {
+            var code = RenderTo(staged);
+            if (code == 0)
+            {
+                if (!File.Exists(staged) || new FileInfo(staged).Length == 0)
+                    return Fail("后端没有生成可用的视频，保留原文件：" + outputFile);
+                File.Move(staged, outputFile, true);
+                Console.WriteLine("[信息] 已替换输出文件：" + outputFile);
+            }
+            else
+            {
+                Console.WriteLine("[信息] 保留原文件：" + outputFile);
+            }
+            return code;
+        }
+        finally
+        {
+            try { File.Delete(staged); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("[警告] 无法清理临时视频：" + ex.Message);
+            }
+        }
     }
 
     private static int CreateSevenZip(string[] args)
@@ -1810,6 +1841,7 @@ internal static class Program
             EmbeddedThirdPartyNoticesResource,
             "VideoEnhancer.Embedded.LICENSE-SCOPE.md",
             "VideoEnhancer.Embedded.RVE.AGPL-3.0.txt",
+            "VideoEnhancer.Embedded.RVE.Apache-2.0.txt",
             "VideoEnhancer.Embedded.DotNet.LICENSE.TXT",
             "VideoEnhancer.Embedded.DotNet.THIRD-PARTY-NOTICES.TXT",
             "VideoEnhancer.Embedded.DotNet.SOURCE.txt"
@@ -2319,6 +2351,18 @@ internal static class Program
         }
     }
 
+    private static void ConfigureInputMultiple(ProcessStartInfo start, string model, string backend)
+    {
+        if (!ModelCapabilityCatalog.TryGet(model, ModelsDir, out var capability)) return;
+        var value = capability.InputMultiple.ToString(CultureInfo.InvariantCulture);
+        start.Environment["VIDEOENHANCER_UPSCALE_INPUT_MULTIPLE"] = value;
+        if (backend == "onnx")
+        {
+            start.Environment["VIDEOENHANCER_ONNX_INPUT_MULTIPLE"] = value;
+            start.Environment["VIDEOENHANCER_ONNX_MINIMUM_SIZE"] = capability.MinimumSize.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
     private static bool BackendProvidesHighBitDepthScripts() =>
         File.Exists(Path.Combine(CoreRoot, "python", "backend", "src", "utils", "PixelFormat.py"));
 
@@ -2330,13 +2374,15 @@ internal static class Program
             var backendPath = Path.Combine(CoreRoot, "python", "backend", fileName);
             if (!File.Exists(backendPath))
                 throw new FileNotFoundException("高位深后端缺少配套脚本，请完整安装修订后端：" + fileName, backendPath);
-            return backendPath;
+            if (!RveHighBitDepthSupport.UseBundledRunner(backendPath)) return backendPath;
         }
         var directory = PortablePaths.EmbeddedToolsRoot(ToolVersion);
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, fileName);
-        if (fileName == "rve-ordered-backend.py")
+        if (fileName is "rve-ordered-backend.py" or "rve-segmented-backend.py" or "rve-flashvsr-backend.py" or "rve-image-backend.py")
             InstallEmbeddedBackendScript(EmbeddedOutputScaleResource, Path.Combine(directory, "rve_output_scale.py"));
+        if (fileName == "rve-segmented-backend.py")
+            InstallEmbeddedBackendScript(EmbeddedImageBackendResource, Path.Combine(directory, "rve-image-backend.py"));
         RveHighBitDepthSupport.InstallModule(Assembly.GetExecutingAssembly(), resourceName, path);
         return path;
     }
@@ -2367,11 +2413,7 @@ internal static class Program
             InstallEmbeddedBackendScript(EmbeddedBasicVsrResource, Path.Combine(backendDirectory, "rve-basicvsrpp-backend.py"));
             InstallEmbeddedBackendScript(EmbeddedSegmentedBackendResource, SegmentedBackendScript);
             InstallEmbeddedBackendScript(EmbeddedOrderedBackendResource, Path.Combine(backendDirectory, "rve-ordered-backend.py"));
-            EnsureGmfssModelTypeCompatibility();
             EnsureGimmModelCompatibility();
-            EnsurePytorchUpscaleCompatibility();
-            EnsureOnnxModelCompatibility();
-            EnsureImagePrecisionCompatibility();
             EnsureRifeEngineCacheCompatibility();
         }
         catch (Exception ex)
@@ -2380,102 +2422,8 @@ internal static class Program
         }
     }
 
-    private static void InstallEmbeddedBackendScript(string resourceName, string destinationPath)
-    {
-        using var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException("内置补帧脚本资源不存在：" + resourceName);
-        var needsUpdate = !File.Exists(destinationPath);
-        if (!needsUpdate)
-        {
-            using var existing = new FileStream(destinationPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var resourceHash = SHA256.HashData(resource);
-            var existingHash = SHA256.HashData(existing);
-            needsUpdate = !resourceHash.AsSpan().SequenceEqual(existingHash);
-            resource.Position = 0;
-        }
-        if (!needsUpdate) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-        using var output = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        resource.CopyTo(output);
-    }
-
-    /// <summary>修补当前 RVE 2.4 GMFSS 加载器，使其按权重元数据区分 Base 与 Union。</summary>
-    private static void EnsureGmfssModelTypeCompatibility()
-    {
-        var modelLoader = Path.Combine(CoreRoot, "python", "backend", "src", "pytorch",
-            "InterpolateArchs", "GMFSS", "GMFSS.py");
-        if (!File.Exists(modelLoader)) return;
-
-        var bytes = File.ReadAllBytes(modelLoader);
-        var hasUtf8Bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-        var text = Encoding.UTF8.GetString(bytes, hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0,
-            bytes.Length - (hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0));
-        if (text.Contains("detected_model_type", StringComparison.Ordinal)) return;
-
-        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var normalized = text.Replace("\r\n", "\n");
-        const string oldDetect =
-            "        combined_state_dict = torch.load(model_path, map_location=\"cpu\")\n\n" +
-            "        archDetect = ArchDetect(combined_state_dict[\"rife\"])\n" +
-            "        rife_version = archDetect.getArchName()\n" +
-            "        # print(rife_version)\n" +
-            "        if rife_version.lower() == \"rife46\":\n" +
-            "            from .IFNet_HDv3 import IFNet\n" +
-            "        else:\n" +
-            "            # this is dumb, it detects rife4.7 with a stupid hack, so we need to just force load 422\n" +
-            "            from .IFNet_HDv3_422 import IFNet";
-        const string newDetect =
-            "        combined_state_dict = torch.load(\n" +
-            "            model_path, map_location=\"cpu\", weights_only=True, mmap=True\n" +
-            "        )\n" +
-            "        metadata = combined_state_dict.get(\"metadata\", {})\n" +
-            "        detected_model_type = str(metadata.get(\"model_type\", \"\")).lower()\n" +
-            "        if detected_model_type in {\"base\", \"union\"}:\n" +
-            "            self.model_type = detected_model_type\n" +
-            "        elif \"rife\" not in combined_state_dict:\n" +
-            "            # 旧版 Base 权重没有 metadata，也没有 RIFE 分支。\n" +
-            "            self.model_type = \"base\"\n\n" +
-            "        IFNet = None\n" +
-            "        if self.model_type != \"base\":\n" +
-            "            if \"rife\" not in combined_state_dict:\n" +
-            "                raise ValueError(\"GMFSS Union 权重缺少 rife 组件\")\n" +
-            "            archDetect = ArchDetect(combined_state_dict[\"rife\"])\n" +
-            "            rife_version = archDetect.getArchName()\n" +
-            "            if rife_version.lower() == \"rife46\":\n" +
-            "                from .IFNet_HDv3 import IFNet\n" +
-            "            else:\n" +
-            "                # RIFE 4.7 等分支继续使用现有 4.22 兼容实现。\n" +
-            "                from .IFNet_HDv3_422 import IFNet";
-        if (!normalized.Contains("from .FusionNet_u import GridNet", StringComparison.Ordinal)
-            || !normalized.Contains(oldDetect, StringComparison.Ordinal)
-            || !normalized.Contains("        self.ifnet = IFNet(ensemble=ensemble).to(dtype=dtype, device=device)", StringComparison.Ordinal)
-            || !normalized.Contains("        self.fusionnet = GridNet().to(dtype=dtype, device=device)", StringComparison.Ordinal)
-            || !normalized.Contains("        if model_type != \"base\":", StringComparison.Ordinal))
-        {
-            // 后端结构不是已知的 2.4 版本时不做文本改写，避免覆盖未来实现。
-            return;
-        }
-
-        normalized = normalized
-            .Replace("from .FusionNet_u import GridNet",
-                "from .FusionNet_b import GridNet as BaseGridNet\nfrom .FusionNet_u import GridNet as UnionGridNet",
-                StringComparison.Ordinal)
-            .Replace(oldDetect, newDetect, StringComparison.Ordinal)
-            .Replace("        self.ifnet = IFNet(ensemble=ensemble).to(dtype=dtype, device=device)",
-                "        self.ifnet = (\n" +
-                "            IFNet(ensemble=ensemble).to(dtype=dtype, device=device)\n" +
-                "            if IFNet is not None\n" +
-                "            else None\n" +
-                "        )", StringComparison.Ordinal)
-            .Replace("        self.fusionnet = GridNet().to(dtype=dtype, device=device)",
-                "        fusionnet_class = BaseGridNet if self.model_type == \"base\" else UnionGridNet\n" +
-                "        self.fusionnet = fusionnet_class().to(dtype=dtype, device=device)",
-                StringComparison.Ordinal)
-            .Replace("        if model_type != \"base\":",
-                "        if self.model_type != \"base\":", StringComparison.Ordinal);
-
-        File.WriteAllText(modelLoader, normalized.Replace("\n", newline), new UTF8Encoding(hasUtf8Bom));
-    }
+    private static void InstallEmbeddedBackendScript(string resourceName, string destinationPath) =>
+        RveHighBitDepthSupport.InstallModule(Assembly.GetExecutingAssembly(), resourceName, destinationPath);
 
     /// <summary>修补当前 RVE 2.4 GIMM 加载器，使其兼容带元数据的新权重字段名。</summary>
     private static void EnsureGimmModelCompatibility()
@@ -2548,23 +2496,6 @@ internal static class Program
             "FP32 兼容模式必须关闭 autocast");
     }
 
-    /// <summary>让独立图片后端沿用超分半精度开关，而不是固定使用 auto。</summary>
-    private static void EnsureImagePrecisionCompatibility()
-    {
-        if (!File.Exists(ImageBackendScript)) return;
-        var bytes = File.ReadAllBytes(ImageBackendScript);
-        var hasUtf8Bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-        var text = Encoding.UTF8.GetString(bytes, hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0,
-            bytes.Length - (hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0));
-        const string marker = "VIDEOENHANCER_UPSCALE_PRECISION";
-        if (text.Contains(marker, StringComparison.Ordinal)) return;
-        const string oldValue = "precision=\"auto\",";
-        if (!text.Contains(oldValue, StringComparison.Ordinal)) return;
-        var replacement = "precision=os.environ.get(\"VIDEOENHANCER_UPSCALE_PRECISION\", \"auto\"),";
-        File.WriteAllText(ImageBackendScript, text.Replace(oldValue, replacement, StringComparison.Ordinal),
-            new UTF8Encoding(hasUtf8Bom));
-    }
-
     /// <summary>
     /// RVE 默认把 RIFE Engine 写在权重旁。仅把该缓存目录重定向到统一的
     /// models\Engine-Cache\RIFE，不改变权重加载和 Engine 命名规则。
@@ -2599,189 +2530,6 @@ internal static class Program
             "or os.path.dirname(modelPath)", 1);
         text = handlerPattern.Replace(text, "model_parent_path=self.trt_cache_dir", 1);
         File.WriteAllText(path, text, new UTF8Encoding(hasUtf8Bom));
-    }
-
-    /// <summary>修补当前 RVE 2.4 ONNX 加载器的倍率解析与动态输入尺寸兼容性。</summary>
-    private static void EnsureOnnxModelCompatibility()
-    {
-        var loader = Path.Combine(CoreRoot, "python", "backend", "src", "onnx", "UpscaleONNX.py");
-        if (!File.Exists(loader)) return;
-        var bytes = File.ReadAllBytes(loader);
-        var hasUtf8Bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-        var text = Encoding.UTF8.GetString(bytes, hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0,
-            bytes.Length - (hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0));
-        const string legacyAutoTile =
-            "        if self.tilesize == 0:\r\n" +
-            "            self.tilesize = max(0, int(os.environ.get(\"VIDEOENHANCER_ONNX_TILE_SIZE\", \"0\")))\r\n";
-        const string legacyAutoTileLf =
-            "        if self.tilesize == 0:\n" +
-            "            self.tilesize = max(0, int(os.environ.get(\"VIDEOENHANCER_ONNX_TILE_SIZE\", \"0\")))\n";
-        if (text.Contains(legacyAutoTile, StringComparison.Ordinal)
-            || text.Contains(legacyAutoTileLf, StringComparison.Ordinal))
-        {
-            text = text.Replace(legacyAutoTile, string.Empty, StringComparison.Ordinal)
-                .Replace(legacyAutoTileLf, string.Empty, StringComparison.Ordinal);
-            File.WriteAllText(loader, text, new UTF8Encoding(hasUtf8Bom));
-            return;
-        }
-        const string oldValue = "    name = os.path.basename(modelPath).lower()";
-        const string newValue = "    name = os.path.splitext(os.path.basename(modelPath))[0].lower()";
-        if (!text.Contains(newValue, StringComparison.Ordinal)
-            && text.Contains(oldValue, StringComparison.Ordinal))
-        {
-            text = text.Replace(oldValue, newValue, StringComparison.Ordinal);
-        }
-
-        const string marker = "VIDEOENHANCER_ONNX_INPUT_MULTIPLE";
-        if (!text.Contains(marker, StringComparison.Ordinal))
-        {
-            const string oldInit =
-                "        self.tilesize = max(0, int(tilesize or 0))\n" +
-                "        self.gpu_id = gpu_id";
-            const string newInit =
-                "        self.tilesize = max(0, int(tilesize or 0))\n" +
-                "        # 已知窗口注意力模型通过环境变量声明固有输入尺寸约束。\n" +
-                "        self.input_multiple = max(1, int(os.environ.get(\"VIDEOENHANCER_ONNX_INPUT_MULTIPLE\", \"1\")))\n" +
-                "        self.gpu_id = gpu_id";
-            const string oldRun =
-                "    def _run(self, image: np.ndarray) -> np.ndarray:\n" +
-                "        output = self.inference_session.run(None, {self.input_name: self._prepare_input(image)})[0]\n" +
-                "        return self._normalise_output(output)\n\n" +
-                "    def _run_static_tiled";
-            const string newRun =
-                "    def _run(self, image: np.ndarray) -> np.ndarray:\n" +
-                "        output = self.inference_session.run(None, {self.input_name: self._prepare_input(image)})[0]\n" +
-                "        return self._normalise_output(output)\n\n" +
-                "    def _run_padded(self, image: np.ndarray) -> np.ndarray:\n" +
-                "        height, width = image.shape[:2]\n" +
-                "        multiple = self.input_multiple\n" +
-                "        pad_h = (-height) % multiple\n" +
-                "        pad_w = (-width) % multiple\n" +
-                "        if pad_h or pad_w:\n" +
-                "            mode = \"reflect\" if height > 1 and width > 1 else \"edge\"\n" +
-                "            image = np.pad(image, ((0, pad_h), (0, pad_w), (0, 0)), mode=mode)\n" +
-                "        output = self._run(image)\n" +
-                "        return output[: height * self.scale, : width * self.scale]\n\n" +
-                "    def _run_dynamic_tiled(self, image: np.ndarray) -> np.ndarray:\n" +
-                "        height, width = image.shape[:2]\n" +
-                "        multiple = self.input_multiple\n" +
-                "        core = max(multiple, self.tilesize - self.tilesize % multiple)\n" +
-                "        overlap = max(self.tile_pad, multiple)\n" +
-                "        result = np.empty((height * self.scale, width * self.scale, 3), dtype=np.uint8)\n" +
-                "        for y in range(0, height, core):\n" +
-                "            for x in range(0, width, core):\n" +
-                "                actual_h = min(core, height - y)\n" +
-                "                actual_w = min(core, width - x)\n" +
-                "                y0, x0 = max(0, y - overlap), max(0, x - overlap)\n" +
-                "                y1 = min(height, y + actual_h + overlap)\n" +
-                "                x1 = min(width, x + actual_w + overlap)\n" +
-                "                upscaled = self._run_padded(image[y0:y1, x0:x1])\n" +
-                "                sy, sx = (y - y0) * self.scale, (x - x0) * self.scale\n" +
-                "                cropped = upscaled[sy:sy + actual_h * self.scale, sx:sx + actual_w * self.scale]\n" +
-                "                result[y * self.scale:(y + actual_h) * self.scale, x * self.scale:(x + actual_w) * self.scale] = cropped\n" +
-                "        return result\n\n" +
-                "    def _run_static_tiled";
-            const string oldCall =
-                "        if self.model_width is None or (\n" +
-                "            image.shape[1] == self.model_width and image.shape[0] == self.model_height\n" +
-                "        ):\n" +
-                "            output = self._run(image)\n" +
-                "        else:\n" +
-                "            output = self._run_static_tiled(image)";
-            const string newCall =
-                "        if self.model_width is None:\n" +
-                "            output = self._run_dynamic_tiled(image) if self.tilesize > 0 else self._run_padded(image)\n" +
-                "        elif image.shape[1] == self.model_width and image.shape[0] == self.model_height:\n" +
-                "            output = self._run(image)\n" +
-                "        else:\n" +
-                "            output = self._run_static_tiled(image)";
-
-            var normalized = text.Replace("\r\n", "\n");
-            if (normalized.Contains(oldInit, StringComparison.Ordinal)
-                && normalized.Contains(oldRun, StringComparison.Ordinal)
-                && normalized.Contains(oldCall, StringComparison.Ordinal))
-            {
-                normalized = normalized.Replace(oldInit, newInit, StringComparison.Ordinal)
-                    .Replace(oldRun, newRun, StringComparison.Ordinal)
-                    .Replace(oldCall, newCall, StringComparison.Ordinal);
-                var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-                text = normalized.Replace("\n", newline);
-            }
-        }
-
-        var original = Encoding.UTF8.GetString(bytes, hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0,
-            bytes.Length - (hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0));
-        if (!text.Equals(original, StringComparison.Ordinal))
-        {
-            File.WriteAllText(loader, text, new UTF8Encoding(hasUtf8Bom));
-        }
-    }
-
-    /// <summary>让 PyTorch/TensorRT 超分对模型声明的输入倍数统一补边并裁回原尺寸。</summary>
-    private static void EnsurePytorchUpscaleCompatibility()
-    {
-        var loader = Path.Combine(CoreRoot, "python", "backend", "src", "pytorch", "UpscaleTorch.py");
-        if (!File.Exists(loader)) return;
-        var bytes = File.ReadAllBytes(loader);
-        var hasUtf8Bom = bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble);
-        var text = Encoding.UTF8.GetString(bytes, hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0,
-            bytes.Length - (hasUtf8Bom ? Encoding.UTF8.Preamble.Length : 0));
-        if (text.Contains("VIDEOENHANCER_UPSCALE_INPUT_MULTIPLE", StringComparison.Ordinal)) return;
-
-        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var normalized = text.Replace("\r\n", "\n");
-        const string oldInit =
-            "        self.tilesize = tilesize\n" +
-            "        self.tile = [self.tilesize, self.tilesize]";
-        const string newInit =
-            "        self.tilesize = tilesize\n" +
-            "        # CLI 的本地能力清单为已知模型声明真实的输入尺寸倍数。\n" +
-            "        self.input_multiple = max(1, int(os.environ.get(\"VIDEOENHANCER_UPSCALE_INPUT_MULTIPLE\", \"1\")))\n" +
-            "        self.tile = [self.tilesize, self.tilesize]";
-        const string oldModulo =
-            "            match self.scale:\n" +
-            "                case 1:\n" +
-            "                    modulo = 4\n" +
-            "                case 2:\n" +
-            "                    modulo = 2\n" +
-            "                case _:\n" +
-            "                    modulo = 1";
-        const string newModulo =
-            "            match self.scale:\n" +
-            "                case 1:\n" +
-            "                    modulo = 4\n" +
-            "                case 2:\n" +
-            "                    modulo = 2\n" +
-            "                case _:\n" +
-            "                    modulo = 1\n" +
-            "            modulo = math.lcm(modulo, self.input_multiple)";
-        const string oldInference =
-            "            if not self.use_tiling:\n" +
-            "                output = self.upscale_model_wrapper(image_tensor)\n" +
-            "            else:\n" +
-            "                output = self.renderTiledImage(image_tensor)";
-        const string newInference =
-            "            if not self.use_tiling:\n" +
-            "                original_h, original_w = image_tensor.shape[-2:]\n" +
-            "                pad_h = (-original_h) % self.input_multiple\n" +
-            "                pad_w = (-original_w) % self.input_multiple\n" +
-            "                if pad_h or pad_w:\n" +
-            "                    image_tensor = F.pad(image_tensor, (0, pad_w, 0, pad_h), \"replicate\")\n" +
-            "                output = self.upscale_model_wrapper(image_tensor)\n" +
-            "                output = output[:, :, : original_h * self.scale, : original_w * self.scale]\n" +
-            "            else:\n" +
-            "                output = self.renderTiledImage(image_tensor)";
-
-        if (!normalized.Contains(oldInit, StringComparison.Ordinal)
-            || !normalized.Contains(oldModulo, StringComparison.Ordinal)
-            || !normalized.Contains(oldInference, StringComparison.Ordinal))
-        {
-            return;
-        }
-        normalized = normalized.Replace(oldInit, newInit, StringComparison.Ordinal)
-            .Replace(oldModulo, newModulo, StringComparison.Ordinal)
-            .Replace(oldInference, newInference, StringComparison.Ordinal);
-        File.WriteAllText(loader, normalized.Replace("\n", newline), new UTF8Encoding(hasUtf8Bom));
     }
 
     private static int DownloadWithAria(string url, string destination, bool printComplete = true)
@@ -2915,7 +2663,7 @@ internal static class Program
         return null;
     }
 
-    private static int RunImageJob(CliOptions o)
+    private static int RunImageJob(CliOptions o, int tileSize)
     {
         if (!File.Exists(PythonExe)) return Fail("图片后端找不到便携 Python：" + PythonExe, 1);
         if (!File.Exists(ImageBackendScript)) return Fail("图片后端脚本不存在：" + ImageBackendScript, 1);
@@ -2944,16 +2692,18 @@ internal static class Program
             var firstInput = FindFirstImageInput(o);
             if (firstInput is null)
                 return Fail("TensorRT 图片任务没有找到可用于探测尺寸的输入图片", 1);
-            var (width, height) = GetInputResolution(firstInput);
+            // 图片后端默认按 256 分块。批次共用同一个窗口，首张缩略图不能决定整批的引擎尺寸。
+            var imageTile = tileSize > 0 ? tileSize : 256;
+            var window = checked(imageTile + 2 * TensorRtTilePad);
+            var (width, height) = o.ImageInputs.Count == 1 && o.ImageFolders.Count == 0
+                ? ProbeInputStream(firstInput).Size
+                : (window, window);
             if (width <= 0 || height <= 0)
                 return Fail("TensorRT 无法探测输入图片尺寸：" + firstInput, 1);
-            var imageScale = DetectScale(model);
-            var imageScaleValue = int.TryParse(imageScale, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedImageScale)
-                ? parsedImageScale
-                : 0;
+            var imageScaleValue = nativeValue;
             if (targetScale > 0 && imageScaleValue > targetScale) imageScaleValue = targetScale;
             nativeScale = imageScaleValue.ToString(CultureInfo.InvariantCulture);
-            model = EnsureTensorRtEngine(model, width, height, stopWatcher: null, outputScale: imageScaleValue,
+            model = EnsureTensorRtEngine(model, width, height, stopWatcher: null, tileSize: imageTile, outputScale: imageScaleValue,
                 requestedPrecision: o.UpscalePrecision);
             if (model.Length == 0) return 1;
         }
@@ -2975,7 +2725,27 @@ internal static class Program
         start.Environment["VIDEOENHANCER_UPSCALE_PRECISION"] =
             ResolveUpscalePrecision(model, o.Backend, o.UpscalePrecision);
         start.Environment["VIDEOENHANCER_OUTPUT_SCALE"] = targetScale.ToString(CultureInfo.InvariantCulture);
-        start.ArgumentList.Add(ImageBackendScript);
+        ConfigureInputMultiple(start, model, o.Backend);
+        var backendRoot = Path.GetDirectoryName(ImageBackendScript)!;
+        start.Environment["VIDEOENHANCER_BACKEND_DIR"] = backendRoot;
+        RveHighBitDepthSupport.PrepareModules(start, ToolVersion, rendering: true, tensorRt: false);
+        var imageRunner = ImageBackendScript;
+        if (RveHighBitDepthSupport.UseBundledRunner(imageRunner))
+        {
+            imageRunner = EnsureEmbeddedFile(EmbeddedImageBackendResource, "rve-image-backend.py");
+            var flashRunner = Path.Combine(backendRoot, "rve-flashvsr-backend.py");
+            if (o.Backend == "flashvsr" && RveHighBitDepthSupport.UseBundledRunner(flashRunner))
+                start.Environment["VIDEOENHANCER_FLASHVSR_RUNNER"] =
+                    EnsureEmbeddedFile(EmbeddedFlashVsrResource, "rve-flashvsr-backend.py");
+        }
+        start.ArgumentList.Add(imageRunner);
+        if (tileSize > 0)
+        {
+            if (!ScriptSupportsArgument(imageRunner, "--tile-size"))
+                return Fail("当前图片后端不支持指定分块尺寸，请更新后端或选择默认分块");
+            start.ArgumentList.Add("--tile-size");
+            start.ArgumentList.Add(tileSize.ToString(CultureInfo.InvariantCulture));
+        }
         foreach (var input in o.ImageInputs)
         {
             start.ArgumentList.Add("--input");
@@ -3013,7 +2783,6 @@ internal static class Program
         }
 
         using var process = new Process { StartInfo = start };
-        var job = CreateKillOnCloseJob();
         using var imageComplete = new ManualResetEventSlim(false);
         process.OutputDataReceived += (_, e) =>
         {
@@ -3023,22 +2792,18 @@ internal static class Program
         };
         process.ErrorDataReceived += (_, e) => { if (e.Data is not null) Console.Error.WriteLine(e.Data); };
         if (!process.Start()) return Fail("无法启动图片超分后端", 1);
-        if (job != IntPtr.Zero) AssignProcessToJobObject(job, process.Handle);
+        using var job = OwnProcessTree(process);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         while (!process.WaitForExit(250))
         {
             if (!imageComplete.IsSet) continue;
-            // NCNN/Vulkan can hang in native object destruction after the file
-            // and IMAGE_COMPLETE record are already committed.  End only that
-            // owned inference tree and report the completed job as successful.
+            // 旧版图片后端可能在全部文件保存后卡在 Vulkan 清理阶段。
             try { process.Kill(entireProcessTree: true); } catch { }
             process.WaitForExit();
             break;
         }
-        var exitCode = imageComplete.IsSet ? 0 : process.ExitCode;
-        if (job != IntPtr.Zero) CloseHandle(job);
-        return exitCode;
+        return imageComplete.IsSet ? 0 : process.ExitCode;
     }
 
     /// <summary>解析模型路径：完整路径 / models 下相对路径 / 模型名；省略时用默认模型。</summary>
@@ -3065,7 +2830,7 @@ internal static class Program
         {
             if (backend == "flashvsr")
             {
-                if (Directory.Exists(c) && IsFlashVsrModelDirectory(c))
+                if (ModelImportManager.IsFlashVsrPackage(c))
                 {
                     return c;
                 }
@@ -3108,8 +2873,10 @@ internal static class Program
             var requestedName = lookup
                 .Replace('\\', '/')
                 .TrimStart('/');
-            var requestedWithoutExtension = Path.ChangeExtension(requestedName, null) ?? requestedName;
-            var baseName = Path.GetFileNameWithoutExtension(requestedName);
+            // 目录编号中的版本号（如 V3.1）也含点号，只剥去实际支持的文件扩展名。
+            var requestedWithoutExtension = IsPthModelFile(requestedName) || IsOnnxModelFile(requestedName)
+                || IsTensorRTEngineFile(requestedName) ? Path.ChangeExtension(requestedName, null)! : requestedName;
+            var baseName = Path.GetFileName(requestedWithoutExtension);
             var discovered = backend == "flashvsr" ? DiscoverFlashVsrModels()
                 : backend == "tensorrt"
                 ? DiscoverTensorRTSelectableModels()
@@ -3117,15 +2884,17 @@ internal static class Program
                 : backend == "onnx" ? DiscoverOnnxModels()
                 : backend == "basicvsrpp" ? DiscoverBasicVsrPlusPlusModels()
                 : DiscoverModelFolders();
-            foreach (var f in discovered)
+            var exact = discovered.FirstOrDefault(path =>
+                UpscaleModelDisplayName(path, backend).Equals(requestedWithoutExtension, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null) return exact;
+
+            var aliases = discovered.Where(path =>
+                ModelBaseName(path).Equals(baseName, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+            if (aliases.Count == 1) return aliases[0];
+            if (aliases.Count > 1)
             {
-                var relativeName = UpscaleModelDisplayName(f, backend);
-                if (relativeName.Equals(requestedName, StringComparison.OrdinalIgnoreCase)
-                    || relativeName.Equals(requestedWithoutExtension, StringComparison.OrdinalIgnoreCase)
-                    || ModelBaseName(f).Equals(baseName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return f;
-                }
+                Console.Error.WriteLine("[错误] 多个模型同名，请使用模型目录中的完整路径：" + baseName);
+                return "";
             }
         }
 
@@ -3186,33 +2955,21 @@ internal static class Program
     private static bool IsOnnxModelFile(string path) =>
         Path.GetExtension(path).Equals(".onnx", StringComparison.OrdinalIgnoreCase);
 
-    private static readonly string[] FlashVsrWeights =
-    {
-        "diffusion_pytorch_model_streaming_dmd.safetensors",
-        "LQ_proj_in.ckpt",
-        "TCDecoder.ckpt",
-        "Wan2.1_VAE.pth",
-    };
-
-    private static bool IsFlashVsrModelDirectory(string path) =>
-        Directory.Exists(path) && FlashVsrWeights.All(name => File.Exists(Path.Combine(path, name)));
-
-    private static bool IsBasicVsrPlusPlusModelDirectory(string path) =>
-        Directory.Exists(path)
-        && File.Exists(Path.Combine(path, "config.py"))
-        && File.Exists(Path.Combine(path, "chkpts.pth"));
-
     private static bool IsBasicVsrPlusPlusModel(string path) =>
-        IsBasicVsrPlusPlusModelDirectory(path)
+        ModelImportManager.IsBasicVsrPlusPlusPackage(path)
         || (File.Exists(path) && Path.GetExtension(path).Equals(".pth", StringComparison.OrdinalIgnoreCase)
             && IsInBasicVsrPlusPlusDirectory(path));
 
     private static string BasicVsrPlusPlusScale(string path) =>
-        IsBasicVsrPlusPlusModelDirectory(path) ? "1" : "4";
+        ModelImportManager.IsBasicVsrPlusPlusPackage(path) ? "1" : "4";
 
-    /// <summary>优先查询内置能力清单；未知模型才从文件名保守解析倍率。</summary>
-    internal static ModelImportInspection? InspectModelCached(string path) =>
-        ModelInspectionCache.Get(path, new ModelImportManager(ModelsDir, PythonExe, UpscaleInspectorScript, InterpolationInspectorScript));
+    internal static string ResolveUpscaleInspector(string path) =>
+        RveHighBitDepthSupport.UseBundledRunner(path)
+            ? EnsureEmbeddedFile(EmbeddedUpscaleInspectorResource, "inspect_upscale_models.py")
+            : path;
+
+    internal static ModelImportInspection? InspectModelCached(string path, UserModelRecord? user = null) =>
+        ModelInspectionCache.Get(path, new ModelImportManager(ModelsDir, PythonExe, UpscaleInspectorScript, InterpolationInspectorScript), user);
 
     private static string? DetectScale(string modelFolder)
     {
@@ -3224,7 +2981,7 @@ internal static class Program
         {
             return BasicVsrPlusPlusScale(modelFolder);
         }
-        if (IsFlashVsrModelDirectory(modelFolder))
+        if (ModelImportManager.IsFlashVsrPackage(modelFolder))
         {
             return "4";
         }
@@ -3251,138 +3008,32 @@ internal static class Program
         return matches.Count > 0 ? matches[^1].Groups[1].Value : null;
     }
 
-    /// <summary>
-    /// 把 -ffmpeg-settings 拆分为“编码参数”与“输出文件”。
-    /// 约定：输出文件路径是最后一个非选项参数；末尾的 -y 表示允许覆盖。
-    /// </summary>
-    private static (string CustomEncoder, string OutputFile, bool Overwrite) SplitFfmpegSettings(string settings)
-    {
-        var tokens = Tokenize(settings);
-        if (tokens.Count == 0)
-        {
-            throw new ArgumentException("-ffmpeg-settings 为空，请提供编码参数与输出路径");
-        }
-
-        var overwrite = false;
-        while (tokens.Count > 0 && tokens[^1].Equals("-y", StringComparison.OrdinalIgnoreCase))
-        {
-            overwrite = true;
-            tokens.RemoveAt(tokens.Count - 1);
-        }
-
-        if (tokens.Count == 0)
-        {
-            throw new ArgumentException("-ffmpeg-settings 中缺少输出文件路径");
-        }
-
-        var output = tokens[^1];
-        if (output.StartsWith('-'))
-        {
-            throw new ArgumentException(
-                "输出文件路径必须是 -ffmpeg-settings 的最后一个参数，当前末项以 \"-\" 开头：" + output);
-        }
-
-        if (!output.Contains('\\') && !output.Contains('/') && Path.GetExtension(output).Length == 0)
-        {
-            throw new ArgumentException(
-                "输出文件路径应为带扩展名或包含目录的路径（如 \"out.mp4\"），当前末项不像文件路径：" + output);
-        }
-
-        tokens.RemoveAt(tokens.Count - 1);
-
-        // rve-backend 写进程自带输入映射（0=原始帧管道，1=源文件）：
-        //   -map 0:v -map 1:a? -map 1:s?
-        // 3fui 模板里的 -map 流映射会与自带映射冲突（例如双份视频流导致输出失败），
-        // 这里统一剥除；-map_metadata / -map_chapters 的输入索引 0（3fui 中的源文件）
-        // 改写为 1（rve-backend 写进程中的源文件）。
-        var cleaned = new List<string>();
-        for (var k = 0; k < tokens.Count; k++)
-        {
-            var tok = tokens[k];
-            if (tok.Equals("-map", StringComparison.OrdinalIgnoreCase))
-            {
-                k++; // 跳过映射目标（含 -map 0:t? 附件映射）
-                continue;
-            }
-            if (k + 1 < tokens.Count &&
-                (tok.Equals("-map_metadata", StringComparison.OrdinalIgnoreCase) ||
-                 tok.Equals("-map_chapters", StringComparison.OrdinalIgnoreCase)) &&
-                tokens[k + 1].StartsWith('0'))
-            {
-                var target = tokens[k + 1];
-                cleaned.Add(tok);
-                cleaned.Add(target.Length > 1 ? "1" + target.Substring(1) : "1");
-                k++;
-                continue;
-            }
-            cleaned.Add(tok);
-        }
-        if (!VideoEncodingDefaults.HasVideoEncoder(cleaned))
-        {
-            cleaned.AddRange(Tokenize(VideoEncodingDefaults.Arguments));
-            Console.Error.WriteLine("[编码兜底] 未指定视频编码器，使用 SVT-AV1 10bit 4:2:0 超分预设（p6 / CRF12 / yuv420p10le）；不支持的 FFmpeg 将直接报错。");
-        }
-        var custom = string.Join(" ", cleaned);
-
-        foreach (var t in cleaned)
-        {
-            if (t.Contains(' '))
-            {
-                Console.Error.WriteLine(
-                    "[警告] 参数 \"" + t + "\" 含空格；rve-backend 按空白拆分编码参数，可能导致该参数失效");
-            }
-        }
-
-        return (custom, output, overwrite);
-    }
-
-    /// <summary>Windows 风格按空白拆分，双引号包裹的空格保留在令牌内（支持 "" 转义）。</summary>
-    private static List<string> Tokenize(string line)
-    {
-        var tokens = new List<string>();
-        var sb = new StringBuilder();
-        var inQuotes = false;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var c = line[i];
-            if (c == '"')
-            {
-                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
-                {
-                    sb.Append('"');
-                    i++;
-                }
-                else
-                {
-                    inQuotes = !inQuotes;
-                }
-            }
-            else if (char.IsWhiteSpace(c) && !inQuotes)
-            {
-                if (sb.Length > 0)
-                {
-                    tokens.Add(sb.ToString());
-                    sb.Clear();
-                }
-            }
-            else
-            {
-                sb.Append(c);
-            }
-        }
-        if (sb.Length > 0)
-        {
-            tokens.Add(sb.ToString());
-        }
-        return tokens;
-    }
-
     /// <summary>构建 rve-backend.py 的命令行参数，逻辑与 GUI 的 RvePaths.BuildBackendArgs 一致。</summary>
     private static List<string> BuildBackendArgs(
         string input, string outputFile, string modelFolder, string customEncoder, bool overwrite, string? scale, string pauseShm,
         string? interpModel, string? interpFactor, string backend, string? backendScript = null, bool hdrMode = false,
         bool dynamicOpticalFlow = false, double sceneThreshold = 4.0, int tileSize = 0, string precision = "auto")
     {
+        // 旧独立组件只把参数转给第二个 Python。已核对的组件直接进入配套入口，保留其他版本的调用约定。
+        if (backend == "flashvsr" && string.IsNullOrWhiteSpace(backendScript) && interpModel is null)
+        {
+            var directory = Path.GetDirectoryName(BackendScript)!;
+            var runner = Path.Combine(directory, "rve-flashvsr-backend.py");
+            if (File.Exists(runner) && (RveHighBitDepthSupport.IsManaged(directory) ||
+                RveHighBitDepthSupport.UseBundledRunner(runner)))
+            {
+                var temporal = new List<string>
+                {
+                    EnsureEmbeddedFile(EmbeddedFlashVsrResource, "rve-flashvsr-backend.py"),
+                    "--input", input, "--output", outputFile, "--model-dir", modelFolder,
+                    "--ffmpeg-path", FfmpegExe, "--custom-encoder", " " + customEncoder + " ",
+                    "--precision", precision switch { "float16" => "fp16", "float32" => "fp32", _ => "auto" },
+                    "--scale", string.IsNullOrWhiteSpace(scale) ? "4" : scale,
+                };
+                if (overwrite) temporal.Add("--overwrite");
+                return temporal;
+            }
+        }
         if (string.IsNullOrWhiteSpace(backendScript) && !string.IsNullOrEmpty(modelFolder)
             && backend is not ("flashvsr" or "basicvsrpp"))
             backendScript = EnsureEmbeddedFile(EmbeddedOrderedBackendResource, "rve-ordered-backend.py");
@@ -3485,7 +3136,7 @@ internal static class Program
     private static string DefaultInterpBackend(string upscaleBackend) =>
         upscaleBackend is "cuda" or "tensorrt" ? upscaleBackend : "cuda";
 
-    /// <summary>规范化用户请求的推理精度；auto 表示采用 FP32 高精度，半精度由 float16 显式选择。</summary>
+    /// <summary>规范化用户请求的推理精度，自动档由对应的后端决定。</summary>
     private static string NormalisePrecisionOption(string value, string optionName)
     {
         var precision = (value ?? "auto").Trim().ToLowerInvariant();
@@ -3498,13 +3149,14 @@ internal static class Program
     {
         "float32" => "FP32（强制）",
         "float16" => "FP16（强制）",
-        _ => "FP32（自动高精度）",
+        _ => "自动（由后端按设备选择）",
     };
 
     /// <summary>超分精度独立决策：用户强制 FP32 优先，已知 FP16 数值不稳定的模型保持 FP32。</summary>
     private static string ResolveUpscalePrecision(string modelPath, string backend, string requested)
     {
-        if (requested is "auto" or "float32") return "float32";
+        if (backend == "flashvsr") return requested;
+        if (backend == "ncnn" || requested is "auto" or "float32") return "float32";
         // 这些模型在对应后端的 FP16 路径会输出 NaN；后续转字节会把它变为黑值。
         if (backend == "cuda" && Regex.IsMatch(
                 ModelBaseName(modelPath), @"SwinIR|GRL|DAT2|AniToon-RPLKSRL", RegexOptions.IgnoreCase))
@@ -3515,10 +3167,10 @@ internal static class Program
         return requested;
     }
 
-    /// <summary>补帧精度独立决策：GIMM 的 CUDA 路径必须使用 FP32，其他模型优先半精度。</summary>
+    /// <summary>补帧自动档、内置 NCNN 与 GIMM 的 CUDA 路径使用 FP32。</summary>
     private static string ResolveInterpPrecision(string? modelPath, string backend, string requested)
     {
-        if (requested is "auto" or "float32") return "float32";
+        if (backend == "ncnn" || requested is "auto" or "float32") return "float32";
         if (backend == "cuda" && Regex.IsMatch(ModelBaseName(modelPath ?? ""), @"GIMM", RegexOptions.IgnoreCase))
             return "float32";
         return requested;
@@ -3623,8 +3275,12 @@ internal static class Program
     }
 
     /// <summary>发现补帧模型，并兼容读取旧 models\RIFE 目录。</summary>
-    private static List<string> DiscoverInterpModels(string backend)
+    private static List<string> DiscoverInterpModels(string backend) => DiscoverInterpModels(backend, out _);
+
+    private static List<string> DiscoverInterpModels(string backend,
+        out Dictionary<string, InterpolationCapability>? inspected)
     {
+        inspected = null;
         var roots = new[] { FrameInterpolationDir, UserInterpolationDir, LegacyRifeDir }
             .Where(Directory.Exists)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -3641,6 +3297,7 @@ internal static class Program
                 .OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
             var capabilities = InspectInterpolationCapabilities(weights);
+            inspected = capabilities;
             return weights.Where(path => capabilities.TryGetValue(Path.GetFullPath(path), out var capability)
                     && string.IsNullOrWhiteSpace(capability.Error)
                     && (backend == "cuda" ? capability.Cuda : capability.TensorRT))
@@ -3987,7 +3644,8 @@ internal static class Program
         PortablePaths.ConfigureChildProcess(start);
         start.Environment["PYTHONUTF8"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
-        if (RveHighBitDepthSupport.UseSafeTensorRtHandler(start, ToolVersion) && script == TensorRTConverterScript)
+        var useBundledHandler = RveHighBitDepthSupport.PrepareModules(start, ToolVersion, rendering: false, tensorRt: true);
+        if (script == TensorRTConverterScript && (useBundledHandler || RveHighBitDepthSupport.UseBundledRunner(script)))
             script = EnsureEmbeddedFile(EmbeddedTensorRTConverterResource, "convert_tensorrt.py");
         start.ArgumentList.Add(script);
         return start;
@@ -4001,9 +3659,7 @@ internal static class Program
         start.ArgumentList.Add(outputDirectory);
         if (IsOnnxModelFile(source))
         {
-            var multiple = ModelCapabilityCatalog.TryGet(source, ModelsDir, out var capability)
-                ? capability.InputMultiple
-                : IsPathUnder(source, ModelsDir) ? InspectModelCached(source)?.InputMultiple ?? 1 : 1;
+            var multiple = ModelCapabilityCatalog.TryGet(source, ModelsDir, out var capability) ? capability.InputMultiple : 1;
             start.ArgumentList.Add("--input-multiple");
             start.ArgumentList.Add(Math.Max(1, multiple).ToString(CultureInfo.InvariantCulture));
         }
@@ -4121,6 +3777,7 @@ internal static class Program
     {
         private readonly string _shmBase;
         private readonly MemoryMappedFile? _owned;
+        private readonly MemoryMappedViewAccessor? _signal;
         private bool _stopRequested;
 
         // 与插件 StopControl 按同一个共享内存名定位任务，输出目录只放用户成品。
@@ -4131,6 +3788,8 @@ internal static class Program
         {
             _shmBase = shmBase;
             _owned = CreateMapping(shmBase);
+            _signal = _owned?.CreateViewAccessor(0, 1);
+            _signal?.Write(0, (byte)0);
         }
 
         /// <summary>创建（若已存在则打开）停止共享内存并清零，句柄保持到进程结束。</summary>
@@ -4140,16 +3799,7 @@ internal static class Program
             {
                 try
                 {
-                    var mmf = MemoryMappedFile.CreateOrOpen(name, 1, MemoryMappedFileAccess.ReadWrite);
-                    using (var acc = mmf.CreateViewAccessor(0, 1))
-                    {
-                        acc.Read(0, out byte current);
-                        if (current != 0)
-                        {
-                            acc.Write(0, (byte)0);
-                        }
-                    }
-                    return mmf;
+                    return MemoryMappedFile.CreateOrOpen(name, 1, MemoryMappedFileAccess.ReadWrite);
                 }
                 catch
                 {
@@ -4165,7 +3815,7 @@ internal static class Program
             {
                 return true;
             }
-            var b = ReadShmByte(_shmBase);
+            var b = _signal?.ReadByte(0) ?? ReadShmByte(_shmBase);
             if (b == 1)
             {
                 _stopRequested = true;
@@ -4173,7 +3823,11 @@ internal static class Program
             return _stopRequested;
         }
 
-        public void Dispose() => _owned?.Dispose();
+        public void Dispose()
+        {
+            _signal?.Dispose();
+            _owned?.Dispose();
+        }
     }
 
     [DllImport("kernel32.dll")]
@@ -4254,79 +3908,37 @@ internal static class Program
         }
     }
 
-    private static bool IsProcessAlive(int pid)
-    {
-        try
-        {
-            using var p = Process.GetProcessById(pid);
-            return !p.HasExited;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// 优雅停止：只终止后端 python 进程，让 ffmpeg 写进程在 stdin 收到 EOF 后
-    /// 自行刷新编码器并完成封装（已处理部分正常写入磁盘），再清理残留的 ffmpeg 子进程。
-    /// </summary>
-    private static int GracefulStop(Process process, List<int> ffmpegPids, string outputFile)
+    /// <summary>先终止 Python，给 FFmpeg 留出封装时间。关闭作业句柄时再清理残余子进程。</summary>
+    private static int GracefulStop(Process process, string outputFile)
     {
         Console.WriteLine();
-        Console.WriteLine("[信息] 正在停止：保留已处理的部分视频…");
+        Console.WriteLine("[信息] 正在停止，等待 FFmpeg 封装已处理的画面…");
         try
         {
-            if (!process.HasExited)
-            {
-                process.Kill(); // 只杀 python；ffmpeg 写进程 stdin EOF 后自动收尾写盘
-            }
+            if (!process.HasExited) process.Kill();
+            process.WaitForExit(5000);
         }
-        catch
-        {
-            // 进程可能已退出
-        }
+        catch (InvalidOperationException) { } // 任务恰好已退出。
 
-        // 等待 ffmpeg 子进程收尾（写进程封装输出，读进程因管道断开自行退出）
-        var deadline = DateTime.UtcNow.AddSeconds(25);
-        var remaining = new List<int>(ffmpegPids);
-        while (DateTime.UtcNow < deadline && remaining.Count > 0)
-        {
-            remaining.RemoveAll(pid => !IsProcessAlive(pid));
-            if (remaining.Count == 0)
-            {
-                break;
-            }
-            Thread.Sleep(250);
-        }
-
-        foreach (var pid in remaining)
+        // 父进程停止后不再派生新进程。只在此时枚举一次，随后等待子进程本身，避免轮询过期的 PID。
+        var timer = Stopwatch.StartNew();
+        foreach (var pid in GetFfmpegChildPids(process.Id))
         {
             try
             {
-                using var p = Process.GetProcessById(pid);
-                p.Kill();
+                using var child = Process.GetProcessById(pid);
+                if (!child.ProcessName.Equals("ffmpeg", StringComparison.OrdinalIgnoreCase)) continue;
+                int remaining = (int)Math.Max(0, 25000 - timer.ElapsedMilliseconds);
+                if (!child.WaitForExit(remaining)) child.Kill();
             }
-            catch
-            {
-                // 进程已退出
-            }
+            catch (ArgumentException) { } // 枚举后已退出。
+            catch (InvalidOperationException) { }
         }
 
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.WaitForExit(5000);
-            }
-        }
-        catch
-        {
-            // 忽略
-        }
-
-        Console.WriteLine("[信息] 已停止；已处理部分已写入输出文件：" + outputFile);
-        Console.WriteLine("[信息] 提示：输出视频的时长可能短于原视频（停止点之后没有画面）。");
+        if (File.Exists(outputFile) && new FileInfo(outputFile).Length > 0)
+            Console.WriteLine("[信息] 已停止，请检查部分输出文件：" + outputFile);
+        else
+            Console.WriteLine("[信息] 已停止，尚未写入视频。");
         return 130;
     }
 
@@ -4352,6 +3964,7 @@ internal static class Program
         public string Model { get; set; } = "";
         public int Scale { get; set; }
         public int InputMultiple { get; set; } = 1;
+        public int MinimumSize { get; set; }
         public int OutputWidth { get; set; }
         public int OutputHeight { get; set; }
     }
@@ -4379,6 +3992,7 @@ internal static class Program
                 writer.WriteString("model", segment.Model);
                 writer.WriteNumber("scale", segment.Scale);
                 writer.WriteNumber("inputMultiple", segment.InputMultiple);
+                writer.WriteNumber("minimumSize", segment.MinimumSize);
                 writer.WriteNumber("outputWidth", segment.OutputWidth);
                 writer.WriteNumber("outputHeight", segment.OutputHeight);
                 writer.WriteEndObject();
@@ -4398,40 +4012,6 @@ internal static class Program
             writer.WriteEndArray();
         }
         return Convert.ToBase64String(stream.ToArray());
-    }
-
-    private static List<string> GetFfmpegEncoderArguments(string settings)
-    {
-        var tokens = Tokenize(settings);
-        while (tokens.Count > 0 && tokens[^1].Equals("-y", StringComparison.OrdinalIgnoreCase))
-            tokens.RemoveAt(tokens.Count - 1);
-        if (tokens.Count == 0) throw new ArgumentException("FFmpeg 参数中缺少输出文件");
-        tokens.RemoveAt(tokens.Count - 1);
-        var cleaned = new List<string>();
-        for (var index = 0; index < tokens.Count; index++)
-        {
-            var token = tokens[index];
-            if (token.Equals("-map", StringComparison.OrdinalIgnoreCase))
-            {
-                index++;
-                continue;
-            }
-            if (index + 1 < tokens.Count &&
-                (token.Equals("-map_metadata", StringComparison.OrdinalIgnoreCase) ||
-                 token.Equals("-map_chapters", StringComparison.OrdinalIgnoreCase)) &&
-                tokens[index + 1].StartsWith('0'))
-            {
-                cleaned.Add(token);
-                var target = tokens[index + 1];
-                cleaned.Add(target.Length > 1 ? "1" + target[1..] : "1");
-                index++;
-                continue;
-            }
-            cleaned.Add(token);
-        }
-        if (!VideoEncodingDefaults.HasVideoEncoder(cleaned))
-            cleaned.AddRange(Tokenize(VideoEncodingDefaults.Arguments));
-        return cleaned;
     }
 
     private static bool IsSegmentModelBackend(string backend) =>
@@ -4516,7 +4096,7 @@ internal static class Program
                 elapsed = timer.Elapsed;
                 return 130;
             }
-            Thread.Sleep(100);
+            if (process.WaitForExit(100)) break;
         }
         process.WaitForExit();
         timer.Stop();
@@ -4571,24 +4151,9 @@ internal static class Program
                + $"custom_shader_path='{EscapeFfmpegFilterPath(shader)}'";
     }
 
-    private static List<string> RebaseMetadataArguments(
-        IReadOnlyList<string> arguments, int sourceInputIndex)
-    {
-        var result = arguments.ToList();
-        for (var index = 0; index + 1 < result.Count; index++)
-        {
-            if (result[index] is not ("-map_metadata" or "-map_chapters")) continue;
-            var value = result[index + 1];
-            if (!value.StartsWith('1')) continue;
-            result[index + 1] = sourceInputIndex.ToString(CultureInfo.InvariantCulture) + value[1..];
-            index++;
-        }
-        return result;
-    }
-
     private static int RunDirectCustomSegment(
         string input, string output, PreparedSegment segment, VideoProbeInfo video,
-        bool secondsMode, bool finalOutput, IReadOnlyList<string> finalEncoderArguments,
+        bool secondsMode, IReadOnlyList<string> finalEncoderArguments,
         bool overwrite, StopWatcher? stopWatcher, string pauseShm)
     {
         var expectedFrames = segment.End - segment.Start + 1;
@@ -4626,29 +4191,15 @@ internal static class Program
                 + $"setpts=N/{rate}/TB,{filter}";
         }
 
-        args.Add("-map");
-        args.Add("0:v:0");
-        if (finalOutput)
-        {
-            args.Add("-map");
-            args.Add("0:a?");
-            args.Add("-map");
-            args.Add("0:s?");
-        }
+        var (encoder, suffix) = FfmpegSettings.ForDirectSegments(finalEncoderArguments);
+        args.AddRange(new[] { "-map", "0:V:0", "-map", "0:a?", "-map", "0:s?" });
         args.Add("-vf");
-        args.Add(filter);
+        args.Add(filter + suffix);
         args.Add("-frames:v");
         args.Add(expectedFrames.ToString(CultureInfo.InvariantCulture));
         args.Add("-fps_mode");
         args.Add("passthrough");
-        if (finalOutput)
-        {
-            args.AddRange(RebaseMetadataArguments(finalEncoderArguments, 0));
-        }
-        else
-        {
-            args.AddRange(new[] { "-an", "-sn", "-c:v", "ffv1", "-level", "3", "-pix_fmt", "gbrp16le" });
-        }
+        args.AddRange(encoder);
         args.Add(output);
 
         var exit = RunDirectFfmpeg(
@@ -4692,7 +4243,7 @@ internal static class Program
                 "-i", input,
                 "-t", Math.Max(0.000001, last.EndSeconds - first.StartSeconds)
                     .ToString("0.########", CultureInfo.InvariantCulture),
-                "-map", "0:v:0", "-an", "-sn", "-c:v", "copy",
+                "-map", "0:V:0", "-an", "-sn", "-c:v", "copy",
                 "-avoid_negative_ts", "make_zero", output,
             });
             var copyExit = RunDirectFfmpeg(
@@ -4732,7 +4283,7 @@ internal static class Program
                 $"select=between(n\\,{(first.Start - 1).ToString(CultureInfo.InvariantCulture)}\\,{(last.End - 1).ToString(CultureInfo.InvariantCulture)}),"
                 + $"setpts=N/{rate}/TB";
         }
-        args.AddRange(new[] { "-map", "0:v:0" });
+        args.AddRange(new[] { "-map", "0:V:0" });
         if (selectFilter is not null)
         {
             args.Add("-vf");
@@ -4767,6 +4318,7 @@ internal static class Program
             Model = segment.Model,
             Scale = segment.Scale,
             InputMultiple = segment.InputMultiple,
+            MinimumSize = segment.MinimumSize,
             OutputWidth = segment.OutputWidth,
             OutputHeight = segment.OutputHeight,
         }).ToList();
@@ -4844,7 +4396,7 @@ internal static class Program
         var customLabels = new Dictionary<HybridSegmentPart, string>();
         if (customParts.Count > 1)
         {
-            graph.Append("[0:v]split=").Append(customParts.Count);
+            graph.Append("[0:V:0]split=").Append(customParts.Count);
             for (var index = 0; index < customParts.Count; index++)
             {
                 var label = $"customsrc{index}";
@@ -4855,7 +4407,7 @@ internal static class Program
         }
         else if (customParts.Count == 1)
         {
-            customLabels[customParts[0]] = "0:v";
+            customLabels[customParts[0]] = "0:V:0";
         }
 
         var customFrames = 0L;
@@ -4900,12 +4452,13 @@ internal static class Program
         }
         for (var index = 0; index < parts.Count; index++)
             graph.Append("[segment").Append(index).Append(']');
-        graph.Append("concat=n=").Append(parts.Count).Append(":v=1:a=0[vout]");
+        var (encoder, suffix) = FfmpegSettings.ForDirectSegments(encoderArguments);
+        graph.Append("concat=n=").Append(parts.Count).Append(":v=1:a=0").Append(suffix).Append("[vout]");
 
         args.Add("-filter_complex");
         args.Add(graph.ToString());
         args.AddRange(new[] { "-map", "[vout]", "-map", "0:a?", "-map", "0:s?" });
-        args.AddRange(RebaseMetadataArguments(encoderArguments, 0));
+        args.AddRange(encoder);
         args.Add(outputFile);
         var exit = RunDirectFfmpeg(
             "FFmpeg 直连自定义段 + 模型段拼接 + 最终编码",
@@ -4940,7 +4493,7 @@ internal static class Program
         {
             Console.WriteLine("[分段超分] 单一 FFmpeg/Anime4K 段直接进入最终 FFmpeg 编码，不经过 Python。");
             return RunDirectCustomSegment(
-                input, outputFile, prepared[0], video, secondsMode, true,
+                input, outputFile, prepared[0], video, secondsMode,
                 encoderArguments, overwrite, stopWatcher, pauseShm);
         }
 
@@ -5007,8 +4560,8 @@ internal static class Program
     }
 
     private static int RunSegmentedVideo(
-        CliOptions options, string input, string outputFile, string customEncoder, bool overwrite,
-        string pauseShm, StopWatcher? stopWatcher, int tileSize)
+        CliOptions options, string input, string outputFile, List<string> encoderArguments, bool overwrite,
+        string pauseShm, StopWatcher? stopWatcher, int tileSize, InputVideo source)
     {
         var requested = new List<SegmentRequest>();
         try
@@ -5039,7 +4592,8 @@ internal static class Program
         if (requested.Count == 0)
             return Fail("分段配置为空");
 
-        var video = ProbeVideoOutput(input);
+        var video = ProbeVideoOutput(input, stopWatcher);
+        if (stopWatcher?.IsStopRequested() == true) return 130;
         if (video is null)
             return Fail("无法检测视频尺寸、帧数、帧率或时长，不能执行分段超分");
 
@@ -5117,6 +4671,7 @@ internal static class Program
             var model = segment.Model.Trim();
             var modelScale = 0;
             var inputMultiple = 1;
+            var minimumSize = 0;
 
             if (modelBackends.Contains(backend))
             {
@@ -5133,12 +4688,13 @@ internal static class Program
                     return Fail($"第 {index + 1} 段模型倍率为 {modelScale}x；分段中已有固定倍率 {fixedScale}x。固定倍率模型必须一致");
 
                 if (ModelCapabilityCatalog.TryGet(model, ModelsDir, out var capability))
+                {
                     inputMultiple = Math.Max(1, capability.InputMultiple);
+                    minimumSize = capability.MinimumSize;
+                }
                 if (backend == "tensorrt")
                 {
-                    var engineWidth = (video.Width + inputMultiple - 1) / inputMultiple * inputMultiple;
-                    var engineHeight = (video.Height + inputMultiple - 1) / inputMultiple * inputMultiple;
-                    model = EnsureTensorRtEngine(model, engineWidth, engineHeight, stopWatcher, tileSize, modelScale,
+                    model = EnsureTensorRtEngine(model, video.Width, video.Height, stopWatcher, tileSize, modelScale,
                         options.UpscalePrecision);
                     if (model.Length == 0) return stopWatcher?.IsStopRequested() == true ? 130 : 1;
                 }
@@ -5175,6 +4731,7 @@ internal static class Program
                 Model = model,
                 Scale = modelScale,
                 InputMultiple = inputMultiple,
+                MinimumSize = minimumSize,
                 OutputWidth = segment.TargetWidth,
                 OutputHeight = segment.TargetHeight,
             });
@@ -5198,6 +4755,7 @@ internal static class Program
         int outputHeight;
         if (fixedScale > 0)
         {
+            FfmpegSettings.RestoreSampleAspectRatio(encoderArguments, source.SampleAspectRatio, source.Rotation);
             outputWidth = checked(video.Width * fixedScale);
             outputHeight = checked(video.Height * fixedScale);
         }
@@ -5218,15 +4776,6 @@ internal static class Program
             segment.OutputHeight = outputHeight;
         }
 
-        List<string> encoderArguments;
-        try
-        {
-            encoderArguments = GetFfmpegEncoderArguments(options.FfmpegSettings);
-        }
-        catch (ArgumentException ex)
-        {
-            return Fail(ex.Message);
-        }
         var modeText = secondsMode ? "按秒（关键帧断点）" : "精确帧";
         var sizeRule = fixedScale > 0
             ? $"固定倍率模型优先：{fixedScale}x -> {outputWidth}x{outputHeight}"
@@ -5266,7 +4815,7 @@ internal static class Program
         }
         if (overwrite) arguments.Add("--overwrite");
 
-        return LaunchBackend(arguments, input, "", outputFile, customEncoder, stopWatcher,
+        return LaunchBackend(arguments, input, "", outputFile, FfmpegSettings.Format(encoderArguments), stopWatcher,
             null, null, "mixed", pauseShm, "分段超分", isFinalStage: true,
             upscalePrecision: segmentedPrecision);
     }
@@ -5284,8 +4833,6 @@ internal static class Program
     {
         var useUpscale = !string.IsNullOrEmpty(model);
         var useInterp = interpModel is not null;
-        if (useInterp && interpBackend == "ncnn")
-            Console.WriteLine("[精度] NCNN 补帧兼容模式：插帧计算使用8bit RGB，主帧仍以16bit传递和编码；需要真实高位深补帧请选择 CUDA/PyTorch 或 TensorRT。");
         var upscalePrecision = ResolveUpscalePrecision(model, upscaleBackend, requestedUpscalePrecision);
         var interpPrecision = ResolveInterpPrecision(interpModel, interpBackend, requestedInterpPrecision);
         if (!useUpscale || !useInterp)
@@ -5415,91 +4962,60 @@ internal static class Program
         }
     }
 
-    /// <summary>根据视频流颜色传递函数识别 PQ/HLG HDR。</summary>
-    private static string? DetectHdrTransfer(string input)
+    private sealed record InputVideo(int Width, int Height, string? FrameRate, string? HdrTransfer,
+                                     int Rotation = 0, string? SampleAspectRatio = null)
+    {
+        public (int W, int H) Size => Rotation % 180 is 90 or -90 ? (Height, Width) : (Width, Height);
+    }
+
+    /// <summary>从同一条非封面视频流读取尺寸、精确帧率及 PQ/HLG 标记，每个输入只探测一次。</summary>
+    private static InputVideo ProbeInputStream(string input)
     {
         var result = RunProcessCapture(FfprobeExe, new[]
         {
-            "-v", "error", "-select_streams", "V:0", "-show_entries", "stream=color_transfer",
-            "-of", "default=noprint_wrappers=1:nokey=1", input,
+            "-v", "error", "-select_streams", "V:0", "-show_entries",
+            "stream=width,height,avg_frame_rate,r_frame_rate,color_transfer,sample_aspect_ratio:stream_side_data=rotation",
+            "-of", "default=noprint_wrappers=1", input,
         }, 30);
         if (result.Ok)
         {
-            var transfer = result.Output.Trim();
-            return transfer is "smpte2084" or "arib-std-b67" ? transfer : null;
+            int width = 0, height = 0, rotation = 0;
+            string? average = null, nominal = null, transfer = null, sar = null;
+            foreach (var line in result.Output.Split('\n', StringSplitOptions.TrimEntries))
+            {
+                var split = line.IndexOf('=');
+                if (split < 0) continue;
+                var value = line[(split + 1)..];
+                switch (line[..split])
+                {
+                    case "rotation": int.TryParse(value, out rotation); break;
+                    case "width": int.TryParse(value, out width); break;
+                    case "height": int.TryParse(value, out height); break;
+                    case "avg_frame_rate" when ParseFfprobeRate(value) > 0: average = value; break;
+                    case "r_frame_rate" when ParseFfprobeRate(value) > 0: nominal = value; break;
+                    case "color_transfer" when value is "smpte2084" or "arib-std-b67": transfer = value; break;
+                    case "sample_aspect_ratio": sar = value; break;
+                }
+            }
+            if (width > 0 && height > 0) return new(width, height, average ?? nominal, transfer, rotation, sar);
         }
 
-        // 只有 FFmpeg 的便携环境也能识别 HDR，只读取首条非封面视频流的颜色字段。
+        // 仅有 FFmpeg 的便携环境也要忽略封面和容器标题。
         var fallback = RunProcessCapture(FfmpegExe, new[] { "-hide_banner", "-i", input }, 30);
         foreach (var line in fallback.Error.Split('\n'))
         {
             if (!Regex.IsMatch(line, @"^\s*Stream #\d+:\d+[^:]*: Video:") ||
                 line.Contains("(attached pic)", StringComparison.OrdinalIgnoreCase)) continue;
-            var match = Regex.Match(line, @"\b(smpte2084|arib-std-b67)\b");
-            return match.Success ? match.Value : null;
+            var size = Regex.Match(line, @"\b(\d{1,5})x(\d{1,5})\b");
+            var transfer = Regex.Match(line, @"\b(smpte2084|arib-std-b67)\b");
+            var rate = Regex.Match(line, @"\b(\d+(?:\.\d+)?) fps\b");
+            var aspect = Regex.Match(line, @"\bSAR (\d+:\d+)\b");
+            return new(size.Success ? int.Parse(size.Groups[1].Value) : 0,
+                size.Success ? int.Parse(size.Groups[2].Value) : 0,
+                rate.Success ? rate.Groups[1].Value : null, transfer.Success ? transfer.Value : null,
+                SampleAspectRatio: aspect.Success ? aspect.Groups[1].Value : null);
         }
-        return null;
-    }
-
-    /// <summary>用 ffmpeg -i 探测输入视频分辨率（失败返回 0x0）。</summary>
-    private static (int W, int H) GetInputResolution(string input)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = FfmpegExe,
-                Arguments = "-hide_banner -i \"" + input + "\"",
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
-            PortablePaths.ConfigureChildProcess(psi);
-            using var p = Process.Start(psi);
-            if (p is null)
-            {
-                return (0, 0);
-            }
-            var err = p.StandardError.ReadToEnd();
-            if (!p.WaitForExit(15000))
-            {
-                try { p.Kill(); } catch { }
-                return (0, 0);
-            }
-            var m = Regex.Match(err, @"Video:.*?\b(\d{1,5})x(\d{1,5})\b", RegexOptions.IgnoreCase);
-            if (m.Success)
-            {
-                return (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
-            }
-        }
-        catch
-        {
-            // 探测失败不影响处理
-        }
-        return (0, 0);
-    }
-
-    /// <summary>读取主视频流的精确平均帧率，供 RTX 原始帧管道建立时间基。</summary>
-    private static string GetInputFrameRate(string input)
-    {
-        try
-        {
-            var result = RunProcessCapture(FfprobeExe, new[]
-            {
-                "-v", "error", "-select_streams", "v:0", "-show_entries",
-                "stream=avg_frame_rate", "-of", "default=noprint_wrappers=1:nokey=1", input,
-            }, 30);
-            var value = result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.Trim()).FirstOrDefault() ?? "";
-            var match = Regex.Match(value, @"^(\d+)/(\d+)$");
-            if (match.Success && match.Groups[1].Value != "0" && match.Groups[2].Value != "0")
-                return value;
-        }
-        catch
-        {
-        }
-        Console.Error.WriteLine("[警告] 无法读取源帧率，RTX 帧管道回退为 30/1");
-        return "30/1";
+        return new(0, 0, null, null);
     }
 
     private sealed record VideoProbeInfo(
@@ -5519,45 +5035,35 @@ internal static class Program
             : 0;
     }
 
-    /// <summary>用 ffprobe 严格读取视频尺寸和可解码帧数；任何字段缺失都视为探测失败。</summary>
-    private static VideoProbeInfo? ProbeVideoOutput(string path)
+    // 输入按解码帧计数，生成物先读包数，避免长片编码后再完整解码。
+    private static VideoProbeInfo? ProbeGeneratedVideoFast(string path) =>
+        ProbeVideoOutput(path, countPackets: true) ?? ProbeVideoOutput(path);
+
+    private static VideoProbeInfo? ProbeVideoOutput(string path, StopWatcher? stopWatcher = null, bool countPackets = false)
     {
         if (!File.Exists(FfprobeExe) || !File.Exists(path)) return null;
+        var count = countPackets ? "nb_read_packets" : "nb_read_frames";
+        var result = RunProcessCapture(FfprobeExe, new[]
+        {
+            "-v", "error", "-select_streams", "V:0", countPackets ? "-count_packets" : "-count_frames",
+            "-show_entries", $"stream=width,height,{count},nb_frames,avg_frame_rate,r_frame_rate,duration:stream_side_data=rotation:format=duration",
+            "-of", "json", path,
+        }, Timeout.Infinite, stopWatcher);
+        if (!result.Ok) return null;
+
         try
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = FfprobeExe,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            PortablePaths.ConfigureChildProcess(psi);
-            foreach (var argument in new[]
-                     {
-                         "-v", "error", "-select_streams", "v:0", "-count_frames",
-                         "-show_entries", "stream=width,height,nb_read_frames,nb_frames,avg_frame_rate,r_frame_rate,duration:format=duration",
-                         "-of", "json", path,
-                     })
-            {
-                psi.ArgumentList.Add(argument);
-            }
-            using var process = Process.Start(psi);
-            if (process is null) return null;
-            var output = process.StandardOutput.ReadToEnd();
-            _ = process.StandardError.ReadToEnd();
-            if (!process.WaitForExit(120000) || process.ExitCode != 0) return null;
-
-            using var document = JsonDocument.Parse(output);
+            using var document = JsonDocument.Parse(result.Output);
             var stream = document.RootElement.GetProperty("streams").EnumerateArray().FirstOrDefault();
             if (stream.ValueKind != JsonValueKind.Object) return null;
             var width = stream.GetProperty("width").GetInt32();
             var height = stream.GetProperty("height").GetInt32();
+            if (stream.TryGetProperty("side_data_list", out var sides)
+                && sides.EnumerateArray().Any(side => side.TryGetProperty("rotation", out var rotation)
+                    && rotation.GetInt32() % 180 is 90 or -90))
+                (width, height) = (height, width);
             long frames = 0;
-            foreach (var propertyName in new[] { "nb_read_frames", "nb_frames" })
+            foreach (var propertyName in new[] { count, "nb_frames" })
             {
                 if (!stream.TryGetProperty(propertyName, out var value)) continue;
                 if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out frames)) break;
@@ -5598,140 +5104,6 @@ internal static class Program
         }
     }
 
-    /// <summary>
-    /// 对程序自己生成的中间/最终视频做轻量校验。使用 packet 数避免 -count_frames
-    /// 把高分辨率成品完整解码第二遍；packet 计数不可用时才回退到严格帧探测。
-    /// </summary>
-    private static VideoProbeInfo? ProbeGeneratedVideoFast(string path)
-    {
-        if (!File.Exists(FfprobeExe) || !File.Exists(path)) return null;
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = FfprobeExe,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            PortablePaths.ConfigureChildProcess(psi);
-            foreach (var argument in new[]
-                     {
-                         "-v", "error", "-select_streams", "v:0", "-count_packets",
-                         "-show_entries", "stream=width,height,nb_read_packets,nb_frames,avg_frame_rate,r_frame_rate,duration:format=duration",
-                         "-of", "json", path,
-                     })
-            {
-                psi.ArgumentList.Add(argument);
-            }
-            using var process = Process.Start(psi);
-            if (process is null) return ProbeVideoOutput(path);
-            var output = process.StandardOutput.ReadToEnd();
-            _ = process.StandardError.ReadToEnd();
-            if (!process.WaitForExit(30000) || process.ExitCode != 0)
-                return ProbeVideoOutput(path);
-
-            using var document = JsonDocument.Parse(output);
-            var stream = document.RootElement.GetProperty("streams").EnumerateArray().FirstOrDefault();
-            if (stream.ValueKind != JsonValueKind.Object) return ProbeVideoOutput(path);
-            var width = stream.GetProperty("width").GetInt32();
-            var height = stream.GetProperty("height").GetInt32();
-            long frames = 0;
-            foreach (var propertyName in new[] { "nb_read_packets", "nb_frames" })
-            {
-                if (!stream.TryGetProperty(propertyName, out var value)) continue;
-                if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out frames)) break;
-                if (value.ValueKind == JsonValueKind.String
-                    && long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out frames)) break;
-            }
-            if (frames <= 0) return ProbeVideoOutput(path);
-
-            var rateText = stream.TryGetProperty("avg_frame_rate", out var avgRate)
-                ? avgRate.GetString()
-                : null;
-            if (ParseFfprobeRate(rateText) <= 0 && stream.TryGetProperty("r_frame_rate", out var realRate))
-                rateText = realRate.GetString();
-            var frameRate = ParseFfprobeRate(rateText);
-            double duration = 0;
-            if (stream.TryGetProperty("duration", out var streamDuration))
-            {
-                var durationText = streamDuration.ValueKind == JsonValueKind.String
-                    ? streamDuration.GetString()
-                    : streamDuration.GetRawText();
-                double.TryParse(durationText, NumberStyles.Float, CultureInfo.InvariantCulture, out duration);
-            }
-            if (duration <= 0 && document.RootElement.TryGetProperty("format", out var format)
-                && format.TryGetProperty("duration", out var formatDuration))
-            {
-                var durationText = formatDuration.ValueKind == JsonValueKind.String
-                    ? formatDuration.GetString()
-                    : formatDuration.GetRawText();
-                double.TryParse(durationText, NumberStyles.Float, CultureInfo.InvariantCulture, out duration);
-            }
-            if (duration <= 0 && frameRate > 0)
-                duration = frames / frameRate;
-            return width > 0 && height > 0 && frameRate > 0 && duration > 0
-                ? new VideoProbeInfo(width, height, frames, frameRate, duration)
-                : ProbeVideoOutput(path);
-        }
-        catch
-        {
-            return ProbeVideoOutput(path);
-        }
-    }
-
-    /// <summary>
-    /// NCNN 在少数 Vulkan 驱动上会于成品封装完成后的进程清理阶段触发访问冲突。
-    /// 仅当输入、输出的尺寸与帧数完全符合本阶段预期时，才把该特定退出码归一为成功。
-    /// </summary>
-    private static bool ValidateCompletedNcnnOutput(
-        string input, string output, string model, string? interpFactor, string customEncoder, out string detail)
-    {
-        detail = "";
-        var source = ProbeVideoOutput(input);
-        var result = ProbeVideoOutput(output);
-        if (source is null || result is null) return false;
-
-        var scale = 1;
-        if (!string.IsNullOrWhiteSpace(model))
-        {
-            var detectedScale = DetectScale(model);
-            if (!int.TryParse(detectedScale, NumberStyles.Integer, CultureInfo.InvariantCulture, out scale)
-                || scale <= 0)
-            {
-                return false;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(model) && _jobOutputScale > 0) scale = _jobOutputScale;
-        var factor = 1;
-        if (!string.IsNullOrWhiteSpace(interpFactor)
-            && (!int.TryParse(interpFactor, NumberStyles.Integer, CultureInfo.InvariantCulture, out factor)
-                || factor <= 1))
-        {
-            return false;
-        }
-
-        var expectedWidth = (long)source.Width * scale;
-        var expectedHeight = (long)source.Height * scale;
-        var outputSize = Regex.Match(customEncoder, @"scale=(\d+):(\d+):flags=lanczos");
-        if (outputSize.Success)
-        {
-            expectedWidth = long.Parse(outputSize.Groups[1].Value, CultureInfo.InvariantCulture);
-            expectedHeight = long.Parse(outputSize.Groups[2].Value, CultureInfo.InvariantCulture);
-        }
-        var expectedFrames = factor == 1
-            ? source.Frames
-            : source.Frames * factor - (factor - 1);
-        detail = $"{result.Width}x{result.Height}, {result.Frames} 帧（预期 {expectedWidth}x{expectedHeight}, {expectedFrames} 帧）";
-        return result.Width == expectedWidth
-               && result.Height == expectedHeight
-               && result.Frames == expectedFrames;
-    }
-
     private static int LaunchBackend(
         List<string> backendArgs, string input, string model, string outputFile, string customEncoder, StopWatcher? stopWatcher,
         string? interpModel, string? interpFactor, string backend, string pauseShm, string stageTitle, bool isFinalStage,
@@ -5741,6 +5113,7 @@ internal static class Program
         Console.WriteLine("[阶段] " + stageTitle);
         Console.WriteLine("[信息] 输入视频 : " + input);
         Console.WriteLine("[信息] 推理后端 : " + (backend == "mixed" ? "分段混合处理" : backend == "basicvsrpp" ? "BasicVSR++（时序视频）" : backend == "flashvsr" ? "FlashVSR（时序视频）" : backend == "cuda" ? "CUDA（PyTorch）" : backend == "tensorrt" ? "TensorRT（NVIDIA）" : backend == "onnx" ? "ONNX Runtime" : "NCNN（Vulkan）"));
+        string? nativeScale = null;
         if (string.IsNullOrEmpty(model))
         {
             Console.WriteLine("[信息] 放大模型 : （未使用，仅补帧）");
@@ -5748,10 +5121,10 @@ internal static class Program
         else
         {
             Console.WriteLine("[信息] 放大模型 : " + model);
-            var scale = backend == "basicvsrpp" ? BasicVsrPlusPlusScale(model) : DetectScale(model);
-            if (!string.IsNullOrEmpty(scale))
+            nativeScale = backend == "basicvsrpp" ? BasicVsrPlusPlusScale(model) : DetectScale(model);
+            if (!string.IsNullOrEmpty(nativeScale))
             {
-                Console.WriteLine("[信息] 放大倍率 : " + scale + "x");
+                Console.WriteLine("[信息] 放大倍率 : " + nativeScale + "x");
             }
         }
         if (interpModel is not null)
@@ -5800,20 +5173,16 @@ internal static class Program
         if (backend == "tensorrt" && interpModel is not null)
         {
             var rifeCacheDirectory = EngineCacheLayout.PrepareRife(interpModel, ModelsDir);
-            RveHighBitDepthSupport.UseSafeTensorRtHandler(psi, ToolVersion);
             psi.Environment["VIDEOENHANCER_RIFE_ENGINE_CACHE_DIR"] = rifeCacheDirectory;
             Console.WriteLine("[TensorRT] RIFE Engine 缓存：" + rifeCacheDirectory);
         }
-        if (ModelCapabilityCatalog.TryGet(model, ModelsDir, out var capability))
-        {
-            psi.Environment["VIDEOENHANCER_UPSCALE_INPUT_MULTIPLE"] =
-                capability.InputMultiple.ToString(CultureInfo.InvariantCulture);
-            if (backend == "onnx")
-            {
-                psi.Environment["VIDEOENHANCER_ONNX_INPUT_MULTIPLE"] =
-                    capability.InputMultiple.ToString(CultureInfo.InvariantCulture);
-            }
-        }
+        ConfigureInputMultiple(psi, model, backend);
+        if (backend == "ncnn" && !string.IsNullOrEmpty(nativeScale))
+            psi.Environment["VIDEOENHANCER_NCNN_NATIVE_SCALE"] = nativeScale;
+        if (backend == "onnx" && !string.IsNullOrEmpty(nativeScale))
+            psi.Environment["VIDEOENHANCER_ONNX_NATIVE_SCALE"] = nativeScale;
+        RveHighBitDepthSupport.PrepareModules(psi, ToolVersion, rendering: true,
+            tensorRt: backend == "tensorrt" && interpModel is not null);
         // 独立后端的 RenderVideo 会把 ffmpeg_log.txt 写入 --cwd。
         var cwd = backendArgs.IndexOf("--cwd");
         using var workspace = cwd >= 0 ? new RenderWorkspace() : null;
@@ -5828,7 +5197,6 @@ internal static class Program
         }
 
         using var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        var job = CreateKillOnCloseJob();
         var throttle = new ProgressThrottle();
         var fpsTracker = new FpsTracker(pauseShm);
         var oomHintPrinted = false;
@@ -5843,11 +5211,11 @@ internal static class Program
         }
 
         var cancelRequested = false;
-        Console.CancelKeyPress += (_, e) =>
+        void Cancel(object? sender, ConsoleCancelEventArgs e)
         {
             e.Cancel = true;
-            cancelRequested = true;
-        };
+            Volatile.Write(ref cancelRequested, true);
+        }
 
         void Forward(string? data, bool isError)
         {
@@ -5895,91 +5263,32 @@ internal static class Program
             return Fail("无法启动 Python（" + PythonExe + "）：" + ex.Message);
         }
 
-        if (job != IntPtr.Zero)
-        {
-            try
-            {
-                AssignProcessToJobObject(job, process.Handle);
-            }
-            catch
-            {
-                // 进程可能已加入其他作业，停止时降级为仅杀 CLI
-            }
-        }
-
+        using var job = OwnProcessTree(process);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-
-        // 周期性记录后端启动的 ffmpeg 子进程（停止时用于等待收尾）
-        var ffmpegPids = new List<int>();
-        var ffmpegPidsLock = new object();
-        using var snapshotTimer = new System.Threading.Timer(_ =>
+        Console.CancelKeyPress += Cancel;
+        try
         {
-            lock (ffmpegPidsLock)
+            while (!process.WaitForExit(200))
             {
-                ffmpegPids = GetFfmpegChildPids(process.Id);
-            }
-        }, null, 1000, 1000);
-
-        var stopped = false;
-        while (!process.HasExited && !cancelRequested)
-        {
-            fpsTracker.SamplePause();
-            var fatalDetectedAt = Interlocked.Read(ref fatalBackendDetectedAt);
-            if (fatalDetectedAt > 0
-                && Stopwatch.GetTimestamp() - fatalDetectedAt >= Stopwatch.Frequency * 2)
-            {
-                Console.Error.WriteLine("[失败] 检测到后端渲染线程异常，正在终止残留进程…");
-                try { process.Kill(entireProcessTree: true); } catch { }
-                break;
-            }
-            if (stopWatcher is not null && stopWatcher.IsStopRequested())
-            {
-                stopped = true;
-                break;
-            }
-            Thread.Sleep(200);
-        }
-
-        snapshotTimer.Dispose();
-        List<int> childSnapshot;
-        lock (ffmpegPidsLock)
-        {
-            childSnapshot = new List<int>(ffmpegPids);
-        }
-
-        if (stopped || cancelRequested)
-        {
-            // 优雅停止期间保持作业对象存活，让 ffmpeg 写进程能自行收尾并完成封装；
-            // 停止完成后关闭作业句柄，清掉作业内残留进程（python 已终止）。
-            var result = GracefulStop(process, childSnapshot, outputFile);
-            if (job != IntPtr.Zero)
-            {
-                try
+                fpsTracker.SamplePause();
+                var fatalDetectedAt = Interlocked.Read(ref fatalBackendDetectedAt);
+                if (fatalDetectedAt > 0
+                    && Stopwatch.GetTimestamp() - fatalDetectedAt >= Stopwatch.Frequency * 2)
                 {
-                    CloseHandle(job);
+                    Console.Error.WriteLine("[失败] 检测到后端渲染线程异常，正在终止残留进程…");
+                    try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                    break;
                 }
-                catch
-                {
-                    // 忽略
-                }
+                if (Volatile.Read(ref cancelRequested) || stopWatcher?.IsStopRequested() == true)
+                    return GracefulStop(process, outputFile);
             }
-            return result;
+            // 等待异步 stdout/stderr 回调排空，再判断后台线程是否报告失败。
+            process.WaitForExit();
         }
-
-        // 确保异步 stdout/stderr 回调全部排空，再判断是否出现后台线程异常。
-        process.WaitForExit();
-
-        if (job != IntPtr.Zero)
+        finally
         {
-            try
-            {
-                CloseHandle(job);
-            }
-            catch
-            {
-                // 忽略
-            }
+            Console.CancelKeyPress -= Cancel;
         }
 
         Console.WriteLine();
@@ -5999,21 +5308,6 @@ internal static class Program
             {
                 Console.WriteLine("[信息] 输出文件 : " + outputFile + " " + sizeText);
             }
-            return 0;
-        }
-
-        const int windowsAccessViolation = unchecked((int)0xC0000005);
-        if (backend == "ncnn"
-            && exitCode == windowsAccessViolation
-            && !hasFatalBackendError
-            && ValidateCompletedNcnnOutput(input, outputFile, model, interpFactor, customEncoder, out var validationDetail))
-        {
-            Console.Error.WriteLine("[警告] NCNN 在 Vulkan 清理阶段异常退出，但后端未报告渲染错误。");
-            Console.WriteLine("[校验] 输出视频完整：" + validationDetail);
-            Console.WriteLine(isFinalStage
-                ? "[完成] 视频增强处理成功结束。"
-                : "[阶段完成] " + stageTitle + " 已完成。");
-            Console.WriteLine("[信息] 输出文件 : " + outputFile + " " + sizeText);
             return 0;
         }
 
@@ -6064,19 +5358,31 @@ internal static class Program
             return "";
         }
         Directory.CreateDirectory(TensorRTCacheDir);
+        // 先限制窗口，再按网络步长对齐。DITN 的 32 像素分块加双侧留边后是 52，实际需要 56。
+        ModelCapabilityCatalog.TryGet(sourcePath, ModelsDir, out var capability);
+        int Align(int length) => capability?.AlignSize(length) ?? length;
+        var fullWidth = Align(inputWidth);
+        var fullHeight = Align(inputHeight);
+        var window = tileSize > 0 ? (long)tileSize + 2 * TensorRtTilePad : int.MaxValue;
+        inputWidth = Align((int)Math.Min(inputWidth, window));
+        inputHeight = Align((int)Math.Min(inputHeight, window));
         var enginePrecision = TensorRtPrecisionForModel(sourcePath, requestedPrecision);
-        // 固定尺寸 ONNX 保留导出时的 profile，现有 RVE Engine 适配器负责补边/分块。
-        var validationWidth = IsOnnxModelFile(sourcePath) ? 0 : inputWidth;
-        var validationHeight = IsOnnxModelFile(sourcePath) ? 0 : inputHeight;
-        using var probe = new TensorRtProbe(PythonExe, TensorRTValidatorScript,
-            tileSize > 0 ? Math.Min(validationWidth, tileSize + TensorRtTilePad * 2) : validationWidth,
-            tileSize > 0 ? Math.Min(validationHeight, tileSize + TensorRtTilePad * 2) : validationHeight);
+        // 固定尺寸 ONNX 保留导出时的 profile，现有 RVE Engine 适配器负责补边和分块。
+        var onnx = IsOnnxModelFile(sourcePath);
+        var validationWidth = onnx ? 0 : inputWidth;
+        var validationHeight = onnx ? 0 : inputHeight;
+        using var probe = new TensorRtProbe(PythonExe, TensorRTValidatorScript, validationWidth, validationHeight);
         var env = probe.ReadReply(TimeSpan.FromSeconds(60), "TRT_ENV|").Split('|');
         if (env.Length != 4 || env.Skip(1).Any(string.IsNullOrWhiteSpace))
             throw new IOException("TensorRT 运行时信息不完整");
         var runtime = new TensorRtRuntime(env[1], env[2], env[3]);
-        var cachePath = BuildTensorRtCachePath(sourcePath, runtime!, inputWidth, inputHeight, tileSize, outputScale,
-            enginePrecision);
+        string fullHash;
+        using (var stream = File.OpenRead(sourcePath))
+            fullHash = Convert.ToHexString(SHA256.HashData(stream));
+        string CachePath(int w, int h) => BuildTensorRtCachePath(sourcePath, runtime, w, h, tileSize, outputScale,
+            enginePrecision, fullHash, onnx ? capability?.InputMultiple ?? 1 : 1);
+        // 相同窗口跨画幅复用。旧版把原片尺寸写入文件名，仍可直接验证和加载原缓存。
+        var cachePath = CachePath(inputWidth, inputHeight);
         var mutexName = "Local\\VideoEnhancer_TRT_" + Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(cachePath))).Substring(0, 24);
         using var buildMutex = new Mutex(false, mutexName);
@@ -6108,16 +5414,26 @@ internal static class Program
                 try { File.Delete(cachePath); } catch { }
             }
 
+            if (fullWidth != inputWidth || fullHeight != inputHeight)
+            {
+                var previous = CachePath(fullWidth, fullHeight);
+                if (File.Exists(previous) && probe.Validate(previous))
+                {
+                    EmitTensorRtProgress("超分 Engine", 100, "复用已验证缓存");
+                    return previous;
+                }
+            }
+
             probe.Dispose();
             Console.WriteLine("[TensorRT] 未命中可用缓存，开始自动构建 Engine；首次使用可能需要数分钟。");
-            Console.WriteLine("[TensorRT] GPU=" + runtime!.GpuName + "，TensorRT=" + runtime.TensorRtVersion +
+            Console.WriteLine("[TensorRT] GPU=" + runtime.GpuName + "，TensorRT=" + runtime.TensorRtVersion +
                 "，Torch-TensorRT=" + runtime.TorchTensorRtVersion +
                 "，输入=" + inputWidth + "x" + inputHeight + "，输出倍率=" +
                 (outputScale > 0 ? outputScale.ToString(CultureInfo.InvariantCulture) : "native") +
                 "，分块=" + tileSize);
             EmitTensorRtProgress("超分 Engine", 0, "准备构建");
             var builtPath = RunTensorRtConverter(
-                sourcePath, inputWidth, inputHeight, outputScale, tileSize, stopWatcher, enginePrecision);
+                sourcePath, inputWidth, inputHeight, outputScale, stopWatcher, enginePrecision);
             if (builtPath.Length == 0) return "";
 
             var partialPath = Path.Combine(TensorRTCacheDir,
@@ -6125,7 +5441,7 @@ internal static class Program
             try
             {
                 File.Copy(builtPath, partialPath, overwrite: true);
-                if (!ValidateTensorRTEngine(partialPath, printSuccess: false, inputWidth: validationWidth, inputHeight: validationHeight, tileSize: tileSize))
+                if (!ValidateTensorRTEngine(partialPath, printSuccess: false, inputWidth: validationWidth, inputHeight: validationHeight))
                 {
                     Console.Error.WriteLine("[错误] 自动构建完成，但 Engine 无法在当前 GPU 上反序列化，未写入缓存。");
                     return "";
@@ -6165,10 +5481,9 @@ internal static class Program
 
     private static string BuildTensorRtCachePath(
         string sourcePath, TensorRtRuntime runtime, int width, int height, int tileSize, int outputScale,
-        string precision)
+        string precision, string fullHash, int onnxMultiple)
     {
-        using var stream = File.OpenRead(sourcePath);
-        var sourceHash = Convert.ToHexString(SHA256.HashData(stream)).Substring(0, 12).ToLowerInvariant();
+        var sourceHash = fullHash[..12].ToLowerInvariant();
         var configuration = string.Join("|", new[]
         {
             runtime.GpuName, runtime.TensorRtVersion, runtime.TorchTensorRtVersion,
@@ -6178,9 +5493,11 @@ internal static class Program
             TensorRtTilePad.ToString(CultureInfo.InvariantCulture), outputScale.ToString(CultureInfo.InvariantCulture),
             sourceHash,
         });
-        if (IsOnnxModelFile(sourcePath) && ModelCapabilityCatalog.TryGet(sourcePath, ModelsDir, out var onnxCapability)
-            && onnxCapability.InputMultiple > 1)
-            configuration += "|input-multiple:" + onnxCapability.InputMultiple.ToString(CultureInfo.InvariantCulture);
+        // 只让旧版注意力缩放错误的 AniScale2 DITN 引擎失效，其余模型照常命中缓存。
+        if (fullHash == "783D332EE5049C5A60FEDD6F20573838751CCA9D3476B9DE55A061A7358B145A")
+            configuration += "|ditn-sdpa";
+        if (onnxMultiple > 1)
+            configuration += "|input-multiple:" + onnxMultiple.ToString(CultureInfo.InvariantCulture);
         var configurationHash = Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(configuration))).Substring(0, 20).ToLowerInvariant();
         // 完整配置进入指纹，不再把 GPU/运行时版本全部展开到文件名，避免 Windows MAX_PATH。
@@ -6216,7 +5533,7 @@ internal static class Program
 
     /// <summary>调用开发包自带转换器，并实时转发构建日志与停止请求。</summary>
     private static string RunTensorRtConverter(
-        string sourcePath, int inputWidth, int inputHeight, int outputScale, int tileSize, StopWatcher? stopWatcher,
+        string sourcePath, int inputWidth, int inputHeight, int outputScale, StopWatcher? stopWatcher,
         string precision)
     {
         var buildDir = Path.Combine(TensorRTCacheDir, ".build-" + Guid.NewGuid().ToString("N"));
@@ -6231,17 +5548,12 @@ internal static class Program
             start.ArgumentList.Add("--output-scale");
             start.ArgumentList.Add(outputScale.ToString(CultureInfo.InvariantCulture));
         }
-        start.ArgumentList.Add("--tile-size");
-        start.ArgumentList.Add(tileSize.ToString(CultureInfo.InvariantCulture));
-        start.ArgumentList.Add("--tile-pad");
-        start.ArgumentList.Add(TensorRtTilePad.ToString(CultureInfo.InvariantCulture));
         start.ArgumentList.Add("--precision");
         start.ArgumentList.Add(precision);
         start.ArgumentList.Add("--optimization-level");
         start.ArgumentList.Add(TensorRtOptimizationLevel.ToString(CultureInfo.InvariantCulture));
 
         using var process = new Process { StartInfo = start };
-        var job = CreateKillOnCloseJob();
         var cancelled = false;
         ConsoleCancelEventHandler cancelHandler = (_, e) => { e.Cancel = true; cancelled = true; };
         process.OutputDataReceived += (_, e) =>
@@ -6266,7 +5578,7 @@ internal static class Program
                 EmitTensorRtProgress("超分 Engine", 0, "启动转换器失败");
                 return "";
             }
-            if (job != IntPtr.Zero) AssignProcessToJobObject(job, process.Handle);
+            using var job = OwnProcessTree(process);
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
             while (!process.WaitForExit(250))
@@ -6304,7 +5616,6 @@ internal static class Program
         finally
         {
             Console.CancelKeyPress -= cancelHandler;
-            if (job != IntPtr.Zero) CloseHandle(job);
             if (!Directory.EnumerateFiles(buildDir, "*.engine", SearchOption.AllDirectories).Any())
             {
                 try { Directory.Delete(buildDir, recursive: true); } catch { }
@@ -6319,7 +5630,7 @@ internal static class Program
         return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool ValidateTensorRTEngine(string enginePath, bool printSuccess, int inputWidth = 0, int inputHeight = 0, int tileSize = 0)
+    private static bool ValidateTensorRTEngine(string enginePath, bool printSuccess, int inputWidth = 0, int inputHeight = 0)
     {
         if (!File.Exists(TensorRTValidatorScript))
         {
@@ -6330,9 +5641,9 @@ internal static class Program
         if (inputWidth > 0 && inputHeight > 0)
         {
             validatorArgs.Add("--width");
-            validatorArgs.Add((tileSize > 0 ? Math.Min(inputWidth, tileSize + TensorRtTilePad * 2) : inputWidth).ToString(CultureInfo.InvariantCulture));
+            validatorArgs.Add(inputWidth.ToString(CultureInfo.InvariantCulture));
             validatorArgs.Add("--height");
-            validatorArgs.Add((tileSize > 0 ? Math.Min(inputHeight, tileSize + TensorRtTilePad * 2) : inputHeight).ToString(CultureInfo.InvariantCulture));
+            validatorArgs.Add(inputHeight.ToString(CultureInfo.InvariantCulture));
         }
         var result = RunProcessCapture(PythonExe, validatorArgs.ToArray(), 120);
         var lines = (result.Output + "\n" + result.Error)
@@ -6413,20 +5724,21 @@ internal static class Program
         Report(sitePkgOk, "python 库", PythonSitePackages);
         ok &= sitePkgOk;
 
-        var models = DiscoverModelsForBackend(backend);
-        var modelDescription = string.IsNullOrWhiteSpace(backend)
-            ? "未找到支持的模型（NCNN .param/.bin、CUDA/TensorRT .pth/.engine、ONNX 或 FlashVSR）"
-            : "未找到 " + backend + " 后端可用模型";
-        Report(models.Count > 0, "模型库", ModelsDir,
-            models.Count > 0 ? models.Count + " 个可用模型（" + (backend ?? "自动") + "）" : modelDescription);
-        ok &= models.Count > 0;
-
-        var interpModels = DiscoverInterpModels("ncnn");
-        Report(true, "补帧模型库", FrameInterpolationDir,
-            interpModels.Count > 0 ? interpModels.Count + " 个可用补帧模型" : "未找到含 .param/.bin 的补帧模型（可忽略，仅超分可用）");
-
+        // 实际渲染按任务解析指定模型，纯补帧无需超分模型；完整盘点只用于 --check。
         if (verbose)
         {
+            var models = DiscoverModelsForBackend(backend);
+            var modelDescription = string.IsNullOrWhiteSpace(backend)
+                ? "未找到支持的模型（NCNN .param/.bin、CUDA/TensorRT .pth/.engine、ONNX 或 FlashVSR）"
+                : "未找到 " + backend + " 后端可用模型";
+            Report(models.Count > 0, "模型库", ModelsDir,
+                models.Count > 0 ? models.Count + " 个可用模型（" + (backend ?? "自动") + "）" : modelDescription);
+            ok &= models.Count > 0;
+
+            var interpModels = DiscoverInterpModels("ncnn");
+            Report(true, "补帧模型库", FrameInterpolationDir,
+                interpModels.Count > 0 ? interpModels.Count + " 个可用补帧模型" : "未找到含 .param/.bin 的补帧模型（可忽略，仅超分可用）");
+
             var osOk = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 17763)
                        && RuntimeInformation.OSArchitecture == Architecture.X64;
             Report(osOk, "Windows 运行环境",
@@ -6493,6 +5805,11 @@ internal static class Program
             Report(capabilities.RtxSdkFound, "NVIDIA RTX Video SDK", Path.GetDirectoryName(RtxVideoBackendExe)!);
             if (requireVsr || verbose) Report(capabilities.VsrAvailable, "RTX VSR", "NVIDIA RTX Video Super Resolution");
             if (requireHdr || verbose) Report(capabilities.TruehdrAvailable, "RTX Video HDR", "NVIDIA TrueHDR");
+            if (verbose)
+            {
+                foreach (var codec in new[] { "hevc", "av1" })
+                    Console.WriteLine($"[RTX Video] {codec} 直出选项：" + string.Join(",", GetSupportedRtxEncoderOptions(capabilities, codec)));
+            }
             if (verbose && capabilities.Messages.Length > 0)
                 Console.WriteLine("[RTX Video] " + string.Join("；", capabilities.Messages));
             Console.WriteLine("[环境检查] " + (ok ? "全部通过。" : "RTX Video 能力不满足当前任务。"));
@@ -6561,7 +5878,8 @@ internal static class Program
         (ok ? Console.Out : Console.Error).WriteLine(line);
     }
 
-    private static (bool Ok, string Output, string Error) RunProcessCapture(string fileName, string[] args, int timeoutSeconds)
+    private static (bool Ok, string Output, string Error) RunProcessCapture(
+        string fileName, string[] args, int timeoutSeconds, StopWatcher? stopWatcher = null)
     {
         try
         {
@@ -6589,18 +5907,18 @@ internal static class Program
             }
             var stdoutTask = p.StandardOutput.ReadToEndAsync();
             var stderrTask = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(timeoutSeconds * 1000))
+            // 按帧计数可能耗时数分钟。异步排空两个管道，等待期间响应队列停止。
+            var timeout = timeoutSeconds == Timeout.Infinite ? Timeout.Infinite : timeoutSeconds * 1000;
+            var started = Environment.TickCount64;
+            while (!p.WaitForExit(stopWatcher is null ? timeout : 200))
             {
-                try
-                {
-                    p.Kill(entireProcessTree: true);
-                }
-                catch
-                {
-                    // 忽略
-                }
+                var stopped = stopWatcher?.IsStopRequested() == true;
+                if (!stopped && (timeout == Timeout.Infinite || Environment.TickCount64 - started < timeout))
+                    continue;
+                try { p.Kill(entireProcessTree: true); }
+                catch (InvalidOperationException) when (p.HasExited) { }
                 p.WaitForExit();
-                return (false, stdoutTask.GetAwaiter().GetResult(), "超时（" + timeoutSeconds + " 秒）");
+                return (false, stdoutTask.GetAwaiter().GetResult(), stopped ? "已停止" : $"超时（{timeoutSeconds} 秒）");
             }
             var stdout = stdoutTask.GetAwaiter().GetResult();
             var stderr = stderrTask.GetAwaiter().GetResult();
@@ -6762,41 +6080,59 @@ internal static class Program
         public int Scale { get; init; }
         public int InputMultiple { get; init; } = 1;
         public string Source { get; init; } = "";
+        public string ContentSha256 { get; init; } = "";
         public string[] Backends { get; init; } = [];
     }
 
     private static int ListModelCatalog(bool json, string backend, bool interpolation)
     {
+        Dictionary<string, InterpolationCapability>? motionModels = null;
         var paths = interpolation
-            ? DiscoverInterpModels(backend)
+            ? DiscoverInterpModels(backend, out motionModels)
             : backend == "basicvsrpp" ? DiscoverBasicVsrPlusPlusModels()
             : backend == "flashvsr" ? DiscoverFlashVsrModels()
             : backend == "cuda" ? DiscoverUpscalePthModels()
-            : backend == "tensorrt" ? DiscoverTensorRTSelectableModels()
+            : backend == "tensorrt" ? DiscoverUpscalePthModels().Concat(DiscoverOnnxModels()).ToList()
             : backend == "onnx" ? DiscoverOnnxModels()
             : DiscoverModelFolders();
-        var userModels = UserModelCatalog.Load(ModelsDir);
-        var entries = new List<ModelListCatalogEntry>();
+        var userModels = UserModelCatalog.Load(ModelsDir).ToLookup(
+            item => UserModelCatalog.NormalizeRelativePath(item.RelativePath, ModelsDir), StringComparer.OrdinalIgnoreCase);
+        var pending = new List<(string Path, UserModelRecord? User, ModelCapability? BuiltIn)>();
         foreach (var path in paths)
         {
-            var id = interpolation ? InterpModelDisplayName(path) : UpscaleModelDisplayName(path, backend);
-            var user = userModels.FirstOrDefault(item =>
-                UserModelCatalog.NormalizeRelativePath(item.RelativePath, ModelsDir)
-                    .Equals(UserModelCatalog.NormalizeRelativePath(path, ModelsDir), StringComparison.OrdinalIgnoreCase));
             var normalizedPath = UserModelCatalog.NormalizeRelativePath(path, ModelsDir);
+            var user = userModels[normalizedPath].FirstOrDefault();
             if (user is null && normalizedPath.StartsWith("User/", StringComparison.OrdinalIgnoreCase))
                 continue;
             if (user is not null && !string.IsNullOrWhiteSpace(backend)
                 && !user.Backends.Contains(backend, StringComparer.OrdinalIgnoreCase))
                 continue;
             ModelCapability? builtIn = null;
-            if (user is null && ModelCapabilityCatalog.TryGet(path, ModelsDir, out var capability)) builtIn = capability;
-            var inspected = !interpolation && builtIn is null ? InspectModelCached(path) : null;
+            if (!interpolation && user is null)
+                ModelCapabilityCatalog.TryGetBuiltIn(normalizedPath, ModelsDir, out builtIn);
+            pending.Add((path, user, builtIn));
+        }
+        var inspections = interpolation ? null : ModelInspectionCache.GetMany(
+            pending.Where(item => item.BuiltIn is null).Select(item => (item.Path, item.User)),
+            new ModelImportManager(ModelsDir, PythonExe, UpscaleInspectorScript, InterpolationInspectorScript));
+        var entries = new List<ModelListCatalogEntry>(pending.Count);
+        foreach (var (path, user, builtIn) in pending)
+        {
+            var id = interpolation ? InterpModelDisplayName(path) : UpscaleModelDisplayName(path, backend);
+            // 补帧权重已经批量识别，不再执行超分预检。
+            InterpolationCapability? motion = null;
+            motionModels?.TryGetValue(path, out motion);
+            var inspected = inspections?.GetValueOrDefault(path);
+            if (!interpolation && backend == "tensorrt" && builtIn is null && user is null &&
+                inspected is null) continue;
             var ncnnSignature = !interpolation ? NcnnModelSignatures.Get(path) : null;
-            var architecture = inspected?.Architecture ?? ncnnSignature?.Architecture ?? user?.Architecture ?? builtIn?.Architecture ?? InferArchitecture(id, interpolation);
+            var architecture = inspected?.Architecture ?? ncnnSignature?.Architecture ?? user?.Architecture
+                ?? motion?.BaseArchitecture.ToUpperInvariant() ?? builtIn?.Architecture ?? InferArchitecture(id, interpolation);
             var purpose = user?.Purpose ?? (interpolation ? "Interpolation" : "SR");
-            var scale = inspected?.Scale ?? user?.Scale ?? builtIn?.Scale ?? (int.TryParse(DetectScale(path), out var detected) ? detected : 0);
-            var backends = user?.Backends ?? builtIn?.Backends ?? inspected?.Backends ?? [backend];
+            var scale = interpolation ? 1 : inspected?.Scale ?? user?.Scale ?? builtIn?.Scale
+                ?? (int.TryParse(DetectScale(path), out var detected) ? detected : 0);
+            string[] backends = user?.Backends ?? builtIn?.Backends ?? inspected?.Backends
+                ?? (motion is { Cuda: true, TensorRT: true } ? ["cuda", "tensorrt"] : [backend]);
             if (!backends.Contains(backend, StringComparer.OrdinalIgnoreCase)) continue;
             entries.Add(new ModelListCatalogEntry
             {
@@ -6809,8 +6145,9 @@ internal static class Program
                 InferenceScales = builtIn?.InferenceScales ?? (backends.Contains("flashvsr") ? [2, 4] : []),
                 Purpose = purpose,
                 Scale = scale,
-                InputMultiple = Math.Max(1, user?.InputMultiple ?? builtIn?.InputMultiple ?? inspected?.InputMultiple ?? 1),
+                InputMultiple = builtIn?.InputMultiple ?? ModelCapabilityCatalog.InputAlignment(user, inspected),
                 Source = user is not null ? "user" : builtIn is not null ? "builtin" : "discovered",
+                ContentSha256 = inspected?.Sha256 ?? "",
                 Backends = backends,
             });
         }
@@ -6841,6 +6178,7 @@ internal static class Program
             foreach (var value in item.InferenceScales) writer.WriteNumberValue(value);
             writer.WriteEndArray();
             writer.WriteString("source", item.Source);
+            if (item.ContentSha256.Length != 0) writer.WriteString("contentSha256", item.ContentSha256);
             writer.WriteStartArray("backends");
             foreach (var value in item.Backends) writer.WriteStringValue(value);
             writer.WriteEndArray();
@@ -6895,17 +6233,11 @@ internal static class Program
         {
             return new List<string>();
         }
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pattern in new[] { "*.pth", "*.pt", "*.pkl", "*.ckpt", "*.safetensors" })
-        {
-            foreach (var f in Directory.GetFiles(ModelsDir, pattern, SearchOption.AllDirectories)
-                         .Where(p => !IsInInterpolationDirectory(p)
-                             && !IsInFlashVsrDirectory(p) && !IsInBasicVsrPlusPlusDirectory(p)))
-            {
-                set.Add(f);
-            }
-        }
-        return set.OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return Directory.EnumerateFiles(ModelsDir, "*", SearchOption.AllDirectories)
+            .Where(path => Path.GetExtension(path).ToLowerInvariant() is ".pth" or ".pt" or ".pkl" or ".ckpt" or ".safetensors")
+            .Where(path => !IsInInterpolationDirectory(path) && !IsInFlashVsrDirectory(path) && !IsInBasicVsrPlusPlusDirectory(path))
+            .OrderBy(path => path, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
     }
 
     private static List<string> DiscoverTensorRTEngineModels()
@@ -6950,7 +6282,7 @@ internal static class Program
         if (!Directory.Exists(ModelsDir)) return new List<string>();
         return Directory.GetDirectories(ModelsDir, "*", SearchOption.AllDirectories)
             .Prepend(ModelsDir)
-            .Where(IsFlashVsrModelDirectory)
+            .Where(ModelImportManager.IsFlashVsrPackage)
             .OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
@@ -6959,7 +6291,7 @@ internal static class Program
     {
         if (!Directory.Exists(ModelsDir)) return new List<string>();
         var optimizedDirectories = Directory.GetDirectories(ModelsDir, "*", SearchOption.AllDirectories)
-            .Where(IsBasicVsrPlusPlusModelDirectory)
+            .Where(ModelImportManager.IsBasicVsrPlusPlusPackage)
             .ToList();
         var officialWeights = Directory.GetFiles(ModelsDir, "*.pth", SearchOption.AllDirectories)
             .Where(IsInBasicVsrPlusPlusDirectory)
@@ -7019,7 +6351,7 @@ internal static class Program
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
         return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase)
-            || HasModelPackageAncestor(path, IsBasicVsrPlusPlusModelDirectory);
+            || HasModelPackageAncestor(path, ModelImportManager.IsBasicVsrPlusPlusPackage);
     }
 
     private static bool IsInFlashVsrDirectory(string path)
@@ -7028,7 +6360,7 @@ internal static class Program
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
         return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase)
-            || HasModelPackageAncestor(path, IsFlashVsrModelDirectory);
+            || HasModelPackageAncestor(path, ModelImportManager.IsFlashVsrPackage);
     }
 
     private static bool HasModelPackageAncestor(string path, Func<string, bool> predicate)

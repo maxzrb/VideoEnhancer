@@ -79,7 +79,7 @@ HDR 映射三个页面，不再保留工作台总览或处理程序占位页。�
    「放大模型」使用 LakeUI 原生二级菜单，调用 `--list-model-catalog` 获取结构化能力，
    按“架构大类 → 具体模型”显示；配置仍保存稳定的 models 相对路径。
 3. 「补帧开关」（BooleanSwitch）——打开时启用 RIFE、GIMM-VFI 或 GMFSS 补帧，可与超分组合；
-   选择 BasicVSR++ 且视频超分开启时，补帧开关仍可操作，打开补帧会自动关闭冲突的视频超分。
+   使用 BasicVSR++ 时，开启补帧或视频超分会先询问是否关闭已开启的另一项。取消后保留原设置。
    「补帧模型」同样使用结构化二级菜单，按 RIFE、GMFSS、GIMM 等架构分组；
    「补帧倍率」下拉框（2/3/4/8 倍）直接保存并作为 `-interp-factor` 传给 videoenhancer.exe，不再弹出手动帧率提示。
 
@@ -127,10 +127,12 @@ HDR 映射三个页面，不再保留工作台总览或处理程序占位页。�
 
 ### 模型导入
 
+- 点击「实测模型来源」，按用途打开模型发布页。选择 StarSample V2、Adore 或 Fallin 时下载 FP32 ONNX 版，AnimeSharpV4 选择 safetensors。FlashVSR 1.1 的四份权重放到同一个文件夹，再用「选择模型文件夹」导入。
 - 支持选择或拖入 PTH、PT、PKL、CKPT、safetensors、ONNX、NCNN param/bin 文件夹，以及 ZIP、7Z、TAR 等压缩包。
 - 导入前在临时区预检架构、用途、倍率、通道、输入尺寸要求、精度和后端能力，并按 SHA-256 去重；失败文件不会进入正式模型列表。
-- 通过后事务安装到 `models\User\Upscale`、`Interpolation` 或 `Restoration`，并写入 `models\User\model-catalog.json`。普通 1x 修复模型暂不混入超分下拉栏。
-- 工作台只显示与当前后端匹配的用户模型；用户模型和内置模型使用同一套 LakeUI 二级架构菜单。
+- 通过后事务安装到 `models\User\Upscale`、`Interpolation` 或 `Restoration`，并写入 `models\User\model-catalog.json`。1× 修复模型可在支持的后端中选择，默认保持原尺寸。
+- 工作台按后端和模型架构分组。悬停在已实测的模型上可以查看画面特点。改名后的导入文件按内容匹配介绍。
+- 处理图片、视频和分段任务时，插件从 ONNX 图识别输入限制。Adore 和 Fallin 至少需要 40×40 像素，宽高对齐到 4 的倍数。StarSample V2 HQ 对齐到 16 的倍数。插件自动补边并裁回目标尺寸，旧清单可以直接使用。
 - 已导入模型以 LakeUI 列表展示；双击模型会展开两列能力编辑器，可修正架构、用途、倍率、输入尺寸倍数与后端。文件路径、格式和 SHA-256 保持只读，修正后立即刷新工作台下拉列表。
 - 选中用户模型后按 `Delete`，或在模型行上单击右键选择「删除用户模型」；确认后会同时删除 `models\User` 中的安装文件/目录、能力清单记录，并刷新工作台模型菜单。
 

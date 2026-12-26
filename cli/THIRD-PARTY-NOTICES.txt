@@ -62,6 +62,12 @@ REAL-Video-Enhancer / Python 集成
 上游许可：AGPL-3.0；本项目 Python RVE 集成脚本：AGPL-3.0-only。
 源码位于本仓库 cli/embedded-tools/ 和 cli/Program.cs 中的 RVE Python 修补片段；
 这些 Python 内容按 AGPL-3.0-only 提供。全文及源码说明：licenses/RVE/。
+FlowFormer.py 参照 FlowFormer-Official 与 timm Twins-SVT 改写，采用 Apache-2.0。
+Twins: Copyright (c) 2021 Meituan. Written by Xinjie Li, Xiangxiang Chu.
+FlashVSR 1.1 的时序投影适配参考 OpenImagingLab/FlashVSR（Apache-2.0）。
+来源和修改说明见 licenses/RVE/SOURCE.txt，全文见 licenses/RVE/Apache-2.0.txt。
+GMFSS-Fortuna 的推理适配参考 98mxr/GMFSS_Fortuna（MIT，Copyright (c) 2023 98mxr）。
+原许可全文见 licenses/RVE/GMFSS-MIT.txt，适配代码采用 AGPL-3.0-only。
 独立 Python 后端、推理运行库及模型按需另行下载，不由本体安装器/ZIP 提供。
 FFmpeg、RTX/NVIDIA SDK 和各权重许可需按独立组件实际分发版本履行；
 本声明不将模型权重或可选运行库重新许可为 MIT。

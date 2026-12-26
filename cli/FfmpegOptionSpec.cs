@@ -13,6 +13,10 @@ internal readonly record struct FfmpegOptionSpec(
 {
     internal bool IsVideoScoped => StreamType == "v";
 
+    // 插件固定将处理后的视频作为输出第 0 路，排除音频、字幕和其他视频流。
+    internal bool AppliesToFirstVideo =>
+        StreamType is "" or "v" && StreamIndex is "" or "0";
+
     internal static bool TryParse(string token, out FfmpegOptionSpec spec)
     {
         spec = default;

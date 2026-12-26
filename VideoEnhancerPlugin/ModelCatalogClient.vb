@@ -1,151 +1,95 @@
 Imports System
 Imports System.Collections.Generic
-Imports System.Linq
 Imports System.Diagnostics
+Imports System.Linq
 Imports System.Text
 Imports System.Text.Json
+Imports System.Threading
+Imports System.Threading.Tasks
 
 Namespace videoenhancer
     Friend NotInheritable Class ModelCatalogClient
-        Private Shared Function ReadCatalogOutput(child As Process, timeoutMs As Integer) As String
-            ' 必须先并行排空管道，再等待退出，否则大量诊断输出会阻塞目录加载。
-            Dim output = child.StandardOutput.ReadToEndAsync()
-            Dim errors = child.StandardError.ReadToEndAsync()
-            If Not child.WaitForExit(timeoutMs) Then
-                child.Kill(True)
-                Throw New TimeoutException("模型目录查询超时")
-            End If
-            Dim stderr = errors.GetAwaiter().GetResult()
-            Dim stdout = output.GetAwaiter().GetResult()
-            If child.ExitCode <> 0 Then Throw New InvalidOperationException(PluginPanel.LastNonEmptyLine(stderr))
-            Return stdout
-        End Function
+        Private Shared ReadOnly JsonOptions As New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True}
 
-        Friend Shared Function RunListModels(exePath As String, ParamArray extraArgs As String()) As List(Of String)
-            Dim models As New List(Of String)
-            Try
-                Dim psi As New ProcessStartInfo With {
-                    .FileName = exePath,
-                    .UseShellExecute = False,
-                    .RedirectStandardOutput = True,
-                    .RedirectStandardError = True,
-                    .CreateNoWindow = True,
-                    .StandardOutputEncoding = Encoding.UTF8
-                }
-                PortableRuntime.ConfigureProcess(psi)
-                psi.ArgumentList.Add("--json")
-                For Each a In extraArgs
-                    If Not String.IsNullOrWhiteSpace(a) Then
-                        psi.ArgumentList.Add(a)
-                    End If
-                Next
-                Using p = Process.Start(psi)
-                    If p Is Nothing Then
-                        Return models
-                    End If
-                    Dim stdout = ReadCatalogOutput(p, 60000)
-                    Dim firstLine = stdout.Split(Convert.ToChar(10)).FirstOrDefault(Function(l) l.Trim().StartsWith("["c))
-                    If Not String.IsNullOrWhiteSpace(firstLine) Then
-                        Try
-                            Dim parsed = JsonSerializer.Deserialize(Of List(Of String))(firstLine.Trim())
-                            If parsed IsNot Nothing Then
-                                For Each modelName In parsed
-                                    If Not String.IsNullOrWhiteSpace(modelName) Then
-                                        models.Add(modelName.Trim())
-                                    End If
-                                Next
-                                Return models.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-                            End If
-                        Catch
-                            models.Clear()
-                        End Try
-                    End If
-                    If models.Count = 0 Then
-                        For Each line As String In stdout.Split(Convert.ToChar(10))
-                            Dim trimmed = line.Trim()
-                            If trimmed = "" OrElse trimmed.StartsWith("("c) OrElse trimmed.Contains("：") Then
-                                Continue For
-                            End If
-                            Dim modelName = trimmed
-                            Dim paren = trimmed.IndexOf("  (", StringComparison.Ordinal)
-                            If paren > 0 Then
-                                modelName = trimmed.Substring(0, paren).Trim()
-                            End If
-                            If modelName.Length > 0 AndAlso Not modelName.Contains(" "c) Then
-                                models.Add(modelName)
-                            End If
-                        Next
-                    End If
-                End Using
-            Catch
-            End Try
-            Return models.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-        End Function
-
-        Friend Shared Function RunModelCatalog(exePath As String, ParamArray extraArgs As String()) As List(Of ModelCatalogItem)
-            Dim models As New List(Of ModelCatalogItem)()
-            Try
-                Dim psi As New ProcessStartInfo With {
-                    .FileName = exePath,
-                    .UseShellExecute = False,
-                    .RedirectStandardOutput = True,
-                    .RedirectStandardError = True,
-                    .CreateNoWindow = True,
-                    .StandardOutputEncoding = Encoding.UTF8,
-                    .StandardErrorEncoding = Encoding.UTF8
-                }
-                PortableRuntime.ConfigureProcess(psi)
-                psi.ArgumentList.Add("--json")
-                For Each argument In extraArgs
-                    If Not String.IsNullOrWhiteSpace(argument) Then psi.ArgumentList.Add(argument)
-                Next
-                Using child = Diagnostics.Process.Start(psi)
-                    If child Is Nothing Then Return models
-                    Dim stdout = ReadCatalogOutput(child, 180000)
-                    Dim jsonLine = stdout.Replace(Convert.ToChar(13).ToString(), "").
-                        Split(New Char() {Convert.ToChar(10)}, StringSplitOptions.RemoveEmptyEntries).
-                        LastOrDefault(Function(line) line.Trim().StartsWith("["c))
-                    If String.IsNullOrWhiteSpace(jsonLine) Then Return models
-                    Dim parsed = JsonSerializer.Deserialize(Of List(Of ModelCatalogItem))(jsonLine.Trim(),
-                        New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True})
-                    If parsed IsNot Nothing Then
-                        models.AddRange(parsed.Where(Function(item) item IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(item.Id)))
-                    End If
-                End Using
-            Catch
-                models.Clear()
-            End Try
-            Return models.GroupBy(Function(item) item.Id, StringComparer.OrdinalIgnoreCase).
-                Select(Function(group) group.First()).ToList()
-        End Function
-
-        Friend Shared Function RunUserModelList(exePath As String) As List(Of UserModelItem)
-            Dim models As New List(Of UserModelItem)()
+        ' 查询跟随面板取消。导入、保存和删除会同时改动清单与文件，让 CLI 完成写入或回滚。
+        Friend Shared Async Function RunAsync(exePath As String, arguments As String(),
+                                              Optional lifetime As PanelProcessLifetime = Nothing,
+                                              Optional cancellation As CancellationToken = Nothing,
+                                              Optional timeoutMs As Integer = Timeout.Infinite) As Task(Of (Output As String, Errors As String, Code As Integer))
             Dim psi As New ProcessStartInfo With {
-                .FileName = exePath,
-                .UseShellExecute = False,
-                .RedirectStandardOutput = True,
-                .RedirectStandardError = True,
-                .CreateNoWindow = True,
-                .StandardOutputEncoding = Encoding.UTF8,
-                .StandardErrorEncoding = Encoding.UTF8
+                .FileName = exePath, .UseShellExecute = False, .CreateNoWindow = True,
+                .RedirectStandardOutput = True, .RedirectStandardError = True,
+                .StandardOutputEncoding = Encoding.UTF8, .StandardErrorEncoding = Encoding.UTF8
             }
             PortableRuntime.ConfigureProcess(psi)
             psi.ArgumentList.Add("--json")
-            psi.ArgumentList.Add("--list-user-models")
-            Using child = Diagnostics.Process.Start(psi)
-                If child Is Nothing Then Throw New InvalidOperationException("无法启动用户模型清单进程")
-                Dim stdout = ReadCatalogOutput(child, 30000)
-                Dim jsonLine = stdout.Replace(Convert.ToChar(13).ToString(), "").
-                    Split(New Char() {Convert.ToChar(10)}, StringSplitOptions.RemoveEmptyEntries).
-                    LastOrDefault(Function(line) line.Trim().StartsWith("["c))
-                If String.IsNullOrWhiteSpace(jsonLine) Then Return models
-                Dim parsed = JsonSerializer.Deserialize(Of List(Of UserModelItem))(jsonLine.Trim(),
-                    New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True})
-                If parsed IsNot Nothing Then models.AddRange(parsed.Where(Function(item) item IsNot Nothing))
+            For Each argument In arguments
+                psi.ArgumentList.Add(argument)
+            Next
+            Using child As New Process With {.StartInfo = psi}
+                Await Task.Run(Sub()
+                                   If lifetime IsNot Nothing Then
+                                       lifetime.Start(child)
+                                   ElseIf Not child.Start() Then
+                                       Throw New InvalidOperationException("无法启动模型管理进程")
+                                   End If
+                               End Sub, cancellation).ConfigureAwait(False)
+                ' 大量诊断信息会写满管道。两个流并行读，超时覆盖进程和管道的整个等待过程。
+                Dim output = child.StandardOutput.ReadToEndAsync()
+                Dim errors = child.StandardError.ReadToEndAsync()
+                Try
+                    Await Task.WhenAll(child.WaitForExitAsync(), output, errors).
+                        WaitAsync(TimeSpan.FromMilliseconds(timeoutMs), cancellation).ConfigureAwait(False)
+                Catch ex As Exception When TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is TimeoutException
+                    Try
+                        child.Kill(entireProcessTree:=True)
+                    Catch exited As InvalidOperationException
+                        ' 面板关闭时，进程可能已经随作业对象退出。
+                    End Try
+                    cancellation.ThrowIfCancellationRequested()
+                    Throw New TimeoutException("模型目录查询超时", ex)
+                End Try
+                Return (Await output, Await errors, child.ExitCode)
             End Using
-            Return models
         End Function
 
+        Friend Shared Async Function CheckedOutputAsync(exePath As String, arguments As String(),
+                                                        Optional lifetime As PanelProcessLifetime = Nothing,
+                                                        Optional cancellation As CancellationToken = Nothing,
+                                                        Optional timeoutMs As Integer = Timeout.Infinite) As Task(Of String)
+            Dim response = Await RunAsync(exePath, arguments, lifetime, cancellation, timeoutMs).ConfigureAwait(False)
+            If response.Code <> 0 Then
+                Dim detail = If(String.IsNullOrWhiteSpace(response.Errors), response.Output, response.Errors)
+                Throw New InvalidOperationException(PluginPanel.LastNonEmptyLine(detail))
+            End If
+            Return response.Output
+        End Function
+
+        ' 目录由 CLI 以单行 JSON 返回。空数组和读取失败含义不同。
+        Private Shared Async Function QueryAsync(Of T As Class)(exePath As String, arguments As String(),
+                                                                lifetime As PanelProcessLifetime, cancellation As CancellationToken,
+                                                                timeoutMs As Integer) As Task(Of List(Of T))
+            Dim output = Await CheckedOutputAsync(exePath, arguments, lifetime, cancellation, timeoutMs).ConfigureAwait(False)
+            Return ParseItems(Of T)(output)
+        End Function
+
+        Friend Shared Function ParseItems(Of T As Class)(output As String) As List(Of T)
+            Dim line = output.Split(Convert.ToChar(10)).LastOrDefault(Function(value) value.TrimStart().StartsWith("["c))
+            If line Is Nothing Then Throw New JsonException("模型管理进程缺少 JSON 数组")
+            Return JsonSerializer.Deserialize(Of List(Of T))(line, JsonOptions).Where(Function(item) item IsNot Nothing).ToList()
+        End Function
+
+        Friend Shared Async Function RunModelCatalogAsync(exePath As String, backend As String, interpolation As Boolean,
+                                                         lifetime As PanelProcessLifetime, cancellation As CancellationToken) As Task(Of List(Of ModelCatalogItem))
+            Dim args = {If(interpolation, "--list-interp-model-catalog", "--list-model-catalog"),
+                        If(interpolation, "-interp-backend", "-backend"), backend}
+            Dim items = Await QueryAsync(Of ModelCatalogItem)(exePath, args, lifetime, cancellation, 180000).ConfigureAwait(False)
+            Return items.Where(Function(item) Not String.IsNullOrWhiteSpace(item.Id)).
+                DistinctBy(Function(item) item.Id, StringComparer.OrdinalIgnoreCase).ToList()
+        End Function
+
+        Friend Shared Function RunUserModelListAsync(exePath As String, lifetime As PanelProcessLifetime) As Task(Of List(Of UserModelItem))
+            Return QueryAsync(Of UserModelItem)(exePath, {"--list-user-models"}, lifetime, CancellationToken.None, 30000)
+        End Function
     End Class
 End Namespace

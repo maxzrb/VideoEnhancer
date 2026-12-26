@@ -14,17 +14,23 @@ def to_uint16(image):
     if image.dtype == np.uint16:
         return np.ascontiguousarray(image)
     if image.dtype == np.uint8:
-        return image.astype(np.uint16) * 257
-    return np.ascontiguousarray(np.rint(np.clip(image.astype(np.float32), 0, 1) * 65535).astype(np.uint16))
+        return np.multiply(image, 257, dtype=np.uint16, order="C")
+    # 先按模型原有的通道布局计算，量化时再交织成 RGB，避免跨通道反复读写。
+    work = np.clip(image, 0, 1, dtype=np.float32, order="K")
+    work *= 65535
+    np.rint(work, out=work)
+    return work.astype(np.uint16, order="C")
 
 
 def to_uint8_compat(image):
-    """仅供旧 NCNN RIFE 字节接口使用；其他处理链不得调用。"""
+    """只用于转场检测的预览与旧 NCNN RIFE 字节接口。"""
     image = np.asarray(image)
     if image.dtype == np.uint8:
         return np.ascontiguousarray(image)
     if image.dtype == np.uint16:
-        return np.ascontiguousarray(np.rint(image.astype(np.float32) / 257.0).astype(np.uint8))
+        import cv2
+        # 无符号输入无需整帧浮点中间量。257 为奇数，不会出现恰好半个码值的舍入歧义。
+        return cv2.convertScaleAbs(image, alpha=1 / 257).reshape(image.shape)
     return np.ascontiguousarray(
         np.rint(np.clip(image.astype(np.float32), 0, 1) * 255).astype(np.uint8)
     )

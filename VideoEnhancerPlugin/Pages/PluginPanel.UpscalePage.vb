@@ -9,6 +9,7 @@ Imports System.Text
 Imports System.Text.Json
 Imports System.Text.RegularExpressions
 Imports System.Reflection
+Imports System.Threading
 Imports System.Threading.Tasks
 Imports System.Windows.Forms
 Imports LakeUI
@@ -22,10 +23,8 @@ Namespace videoenhancer
         Private Const WorkbenchFieldTop As Integer = LakeParameterFormStandard.FieldTop
         Private Const WorkbenchColumnGap As Integer = LakeParameterFormStandard.ColumnGap
         Private Const WorkbenchEditorWidth As Integer = LakeParameterFormStandard.EditorWidth
-        Private _environmentCheckCompleted As Boolean = False
-        Private ReadOnly _environmentCheckSync As New Object()
-        Private _environmentCheckCancellation As System.Threading.CancellationTokenSource
-        Private _environmentCheckTask As Task
+        Private _environmentCheckCancellation As CancellationTokenSource
+        Private _environmentCheckTask As Task = Task.CompletedTask
         Private ReadOnly _switchMaster As New LakeUI.BooleanSwitch()
         Private ReadOnly _lblMaster As New HtmlColorLabel()
         Private ReadOnly _cmbModel As New WheelLockedComboBox()
@@ -86,17 +85,15 @@ Namespace videoenhancer
         Private _syncingRtxHdrFastMode As Boolean = False
         Private _syncingRtxHdrParameters As Boolean = False
         Private _modelsLoaded As Boolean = False
-        Private _loadingModels As Boolean = False
+        Private _upscaleQuery As System.Threading.CancellationTokenSource
         Private _interpModelsLoaded As Boolean = False
-        Private _loadingInterpModels As Boolean = False
+        Private _interpQuery As System.Threading.CancellationTokenSource
         Private _syncingModelSelection As Boolean = False
         Private _syncingInterpModelSelection As Boolean = False
-        Private _showModelMenuAfterLoad As Boolean = False
-        Private _showInterpMenuAfterLoad As Boolean = False
+        Private _pendingModelMenu As ModernComboBox
         Private ReadOnly _modelCatalog As New List(Of ModelCatalogItem)()
         Private ReadOnly _interpModelCatalog As New List(Of ModelCatalogItem)()
         Private _modelMenu As ModernContextMenu
-        Private _interpModelMenu As ModernContextMenu
         Private _modelMenuToolTipController As ModelMenuToolTipController
 
         Public Function TryEnable(exePath As String, Optional silent As Boolean = False) As Boolean
@@ -129,7 +126,9 @@ Namespace videoenhancer
         End Function
 
         Public Sub Disable()
-            StopEnvironmentCheck(2000)
+            _upscaleQuery?.Cancel()
+            _interpQuery?.Cancel()
+            CancelEnvironmentCheck()
             Try
                 QueueHook.Uninstall()
                 HostSettings.ClearPluginProcessOverride(_config.ExePath)
@@ -189,7 +188,7 @@ Namespace videoenhancer
                 Return
             End If
             _config.UpscaleEnabled = _switchUpscale.Checked
-            ' 开启超分：CUDA 模式下放大模型列表切换为 models 下的 .pth 模型（空列表时自动回退 ncnn）
+            ' 开启需要权重的后端时，刷新可用模型。
             If _switchUpscale.Checked AndAlso (_config.Backend = "cuda" OrElse _config.Backend = "tensorrt" OrElse _config.Backend = "onnx" OrElse _config.Backend = "flashvsr") Then
                 RefreshUpscaleModels()
             End If
@@ -229,10 +228,6 @@ Namespace videoenhancer
             UpdateProcessOrderState()
             UpdateAdvancedControlState()
             UpdateHookState()
-            If _config.InterpEnabled AndAlso
-               String.Equals(_config.InterpBackend, "ncnn", StringComparison.OrdinalIgnoreCase) Then
-                ShowStatus("NCNN 补帧为8bit兼容模式；需要保留高位深时请选择 CUDA 或 TensorRT", True)
-            End If
         End Sub
 
         Private Sub OnRtxHdrSwitchChanged(sender As Object, e As EventArgs)
@@ -369,16 +364,13 @@ Namespace videoenhancer
                 ShowModelMenu(_cmbModel, _modelCatalog, False)
                 Return
             End If
-            _showModelMenuAfterLoad = True
-            StartModelLoad()
+            _pendingModelMenu = _cmbModel
+            StartModelLoad(False)
         End Sub
 
         ''' <summary>下拉框点击兜底：空列表时 ModernComboBox 不触发 DropDownOpened，用 Click 补一次加载。</summary>
         Private Sub OnModelComboClicked(sender As Object, e As EventArgs)
-            If _modelsLoaded OrElse _cmbModel.Items.Count > 0 Then
-                Return
-            End If
-            StartModelLoad()
+            If Not _modelsLoaded AndAlso _cmbModel.Items.Count = 0 Then OnModelDropDownOpened(sender, e)
         End Sub
 
         Private Sub OnInterpDropDownOpened(sender As Object, e As EventArgs)
@@ -387,112 +379,78 @@ Namespace videoenhancer
                 ShowModelMenu(_cmbInterp, _interpModelCatalog, True)
                 Return
             End If
-            _showInterpMenuAfterLoad = True
-            StartInterpModelLoad()
+            _pendingModelMenu = _cmbInterp
+            StartModelLoad(True)
         End Sub
 
         Private Sub OnInterpComboClicked(sender As Object, e As EventArgs)
-            If _interpModelsLoaded OrElse _cmbInterp.Items.Count > 0 Then
-                Return
-            End If
-            StartInterpModelLoad()
+            If Not _interpModelsLoaded AndAlso _cmbInterp.Items.Count = 0 Then OnInterpDropDownOpened(sender, e)
         End Sub
 
         ''' <summary>重新读取模型列表（启用 / 下拉重试共用）。</summary>
         Public Sub RefreshModels()
-            _modelsLoaded = False
-            _interpModelsLoaded = False
-            StartModelLoad()
-            StartInterpModelLoad()
+            RefreshUpscaleModels()
+            InvalidateSegmentModels()
+            RefreshInterpModels()
         End Sub
 
-        Private Sub StartModelLoad()
-            If _loadingModels Then
-                Return
-            End If
-            If Not File.Exists(_config.ExePath) Then
-                ShowStatus("请先启用并指定 videoenhancer.exe", True)
-                Return
-            End If
-            _loadingModels = True
-            _cmbModel.WaterText = "正在读取模型列表…"
-            Dim exePath = _config.ExePath
-            Dim backend = If(String.IsNullOrWhiteSpace(_config.Backend), "ncnn", _config.Backend)
-            Task.Run(Sub()
-                         Dim catalog = ModelCatalogClient.RunModelCatalog(exePath, "--list-model-catalog", "-backend", backend)
-                         Dim models As List(Of String) = Nothing
-                         If catalog.Count = 0 Then
-                             models = ModelCatalogClient.RunListModels(exePath, "--search-models", "-backend", backend)
-                         End If
-                         Try
-                             If Me.IsHandleCreated Then
-                                 Me.BeginInvoke(New Action(Sub()
-                                                               If catalog.Count > 0 Then
-                                                                   ApplyModelCatalog(catalog, False)
-                                                               Else
-                                                                   ApplyModelList(If(models, New List(Of String)()))
-                                                               End If
-                                                               _loadingModels = False
-                                                           End Sub))
-                             Else
-                                 If catalog.Count > 0 Then
-                                     ApplyModelCatalog(catalog, False)
-                                 Else
-                                     ApplyModelList(If(models, New List(Of String)()))
-                                 End If
-                                 _loadingModels = False
-                             End If
-                         Catch
-                             _loadingModels = False
-                         End Try
-                     End Sub)
-        End Sub
+        Private Function CatalogBackend(interpolation As Boolean) As String
+            Dim backend = If(interpolation, _config.InterpBackend, _config.Backend)
+            Return If(String.IsNullOrWhiteSpace(backend), If(interpolation, "cuda", "ncnn"), backend)
+        End Function
 
-        Private Sub StartInterpModelLoad()
-            If _loadingInterpModels Then
-                Return
-            End If
-            If Not File.Exists(_config.ExePath) Then
-                Return
-            End If
-            _loadingInterpModels = True
-            _cmbInterp.WaterText = "正在读取补帧模型…"
+        ' 同一轮点击共用查询。切换后端、安装或移除模型时，旧结果不能再修改选择。
+        Private Async Sub StartModelLoad(interpolation As Boolean, Optional refresh As Boolean = False)
+            If IsDisposed OrElse Disposing Then Return
+            Dim previous = If(interpolation, _interpQuery, _upscaleQuery)
+            If previous IsNot Nothing AndAlso Not refresh Then Return
+            previous?.Cancel()
             Dim exePath = _config.ExePath
-            Dim backend = If(String.IsNullOrWhiteSpace(_config.InterpBackend), "cuda", _config.InterpBackend)
-            Task.Run(Sub()
-                         Dim catalog = ModelCatalogClient.RunModelCatalog(exePath, "--list-interp-model-catalog", "-interp-backend", backend)
-                         Dim models As List(Of String) = Nothing
-                         If catalog.Count = 0 Then
-                             models = ModelCatalogClient.RunListModels(exePath, "--list-interp-models", "-interp-backend", backend)
-                         End If
-                         Try
-                             If Me.IsHandleCreated Then
-                                 Me.BeginInvoke(New Action(Sub()
-                                                               _loadingInterpModels = False
-                                                               If catalog.Count > 0 Then
-                                                                   ApplyModelCatalog(catalog, True)
-                                                               Else
-                                                                   ApplyInterpModelList(If(models, New List(Of String)()))
-                                                               End If
-                                                           End Sub))
-                             Else
-                                 _loadingInterpModels = False
-                                 If catalog.Count > 0 Then
-                                     ApplyModelCatalog(catalog, True)
-                                 Else
-                                     ApplyInterpModelList(If(models, New List(Of String)()))
-                                 End If
-                             End If
-                         Catch
-                             _loadingInterpModels = False
-                         End Try
-                     End Sub)
+            Dim backend = CatalogBackend(interpolation)
+            Dim combo = If(interpolation, _cmbInterp, _cmbModel)
+            If refresh Then
+                If _pendingModelMenu Is combo Then _pendingModelMenu = Nothing
+                CloseModelMenu()
+            End If
+            If interpolation Then
+                _interpModelsLoaded = False
+                _interpModelCatalog.Clear()
+            Else
+                _modelsLoaded = False
+                _modelCatalog.Clear()
+            End If
+            combo.Items.Clear()
+            If Not interpolation AndAlso backend = "rtxvsr" Then Return
+            If Not File.Exists(exePath) Then
+                If Not interpolation Then ShowStatus("请先启用并指定 videoenhancer.exe", True)
+                Return
+            End If
+            Dim label = If(interpolation, "补帧", "超分")
+            combo.WaterText = "正在读取" & label & "模型…"
+            Using request As New System.Threading.CancellationTokenSource()
+                If interpolation Then _interpQuery = request Else _upscaleQuery = request
+                Try
+                    Dim catalog = Await ModelCatalogClient.RunModelCatalogAsync(
+                        exePath, backend, interpolation, _panelProcessLifetime, request.Token)
+                    If request.IsCancellationRequested OrElse IsDisposed OrElse Disposing OrElse
+                        backend <> CatalogBackend(interpolation) OrElse exePath <> _config.ExePath Then Return
+                    ApplyModelCatalog(catalog, interpolation)
+                Catch ex As Exception When request.IsCancellationRequested OrElse IsDisposed OrElse Disposing
+                    ' 切换或退出时取消旧查询，不改变新请求的提示。
+                Catch ex As Exception
+                    combo.WaterText = label & "模型读取失败"
+                    ShowStatus(combo.WaterText & "：" & ex.Message, True)
+                Finally
+                    If _interpQuery Is request Then _interpQuery = Nothing
+                    If _upscaleQuery Is request Then _upscaleQuery = Nothing
+                End Try
+            End Using
         End Sub
 
         Private Sub ApplyModelCatalog(catalog As List(Of ModelCatalogItem), interpolation As Boolean)
             Dim targetCatalog = If(interpolation, _interpModelCatalog, _modelCatalog)
             targetCatalog.Clear()
-            targetCatalog.AddRange(catalog.Where(Function(item) item IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(item.Id)))
+            targetCatalog.AddRange(catalog)
             Dim configured = If(interpolation, _config.InterpModel, _config.Model)
             Dim selected = targetCatalog.FirstOrDefault(
                 Function(item) String.Equals(item.Id, configured, StringComparison.OrdinalIgnoreCase))
@@ -501,31 +459,32 @@ Namespace videoenhancer
             If selected IsNot Nothing Then
                 SetCatalogSelection(selected, interpolation, saveConfig:=Not matchedConfigured)
             End If
+            Dim combo = If(interpolation, _cmbInterp, _cmbModel)
+            Dim showMenu = _pendingModelMenu Is combo
+            If showMenu Then _pendingModelMenu = Nothing
             If interpolation Then
                 _interpModelsLoaded = targetCatalog.Count > 0
-                _cmbInterp.WaterText = If(targetCatalog.Count > 0, "选择补帧模型…", "未找到补帧模型")
-                If _showInterpMenuAfterLoad AndAlso targetCatalog.Count > 0 Then
-                    _showInterpMenuAfterLoad = False
-                    BeginInvoke(New Action(Sub() ShowModelMenu(_cmbInterp, _interpModelCatalog, True)))
-                End If
             Else
                 _modelsLoaded = targetCatalog.Count > 0
-                _cmbModel.WaterText = If(targetCatalog.Count > 0, "选择放大模型…", "未找到放大模型")
-                If _showModelMenuAfterLoad AndAlso targetCatalog.Count > 0 Then
-                    _showModelMenuAfterLoad = False
-                    BeginInvoke(New Action(Sub() ShowModelMenu(_cmbModel, _modelCatalog, False)))
-                End If
+            End If
+            combo.WaterText = If(targetCatalog.Count > 0, "选择", "未找到") & If(interpolation, "补帧", "放大") & "模型"
+            If showMenu AndAlso selected IsNot Nothing AndAlso IsHandleCreated Then
+                BeginInvoke(New Action(Sub()
+                    If Not IsDisposed AndAlso combo.Visible AndAlso targetCatalog.Contains(selected) Then
+                        ShowModelMenu(combo, targetCatalog, interpolation)
+                    End If
+                End Sub))
             End If
             If targetCatalog.Count > 0 Then
                 ShowStatus("已读取 " & targetCatalog.Count.ToString() & " 个" & If(interpolation, "补帧", "超分") & "模型，已按架构分组", False)
             End If
         End Sub
 
-        ''' <summary>插件固定使用 LakeUI 5.501 的渲染事务和透明布局呈现。</summary>
+        ''' <summary>宿主需要 LakeUI 5.602 起提供的渲染事务与透明布局。</summary>
         Private Shared Function LakeUiScrollTransactionsAvailable() As Boolean
             Try
                 Dim version = GetType(ModernPanel).Assembly.GetName().Version
-                Return version IsNot Nothing AndAlso version.Major = 5 AndAlso version.Minor >= 501
+                Return version IsNot Nothing AndAlso version.Major = 5 AndAlso version.Minor >= 602
             Catch
                 Return False
             End Try
@@ -550,7 +509,7 @@ Namespace videoenhancer
                 .ForeColor = UiDanger,
                 .TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft,
                 .Text = "<font color=#EB5D5D><b>无法加载视频超分插件</b></font><br/>" &
-                        "<font color=#C0C0C0>需要升级 3FUI/LakeUI 5.501 或更新的 5.x 版本后才能继续使用。</font>"
+                        "<font color=#C0C0C0>需要升级 3FUI/LakeUI 5.602 或更新的 5.x 版本后才能继续使用。</font>"
             }
             ModernPanel1.Controls.Add(message)
             Controls.Add(ModernPanel1)
@@ -571,70 +530,99 @@ Namespace videoenhancer
             menu.IconSize = If(reserveIconColumn, 24, 0)
             menu.ItemPadding = New Padding(12, 0, 12, 0)
             menu.MenuPadding = New Padding(4)
-            menu.SubMenuHorizontalOffset = 2
+            menu.SubMenuHorizontalOffset = 0
         End Sub
 
-        ''' <summary>按锚点下方的实际可用空间压缩根菜单，避免 LakeUI 因菜单过高而翻到屏幕顶端。</summary>
-        Private Shared Sub FitModelMenuBelowAnchor(menu As ModernContextMenu, anchor As Control)
-            If menu Is Nothing OrElse anchor Is Nothing OrElse menu.Items.Count = 0 Then Return
-            Dim popupPoint = anchor.PointToScreen(New Point(0, anchor.Height + 2))
-            Dim workingArea = Screen.FromPoint(popupPoint).WorkingArea
-            Dim dpiScale = Math.Max(1.0R, CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(anchor)))
-            Dim availableLogicalHeight = Math.Max(0.0R,
-                (workingArea.Bottom - popupPoint.Y - 12) / dpiScale)
-            Dim fixedLogicalHeight = menu.MenuPadding.Vertical + 4
-            Dim fittingItemHeight = CInt(Math.Floor(
-                (availableLogicalHeight - fixedLogicalHeight) / menu.Items.Count))
-            menu.ItemHeight = Math.Max(22, Math.Min(menu.ItemHeight, fittingItemHeight))
+        Private Const MinimumMenuItemHeight As Integer = 22
+
+        Private Shared Function MenuRowSpace(menu As ModernContextMenu, available As Integer, scale As Double) As Integer
+            Dim frame = menu.MenuPadding.Vertical + menu.BorderSize * 2
+            ' 内边距和两条边框各自按像素取整。
+            Return Math.Max(0, available - CInt(Math.Ceiling(frame * scale)) - 2)
+        End Function
+
+        Private Shared Sub ShowGroupedMenu(menu As ModernContextMenu, anchor As Control)
+            Dim origin As New Point(0, anchor.Height + 2)
+            Dim point = anchor.PointToScreen(origin)
+            Dim area = Screen.FromControl(anchor).WorkingArea
+            Dim scale = CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(anchor))
+            ' 根菜单尽量放在控件下方。子菜单可以利用整个工作区，不沿用根菜单下方的剩余高度。
+            FitMenuHeight(menu, area.Bottom - point.Y, scale)
+            For Each item In menu.Items
+                If item.SubMenu IsNot Nothing Then FitMenuHeight(item.SubMenu, area.Height, scale)
+            Next
+            menu.Show(anchor, origin)
+            ModelMenuPlacement.Attach(menu)
         End Sub
 
-        Private Sub CloseModelMenuToolTip()
+        Private Shared Sub FitMenuHeight(menu As ModernContextMenu, available As Integer, scale As Double)
+            If menu.Items.Count = 0 Then Return
+            Dim pixelsPerRow = MenuRowSpace(menu, available, scale) \ menu.Items.Count
+            Dim height = CInt(Math.Floor(pixelsPerRow / scale))
+            menu.ItemHeight = Math.Max(MinimumMenuItemHeight, Math.Min(menu.ItemHeight, height))
+        End Sub
+
+        Private Sub CloseModelMenu()
+            Dim menu = _modelMenu
+            _modelMenu = Nothing
             Dim controller = _modelMenuToolTipController
             _modelMenuToolTipController = Nothing
-            If controller IsNot Nothing Then controller.Close()
+            controller?.Close()
+            menu?.Close()
         End Sub
 
         Private Sub ShowModelMenu(anchor As ModernComboBox, catalog As List(Of ModelCatalogItem), interpolation As Boolean)
             If catalog.Count = 0 OrElse anchor.IsDisposed Then Return
-            CloseModelMenuToolTip()
+            CloseModelMenu()
+            _pendingModelMenu = Nothing
             Dim root As New ModernContextMenu()
             ConfigureModelMenu(root, reserveIconColumn:=False)
             Dim tooltipEntries As New Dictionary(Of ModernContextMenu.ModernMenuItem, String)()
+            ' 在最小可读行高下仍超过工作区时拆成同级分组，避免底部模型无法点击。
+            Dim scale = CDbl(LakeUI.D3D_D2DInterop.GetCurrentDpiScale(anchor))
+            Dim available = MenuRowSpace(root, Screen.FromControl(anchor).WorkingArea.Height, scale)
+            Dim capacity = Math.Max(1, available \ CInt(Math.Ceiling(MinimumMenuItemHeight * scale)))
             For Each group In catalog.GroupBy(Function(item) If(String.IsNullOrWhiteSpace(item.ArchitectureGroup), If(String.IsNullOrWhiteSpace(item.Architecture), "其他模型", item.Architecture), item.ArchitectureGroup)).
                     OrderBy(Function(item) item.Key, StringComparer.CurrentCultureIgnoreCase)
-                Dim submenu As New ModernContextMenu()
-                ConfigureModelMenu(submenu, reserveIconColumn:=True)
-                For Each entry In group.OrderBy(Function(item) item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                    Dim selectedEntry = entry
-                    Dim suffix = If(entry.Scale > 0 AndAlso Not interpolation AndAlso Not entry.DisplayName.EndsWith("2/3/4x", StringComparison.Ordinal), "  · " & entry.Scale.ToString() & "x", "")
-                    If String.Equals(entry.Source, "user", StringComparison.OrdinalIgnoreCase) Then suffix &= "  [用户]"
-                    Dim child As New ModernContextMenu.ModernMenuItem(entry.DisplayName & suffix) With {
-                        .Checked = String.Equals(entry.Id, If(interpolation, _config.InterpModel, _config.Model), StringComparison.OrdinalIgnoreCase),
-                        .CloseOnClick = True
-                    }
-                    AddHandler child.Click, Sub(sender, e) SetCatalogSelection(selectedEntry, interpolation, saveConfig:=True)
-                    tooltipEntries(child) = ModelDescriptionProvider.ModelTooltipText(selectedEntry, interpolation)
-                    submenu.Items.Add(child)
+                Dim pages = group.OrderBy(Function(item) item.DisplayName, StringComparer.CurrentCultureIgnoreCase).
+                    Chunk(capacity).ToArray()
+                For pageIndex = 0 To pages.Length - 1
+                    Dim submenu As New ModernContextMenu()
+                    ConfigureModelMenu(submenu, reserveIconColumn:=True)
+                    For Each entry In pages(pageIndex)
+                        Dim selectedEntry = entry
+                        Dim suffix = If(entry.Scale > 0 AndAlso Not interpolation AndAlso Not entry.DisplayName.EndsWith("2/3/4x", StringComparison.Ordinal), "  · " & entry.Scale.ToString() & "x", "")
+                        If String.Equals(entry.Source, "user", StringComparison.OrdinalIgnoreCase) Then suffix &= "  [用户]"
+                        Dim child As New ModernContextMenu.ModernMenuItem(entry.DisplayName & suffix) With {
+                            .Checked = String.Equals(entry.Id, If(interpolation, _config.InterpModel, _config.Model), StringComparison.OrdinalIgnoreCase),
+                            .CloseOnClick = True
+                        }
+                        AddHandler child.Click,
+                            Sub(sender, e)
+                                If Not IsDisposed AndAlso catalog.Contains(selectedEntry) Then
+                                    SetCatalogSelection(selectedEntry, interpolation, saveConfig:=True)
+                                End If
+                            End Sub
+                        tooltipEntries(child) = ModelDescriptionProvider.ModelTooltipText(selectedEntry, interpolation)
+                        submenu.Items.Add(child)
+                    Next
+                    Dim title = If(pages.Length = 1, group.Key, $"{group.Key}  {pageIndex + 1}/{pages.Length}")
+                    root.Items.Add(New ModernContextMenu.ModernMenuItem(title) With {.SubMenu = submenu, .CloseOnClick = False})
                 Next
-                root.Items.Add(New ModernContextMenu.ModernMenuItem(group.Key) With {.SubMenu = submenu, .CloseOnClick = False})
             Next
-            FitModelMenuBelowAnchor(root, anchor)
-            If interpolation Then
-                _interpModelMenu = root
-            Else
-                _modelMenu = root
-            End If
+            _modelMenu = root
             Dim tooltipController = New ModelMenuToolTipController(root, tooltipEntries)
             _modelMenuToolTipController = tooltipController
             AddHandler root.MenuClosed,
                 Sub(sender As Object, e As EventArgs)
-                    If Object.ReferenceEquals(_modelMenuToolTipController, tooltipController) Then
+                    If _modelMenu Is root Then
+                        _modelMenu = Nothing
                         _modelMenuToolTipController = Nothing
                     End If
                     tooltipController.Close()
                 End Sub
             tooltipController.Start()
-            root.Show(anchor, New Point(0, DirectCast(anchor, Control).Height + 2))
+            ShowGroupedMenu(root, anchor)
         End Sub
 
         Private Sub SetCatalogSelection(entry As ModelCatalogItem, interpolation As Boolean, saveConfig As Boolean)
@@ -657,132 +645,6 @@ Namespace videoenhancer
                 End If
             End If
             SyncOutputScaleControls()
-        End Sub
-
-        Private Sub ApplyModelList(models As List(Of String))
-            ' CLI 版本不一致或旧进程缓存时，从候选 models 目录补扫 TensorRT PTH/Engine。
-            If models.Count = 0 AndAlso String.Equals(_config.Backend, "tensorrt", StringComparison.OrdinalIgnoreCase) Then
-                Try
-                    Dim dirs = New List(Of String) From {
-                        Path.Combine(PluginConfig.ApplicationRoot, "models")
-                    }
-                    For Each modelDir In dirs.Distinct(StringComparer.OrdinalIgnoreCase)
-                        If Not Directory.Exists(modelDir) Then Continue For
-                        For Each pattern In New String() {"*.engine", "*.pth", "*.pt", "*.pkl"}
-                            For Each p In Directory.GetFiles(modelDir, pattern, SearchOption.AllDirectories)
-                                Dim relative = Path.GetRelativePath(modelDir, p).Replace(Convert.ToChar(92), "/"c)
-                                If relative.StartsWith("Frame-Interpolation/", StringComparison.OrdinalIgnoreCase) OrElse
-                                   relative.StartsWith("RIFE/", StringComparison.OrdinalIgnoreCase) Then Continue For
-                                If relative.StartsWith("Engine-Cache/", StringComparison.OrdinalIgnoreCase) OrElse
-                                   relative.StartsWith("TensorRT-Cache/", StringComparison.OrdinalIgnoreCase) OrElse
-                                   relative.StartsWith("TensorRT-Personalized/", StringComparison.OrdinalIgnoreCase) Then Continue For
-                                Dim n = Path.ChangeExtension(relative, Nothing)
-                                If Not String.IsNullOrWhiteSpace(n) AndAlso Not models.Contains(n, StringComparer.OrdinalIgnoreCase) Then models.Add(n)
-                            Next
-                        Next
-                    Next
-                Catch
-                End Try
-            End If
-            _cmbModel.Items.Clear()
-            _modelCatalog.Clear()
-            For Each modelId In models
-                _modelCatalog.Add(New ModelCatalogItem With {
-                    .Id = modelId,
-                    .DisplayName = Path.GetFileName(modelId.Replace("/"c, Convert.ToChar(92))),
-                    .Architecture = ModelDescriptionProvider.FallbackArchitecture(modelId),
-                    .Purpose = "SR",
-                    .Source = "discovered"
-                })
-            Next
-            If models.Count > 0 Then
-                _cmbModel.Items.AddRange(models)
-                _modelsLoaded = True
-                Dim selected As String = Nothing
-                If Not String.IsNullOrEmpty(_config.Model) Then
-                    selected = models.FirstOrDefault(Function(m) String.Equals(m, _config.Model, StringComparison.OrdinalIgnoreCase))
-                End If
-                If selected IsNot Nothing Then
-                    _cmbModel.SelectedIndex = Math.Max(0, models.IndexOf(selected))
-                Else
-                    _cmbModel.SelectedIndex = 0
-                End If
-                Dim modeText = If(_config.Backend = "basicvsrpp",
-                    "（BasicVSR++，官方 .pth 或 config.py/chkpts.pth 优化目录）",
-                    If(_config.Backend = "tensorrt",
-                    "（TensorRT，PTH/ONNX 首次使用自动构建 Engine）",
-                    If(_config.Backend = "onnx",
-                    "（ONNX Runtime，models 下的 .onnx 文件）",
-                    If(_config.Backend = "flashvsr",
-                    "（FlashVSR，连续视频帧专用模型目录）",
-                    If(_config.Backend = "cuda",
-                    "（CUDA，models 下的 .pth/.pt/.pkl/.ckpt/.safetensors 文件）",
-                    "（models 目录，.param/.bin 文件夹）")))))
-                ShowStatus($"已从 videoenhancer.exe 读取 {models.Count} 个可用模型 " & modeText, False)
-            Else
-                If Not _environmentCheckCompleted Then
-                    _cmbModel.WaterText = "正在读取模型列表…"
-                    ShowStatus("正在检查环境并读取模型列表…", False)
-                    Return
-                End If
-                If (_config.Backend = "cuda" OrElse _config.Backend = "tensorrt" OrElse _config.Backend = "onnx" OrElse _config.Backend = "flashvsr" OrElse _config.Backend = "basicvsrpp") AndAlso _config.UpscaleEnabled Then
-                    Dim missingExt = If(_config.Backend = "basicvsrpp", "BasicVSR++ .pth 或优化目录", If(_config.Backend = "flashvsr", "FlashVSR 完整模型目录", If(_config.Backend = "tensorrt", "PTH/ONNX 源模型", If(_config.Backend = "onnx", ".onnx", ".pth"))))
-                    _cmbModel.WaterText = "未找到 " & missingExt & " 放大模型"
-                    ShowStatus("未找到 " & missingExt & " 放大模型，请确认 models 目录", True)
-                    ' 保留用户选择的 TensorRT，不因一次扫描失败自动改回 NCNN。
-                    _loadingModels = False
-                Else
-                    _cmbModel.WaterText = "未找到可用模型"
-                    ShowStatus("未在 models 目录找到含 .param/.bin 的模型", True)
-                End If
-            End If
-        End Sub
-
-        Private Sub ApplyInterpModelList(models As List(Of String))
-            _cmbInterp.Items.Clear()
-            _interpModelCatalog.Clear()
-            For Each modelId In models
-                _interpModelCatalog.Add(New ModelCatalogItem With {
-                    .Id = modelId,
-                    .DisplayName = Path.GetFileName(modelId.Replace("/"c, Convert.ToChar(92))),
-                    .Architecture = ModelDescriptionProvider.FallbackArchitecture(modelId),
-                    .Purpose = "Interpolation",
-                    .Scale = 1,
-                    .Source = "discovered"
-                })
-            Next
-            If models.Count > 0 Then
-                _cmbInterp.Items.AddRange(models)
-                _interpModelsLoaded = True
-                Dim selected As String = Nothing
-                If Not String.IsNullOrEmpty(_config.InterpModel) Then
-                    selected = models.FirstOrDefault(Function(m) String.Equals(m, _config.InterpModel, StringComparison.OrdinalIgnoreCase))
-                End If
-                If selected IsNot Nothing Then
-                    _cmbInterp.SelectedIndex = Math.Max(0, models.IndexOf(selected))
-                Else
-                    _cmbInterp.SelectedIndex = 0
-                End If
-                Dim modeText = If(_config.InterpBackend = "tensorrt",
-                    "（TensorRT，RIFE 权重首次使用自动构建 Engine）",
-                    If(_config.InterpBackend = "cuda",
-                    "（CUDA/PyTorch，Frame-Interpolation）",
-                    "（NCNN，Frame-Interpolation 下的模型目录）"))
-                ShowStatus($"已读取 {models.Count} 个补帧模型 " & modeText, False)
-            Else
-                If Not _environmentCheckCompleted Then
-                    _cmbInterp.WaterText = "正在读取补帧模型…"
-                    ShowStatus("正在检查环境并读取补帧模型…", False)
-                    Return
-                End If
-                If _config.InterpBackend = "cuda" OrElse _config.InterpBackend = "tensorrt" Then
-                    _cmbInterp.WaterText = "未找到兼容的补帧模型"
-                    ShowStatus("未在 models" & Convert.ToChar(92) & "Frame-Interpolation 找到与 " & If(_config.InterpBackend = "tensorrt", "TensorRT", "CUDA/PyTorch") & " 兼容的补帧模型", _config.InterpEnabled)
-                Else
-                    _cmbInterp.WaterText = "未找到补帧模型"
-                    ShowStatus("未在 models" & Convert.ToChar(92) & "Frame-Interpolation 找到含 .param/.bin 的补帧模型；旧 models" & Convert.ToChar(92) & "RIFE 仍可读取", True)
-                End If
-            End If
         End Sub
 
         Private Sub OnModelSelected(sender As Object, e As EventArgs)
@@ -815,10 +677,10 @@ Namespace videoenhancer
                 _syncingInterpBackend = True
                 SyncInterpBackendCombo()
                 _syncingInterpBackend = False
-                UpdateAdvancedControlState()
                 ShowStatus("该补帧模型仅支持 CUDA/PyTorch，已自动切换后端", False)
             End If
             _config.InterpModel = selectedModel
+            UpdateAdvancedControlState()
             _config.Save()
         End Sub
 
@@ -848,6 +710,7 @@ Namespace videoenhancer
                 End If
                 closesInterp = True
             End If
+            CancelEnvironmentCheck()
             _config.Backend = backend
             If closesInterp Then
                 _config.InterpEnabled = False
@@ -856,9 +719,7 @@ Namespace videoenhancer
             End If
             _config.Save()
             SyncInterpSwitchFromConfig()
-            ' 切换后端后重新读取两个模型列表（CUDA 需要 .pth 模型；活动模式无 .pth 时由 Apply*List 自动回退）
-            If backend <> "rtxvsr" Then RefreshUpscaleModels()
-            RefreshInterpModels()
+            RefreshUpscaleModels()
             UpdateModeStateLabels()
             UpdateProcessOrderState()
             UpdateAdvancedControlState()
@@ -957,143 +818,96 @@ Namespace videoenhancer
 
         ''' <summary>按当前推理后端重新读取补帧模型列表（cuda → .pth，ncnn → 文件夹）。</summary>
         Private Sub RefreshInterpModels()
-            _interpModelsLoaded = False
-            StartInterpModelLoad()
+            StartModelLoad(True, refresh:=True)
         End Sub
 
         ''' <summary>按当前推理后端重新读取放大模型列表（cuda → models 下 .pth，ncnn → 文件夹）。</summary>
         Private Sub RefreshUpscaleModels()
-            _modelsLoaded = False
-            StartModelLoad()
+            StartModelLoad(False, refresh:=True)
         End Sub
 
         ' ────────────────────────── 环境检查 ──────────────────────────
 
-        Private Sub RunEnvironmentCheck(exePath As String)
-            StopEnvironmentCheck(0)
-            _environmentCheckCompleted = False
-            ShowStatus("正在检查运行环境…", False)
-            Dim cancellation As New System.Threading.CancellationTokenSource()
-            SyncLock _environmentCheckSync
-                _environmentCheckCancellation = cancellation
-            End SyncLock
-            Dim checkTask = Task.Run(Sub()
-                         Try
-                             cancellation.Token.ThrowIfCancellationRequested()
-                             Dim psi As New ProcessStartInfo With {
-                                 .FileName = exePath,
-                                 .UseShellExecute = False,
-                                 .RedirectStandardOutput = True,
-                                 .RedirectStandardError = True,
-                                 .CreateNoWindow = True,
-                                 .StandardOutputEncoding = Encoding.UTF8,
-                                 .StandardErrorEncoding = Encoding.UTF8
-                             }
-                             PortableRuntime.ConfigureProcess(psi)
-                             psi.ArgumentList.Add("--check")
-                             psi.ArgumentList.Add("-backend")
-                             psi.ArgumentList.Add(_config.Backend)
-                             Using p = Process.Start(psi)
-                                 If p Is Nothing Then
-                                     Return
-                                 End If
-                                 Using cancellation.Token.Register(
-                                     Sub()
-                                         Try
-                                             If Not p.HasExited Then p.Kill(entireProcessTree:=True)
-                                         Catch
-                                         End Try
-                                     End Sub)
-                                     Dim stdoutTask = p.StandardOutput.ReadToEndAsync()
-                                     Dim stderrTask = p.StandardError.ReadToEndAsync()
-                                     Dim exited = p.WaitForExit(120000)
-                                     If Not exited Then
-                                         Try
-                                             p.Kill(entireProcessTree:=True)
-                                             p.WaitForExit()
-                                         Catch
-                                         End Try
-                                         cancellation.Token.ThrowIfCancellationRequested()
-                                         ShowStatus("环境检查耗时较长，模型列表仍在加载…", False)
-                                         Return
-                                     End If
-                                     cancellation.Token.ThrowIfCancellationRequested()
-                                     Dim stdout = stdoutTask.GetAwaiter().GetResult()
-                                     Dim stderr = stderrTask.GetAwaiter().GetResult()
-                                     Dim lines = (stdout & Environment.NewLine & stderr).Split(
-                                         {Convert.ToChar(13), Convert.ToChar(10)}, StringSplitOptions.RemoveEmptyEntries)
-                                     Dim ok = p.ExitCode = 0
-                                     ' --check 的最终汇总行也会提到“[缺失]”，不能把它本身当作缺失项。
-                                     ' 模型库、补帧库和设备专用 TensorRT Engine 属于可选运行资源，不阻断插件启动。
-                                     Dim missingLines = lines.Where(Function(l) l.TrimStart().StartsWith("[缺失]", StringComparison.Ordinal)).ToList()
-                                     Dim infrastructureMissing = missingLines.FirstOrDefault(
-                                         Function(l)
-                                             Dim normalized = l.Trim().ToLowerInvariant()
-                                             Return Not normalized.Contains("模型库") AndAlso
-                                                 Not normalized.Contains("补帧模型库") AndAlso
-                                                 Not normalized.Contains("tensorrt engine") AndAlso
-                                                 Not normalized.Contains("gpu") AndAlso
-                                                 Not normalized.Contains("cuda")
-                                         End Function)
-                                     Dim text As String
-                                     Dim isError As Boolean
-                                     If ok Then
-                                         text = "环境检测通过：基础组件与模型库就绪"
-                                         isError = False
-                                     ElseIf Not String.IsNullOrWhiteSpace(infrastructureMissing) Then
-                                         text = "环境检测未通过：" & infrastructureMissing.Trim()
-                                         isError = True
-                                     Else
-                                         ' 启动时模型目录可能仍由宿主/下载器准备中；这不是基础环境故障。
-                                         text = "基础环境已就绪，模型列表仍在加载…"
-                                         isError = False
-                                     End If
-                                     Try
-                                         Me.BeginInvoke(New Action(Sub() ShowStatus(text, isError)))
-                                     Catch
-                                     End Try
-                                 End Using
-                              End Using
-                          Catch ex As OperationCanceledException
-                          Catch
-                          End Try
-                          SyncLock _environmentCheckSync
-                              If Object.ReferenceEquals(_environmentCheckCancellation, cancellation) Then
-                                  _environmentCheckCancellation = Nothing
-                                  _environmentCheckTask = Nothing
-                                  _environmentCheckCompleted = True
-                              End If
-                          End SyncLock
-                          cancellation.Dispose()
-                       End Sub)
-            SyncLock _environmentCheckSync
-                If Object.ReferenceEquals(_environmentCheckCancellation, cancellation) Then
-                    _environmentCheckTask = checkTask
-                End If
-            End SyncLock
+        Private Async Sub RunEnvironmentCheck(exePath As String)
+            CancelEnvironmentCheck()
+            Dim previous = _environmentCheckTask
+            Dim backend = _config.Backend
+            Using request As New CancellationTokenSource()
+                _environmentCheckCancellation = request
+                If _uiReady Then SetStatus("正在检查运行环境…", False)
+                Try
+                    ' 旧自检退出后才启动下一次，更新器只需等待当前任务。
+                    Dim pending = Task.Run(Async Function()
+                                               Await previous
+                                               Return Await CheckEnvironmentAsync(exePath, backend, request.Token)
+                                           End Function)
+                    _environmentCheckTask = pending
+                    Dim result = Await pending
+                    If Not request.IsCancellationRequested AndAlso Not IsDisposed AndAlso Not Disposing AndAlso
+                        _uiReady AndAlso backend = _config.Backend Then SetStatus(result.Message, result.HasError)
+                Finally
+                    If _environmentCheckCancellation Is request Then _environmentCheckCancellation = Nothing
+                End Try
+            End Using
         End Sub
 
-        ''' <summary>只停止插件自身的启动自检；真实视频任务仍由后端更新器单独拦截。</summary>
-        Private Function StopEnvironmentCheck(timeoutMilliseconds As Integer) As Boolean
-            Dim cancellation As System.Threading.CancellationTokenSource
-            Dim checkTask As Task
-            SyncLock _environmentCheckSync
-                cancellation = _environmentCheckCancellation
-                checkTask = _environmentCheckTask
-            End SyncLock
-            If cancellation Is Nothing Then Return True
-
+        Private Shared Async Function CheckEnvironmentAsync(exePath As String, backend As String, cancellation As CancellationToken) As Task(Of (Message As String, HasError As Boolean))
             Try
-                cancellation.Cancel()
-            Catch ex As ObjectDisposedException
-                Return True
+                cancellation.ThrowIfCancellationRequested()
+                Dim psi As New ProcessStartInfo With {
+                    .FileName = exePath, .UseShellExecute = False, .CreateNoWindow = True,
+                    .RedirectStandardOutput = True, .RedirectStandardError = True,
+                    .StandardOutputEncoding = Encoding.UTF8, .StandardErrorEncoding = Encoding.UTF8
+                }
+                PortableRuntime.ConfigureProcess(psi)
+                psi.ArgumentList.Add("--check")
+                psi.ArgumentList.Add("-backend")
+                psi.ArgumentList.Add(backend)
+                ' 自检可启动 Python 和 FFmpeg。单独的作业对象让停用、切换或更新只终止这棵进程树。
+                Using lifetime As New PanelProcessLifetime(), child As New Process With {.StartInfo = psi},
+                      deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation)
+                    lifetime.Start(child)
+                    deadline.CancelAfter(TimeSpan.FromMinutes(2))
+                    Using registration = deadline.Token.Register(AddressOf lifetime.Dispose)
+                        Dim stdout = child.StandardOutput.ReadToEndAsync()
+                        Dim stderr = child.StandardError.ReadToEndAsync()
+                        Await Task.WhenAll(child.WaitForExitAsync(), stdout, stderr)
+                        If deadline.IsCancellationRequested Then Return ("环境检查超时", True)
+                        If child.ExitCode = 0 Then Return ("环境检测通过：基础组件与模型库就绪", False)
+                        Dim output = (Await stdout) & Environment.NewLine & (Await stderr)
+                        ' 只按 CLI 的项目名称排除可选模型，路径和依赖报错中也可能含 CUDA 或 GPU。
+                        Dim missing = output.Split(Convert.ToChar(10)).Select(Function(line) line.Trim()).
+                            Where(Function(line) line.StartsWith("[缺失] ", StringComparison.Ordinal)).ToArray()
+                        For Each line In missing
+                            If Not line.StartsWith("[缺失] 模型库 : ", StringComparison.Ordinal) AndAlso
+                                Not line.StartsWith("[缺失] 补帧模型库 : ", StringComparison.Ordinal) Then
+                                Return ("环境检测未通过：" & line, True)
+                            End If
+                        Next
+                        If missing.Length > 0 Then Return ("基础环境已就绪，请在模型下载页安装模型", False)
+                        Return ("环境检测未通过：" & LastNonEmptyLine(output), True)
+                    End Using
+                End Using
+            Catch ex As OperationCanceledException When cancellation.IsCancellationRequested
+                Return ("", False)
+            Catch ex As Exception
+                Return ("环境检测未通过：" & ex.Message, True)
             End Try
-            If checkTask Is Nothing OrElse checkTask.IsCompleted Then Return True
-            If timeoutMilliseconds <= 0 Then Return False
+        End Function
+
+        Private Sub CancelEnvironmentCheck()
+            _environmentCheckCancellation?.Cancel()
+        End Sub
+
+        ' 更新前异步等到旧进程释放文件。普通停用和关闭面板只发出取消。
+        Private Async Function StopEnvironmentCheckAsync() As Task(Of Boolean)
+            Dim pending = _environmentCheckTask
+            CancelEnvironmentCheck()
             Try
-                Return checkTask.Wait(timeoutMilliseconds)
-            Catch ex As AggregateException
-                Return ex.InnerExceptions.All(Function(inner) TypeOf inner Is OperationCanceledException)
+                Await pending.WaitAsync(TimeSpan.FromSeconds(10))
+                Return pending Is _environmentCheckTask
+            Catch ex As TimeoutException
+                Return False
             End Try
         End Function
 
@@ -1332,8 +1146,8 @@ Namespace videoenhancer
             UpdateAdvancedControlState()
             Dim backendText = If(backend = "tensorrt",
                 "TensorRT（RIFE 权重自动构建 Engine）",
-                If(backend = "cuda", "CUDA（PyTorch 权重）", "NCNN（Vulkan，8bit兼容）"))
-            ShowStatus("补帧后端：" & backendText, backend = "ncnn")
+                If(backend = "cuda", "CUDA（PyTorch 权重）", "NCNN（内置模型使用 FP32）"))
+            ShowStatus("补帧后端：" & backendText, False)
         End Sub
 
         Private Sub OnDynamicOpticalFlowSelected(sender As Object, e As EventArgs)
@@ -1709,7 +1523,7 @@ Namespace videoenhancer
             ConfigureWorkbenchCombo(_cmbInterpBackend, "补帧后端", LakeParameterTone.Temporal)
             _cmbInterpBackend.Items.Add("CUDA")
             _cmbInterpBackend.Items.Add("TensorRT")
-            _cmbInterpBackend.Items.Add("NCNN（8bit 兼容）")
+            _cmbInterpBackend.Items.Add("NCNN（RGB48）")
             AddHandler _cmbInterpBackend.SelectedIndexChanged, AddressOf OnInterpBackendSelected
             Dim backendRow = CreateWorkbenchFieldRow(
                 _cmbInterpBackend, Nothing, "自动构建 RIFE Engine")
@@ -1751,7 +1565,7 @@ Namespace videoenhancer
             _cmbDynamicOpticalFlow.Items.Add("开启")
             AddHandler _cmbDynamicOpticalFlow.SelectedIndexChanged, AddressOf OnDynamicOpticalFlowSelected
             Dim flowRow = CreateWorkbenchFieldRow(
-                _cmbDynamicOpticalFlow, Nothing, "仅 CUDA 可用")
+                _cmbDynamicOpticalFlow, Nothing, "CUDA 的 RIFE 与 GMFSS")
 
             _cmbProcessOrder.Items.Add("先超分，再补帧")
             _cmbProcessOrder.Items.Add("先补帧，再超分")
@@ -1767,7 +1581,7 @@ Namespace videoenhancer
             Dim orderRow = CreateWorkbenchFieldRow(_cmbProcessOrder, _lblProcessOrder, "当前处理顺序")
             AddWorkbenchStack(_pageInterpolation,
                 CreateWorkbenchLeadHeading(
-                    "补帧引擎", "补帧后端、模型与倍率；NCNN 为 8bit 兼容"),
+                    "补帧引擎", "补帧后端、模型与倍率。内置 NCNN 模型使用 FP32"),
                 modeRow,
                 backendRow,
                 modelRow,
@@ -2065,9 +1879,6 @@ Namespace videoenhancer
             _syncingInterpBackend = True
             SyncInterpBackendCombo()
             _syncingInterpBackend = False
-            _syncingDynamicOpticalFlow = True
-            SyncDynamicOpticalFlowCombo()
-            _syncingDynamicOpticalFlow = False
             _syncingSceneThreshold = True
             SyncSceneThresholdCombo()
             _syncingSceneThreshold = False
@@ -2124,7 +1935,15 @@ Namespace videoenhancer
 
         Private Sub SyncDynamicOpticalFlowCombo()
             If _cmbDynamicOpticalFlow.Items.Count = 0 Then Return
-            _cmbDynamicOpticalFlow.SelectedIndex = If(_config.InterpDynamicScaledOpticalFlow, 1, 0)
+            Dim supported = QueueCommandBuilder.SupportsDynamicOpticalFlow(_config.InterpBackend, _config.InterpModel)
+            _cmbDynamicOpticalFlow.Enabled = _config.Enabled AndAlso _config.InterpEnabled AndAlso supported
+            ' 切到不支持的后端时只更新显示，保留用户上次对 RIFE 或 GMFSS 的设置。
+            _syncingDynamicOpticalFlow = True
+            Try
+                _cmbDynamicOpticalFlow.SelectedIndex = If(supported AndAlso _config.InterpDynamicScaledOpticalFlow, 1, 0)
+            Finally
+                _syncingDynamicOpticalFlow = False
+            End Try
         End Sub
 
         Private Sub SyncSceneThresholdCombo()
@@ -2178,13 +1997,9 @@ Namespace videoenhancer
             _switchRtxHdrFastMode.Enabled = hdrParametersEnabled
             _cmbModel.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso Not rtxVsr
             _cmbInterp.Enabled = _config.Enabled AndAlso _config.InterpEnabled
-            _cmbDynamicOpticalFlow.Enabled = _config.Enabled AndAlso _config.InterpEnabled AndAlso String.Equals(_config.InterpBackend, "cuda", StringComparison.OrdinalIgnoreCase)
+            SyncDynamicOpticalFlowCombo()
             _cmbSceneThreshold.Enabled = _config.Enabled AndAlso _config.InterpEnabled
-            Dim tileBackend = String.Equals(_config.Backend, "ncnn", StringComparison.OrdinalIgnoreCase) OrElse
-                String.Equals(_config.Backend, "cuda", StringComparison.OrdinalIgnoreCase) OrElse
-                String.Equals(_config.Backend, "tensorrt", StringComparison.OrdinalIgnoreCase) OrElse
-                String.Equals(_config.Backend, "onnx", StringComparison.OrdinalIgnoreCase)
-            _cmbTileSize.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso tileBackend
+            _cmbTileSize.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso QueueCommandBuilder.SupportsTileSize(_config.Backend)
             Dim upscalePrecisionBackend = String.Equals(_config.Backend, "cuda", StringComparison.OrdinalIgnoreCase) OrElse
                 String.Equals(_config.Backend, "tensorrt", StringComparison.OrdinalIgnoreCase)
             _switchUpscaleHalf.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso upscalePrecisionBackend

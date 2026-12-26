@@ -8,7 +8,7 @@
     <OutputType>Library</OutputType>
     <AssemblyName>videoenhancer</AssemblyName>
     <RootNamespace />
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <IsPublishable>false</IsPublishable>
   </PropertyGroup>
 
@@ -31,6 +31,10 @@
     <PluginInstallDir Condition="'$(PluginInstallDir)' == ''">$(VIDEOENHANCER_PLUGIN_DIR)</PluginInstallDir>
     <PluginInstallPath Condition="'$(PluginInstallDir)' != ''">$([System.IO.Path]::GetFullPath('$(PluginInstallDir)', $([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..'))))</PluginInstallPath>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="model-introductions.json" LogicalName="VideoEnhancer.ModelIntroductions" />
+  </ItemGroup>
 
   <ItemGroup Label="Compile dependencies">
     <!-- 每个发行版锁定最新 LakeUI；运行时由宿主提供，不随插件复制另一份渲染框架。 -->

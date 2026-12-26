@@ -58,6 +58,7 @@ internal static class UserModelCatalog
                     Sha256 = item.GetProperty("sha256").GetString() ?? "",
                     Size = item.GetProperty("size").GetInt64(),
                     ImportedAtUtc = item.GetProperty("importedAtUtc").GetString() ?? "",
+                    InspectionKey = item.TryGetProperty("inspectionKey", out var key) ? key.GetString() ?? "" : "",
                     Backends = item.GetProperty("backends").EnumerateArray()
                         .Select(value => value.GetString() ?? "").Where(value => value.Length > 0).ToArray(),
                 };
@@ -117,6 +118,7 @@ internal static class UserModelCatalog
                 writer.WriteString("sha256", item.Sha256);
                 writer.WriteNumber("size", item.Size);
                 writer.WriteString("importedAtUtc", item.ImportedAtUtc);
+                if (item.InspectionKey.Length != 0) writer.WriteString("inspectionKey", item.InspectionKey);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -332,11 +334,9 @@ internal static class UserModelCatalog
     }
 }
 
-internal sealed class UserModelRecord
+// 同一组能力既用于预检缓存，也用于可编辑的用户清单。路径、错误和安装信息各自保存。
+internal abstract class ModelTraits
 {
-    public string Id { get; set; } = "";
-    public string DisplayName { get; set; } = "";
-    public string RelativePath { get; set; } = "";
     public string Task { get; set; } = "";
     public string Architecture { get; set; } = "";
     public string Purpose { get; set; } = "";
@@ -352,27 +352,48 @@ internal sealed class UserModelRecord
     public string Tiling { get; set; } = "";
     public string[] Backends { get; set; } = [];
     public string Sha256 { get; set; } = "";
-    public long Size { get; set; }
-    public string ImportedAtUtc { get; set; } = "";
+
+    protected ModelTraits() { }
+
+    protected ModelTraits(ModelTraits source)
+    {
+        Task = source.Task;
+        Architecture = source.Architecture;
+        Purpose = source.Purpose;
+        Format = source.Format;
+        Scale = source.Scale;
+        InputChannels = source.InputChannels;
+        OutputChannels = source.OutputChannels;
+        InputMultiple = Math.Max(1, source.InputMultiple);
+        MinimumSize = Math.Max(0, source.MinimumSize);
+        Square = source.Square;
+        SupportsHalf = source.SupportsHalf;
+        SupportsBFloat16 = source.SupportsBFloat16;
+        Tiling = source.Tiling;
+        Backends = source.Backends;
+        Sha256 = source.Sha256;
+    }
 }
 
-internal sealed class ModelImportInspection
+internal sealed class UserModelRecord : ModelTraits
 {
+    public UserModelRecord() { }
+    public UserModelRecord(ModelImportInspection inspection) : base(inspection) { }
+
+    public string Id { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string RelativePath { get; set; } = "";
+    public long Size { get; set; }
+    public string ImportedAtUtc { get; set; } = "";
+    public string InspectionKey { get; set; } = "";
+}
+
+internal sealed class ModelImportInspection : ModelTraits
+{
+    public ModelImportInspection() { }
+    public ModelImportInspection(UserModelRecord record) : base(record) { }
+
     public string Path { get; set; } = "";
-    public string Format { get; set; } = "";
-    public string Task { get; set; } = "";
-    public string Architecture { get; set; } = "";
-    public string Purpose { get; set; } = "";
-    public int Scale { get; set; }
-    public int InputChannels { get; set; } = 3;
-    public int OutputChannels { get; set; } = 3;
-    public bool SupportsHalf { get; set; }
-    public bool SupportsBFloat16 { get; set; }
-    public int InputMultiple { get; set; } = 1;
-    public int MinimumSize { get; set; }
-    public bool Square { get; set; }
-    public string Tiling { get; set; } = "";
-    public string[] Backends { get; set; } = [];
     public string Error { get; set; } = "";
 }
 
@@ -418,9 +439,11 @@ internal sealed class ModelImportManager
 
         var existing = UserModelCatalog.Load(_modelsDirectory).ToList();
         var results = new List<ModelImportResult>();
+        var inspected = candidates.Count > 1
+            ? InspectFiles(candidates).ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase) : null;
         foreach (var candidate in candidates)
         {
-            var inspection = Inspect(candidate);
+            var inspection = Inspect(candidate, inspected?.GetValueOrDefault(candidate));
             if (!string.IsNullOrWhiteSpace(inspection.Error))
             {
                 results.Add(new ModelImportResult { Source = candidate, Error = inspection.Error });
@@ -435,7 +458,8 @@ internal sealed class ModelImportManager
                     results.Add(ToResult(duplicate, candidate, true));
                     continue;
                 }
-                var record = InstallCandidate(candidate, inspection, hash, existing);
+                inspection.Sha256 = hash;
+                var record = InstallCandidate(candidate, inspection, existing);
                 existing.Add(record);
                 try
                 {
@@ -447,6 +471,8 @@ internal sealed class ModelImportManager
                     RollbackInstalled(record);
                     throw;
                 }
+                inspection.Path = Path.Combine(_modelsDirectory, record.RelativePath);
+                ModelInspectionCache.Store(inspection.Path, inspection);
                 results.Add(ToResult(record, candidate, true));
             }
             catch (Exception ex)
@@ -457,7 +483,61 @@ internal sealed class ModelImportManager
         return results;
     }
 
-    internal ModelImportInspection Inspect(string candidate)
+    // 预检器按原顺序返回每个文件的结果，退出码 2 表示其中一部分不兼容。
+    private IEnumerable<ModelImportInspection> InspectGroup(IReadOnlyList<string> files)
+    {
+        var missing = !File.Exists(_pythonExe) ? "找不到便携 Python"
+            : !File.Exists(_upscaleInspector) ? "缺少超分模型预检脚本" : null;
+        if (missing is not null)
+            return files.Select(path => new ModelImportInspection { Path = path, Error = missing });
+        var (ok, output, error) = RunInspectorInstance(_upscaleInspector, files, 300);
+        var line = JsonArrayLine(output);
+        if (line is not null)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(line);
+                var rows = document.RootElement.EnumerateArray().ToArray();
+                if (rows.Length == files.Count && (files.Count == 1 ||
+                    rows.Select(row => row.GetProperty("path").GetString())
+                        .SequenceEqual(files.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase)))
+                {
+                    var inspected = rows.Select((row, i) => ParseUpscaleInspection(row, files[i])).ToArray();
+                    if (ok || inspected.Any(item => !string.IsNullOrWhiteSpace(item.Error))) return inspected;
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+            {
+                error = ex.Message;
+            }
+        }
+        // 老版脚本只接受一个路径，或某个文件使进程中止，逐项复查以保留其他有效模型。
+        if (files.Count > 1) return files.Select(file => InspectUpscale(file));
+        return [new ModelImportInspection { Path = files[0], Error = LastLine(error) }];
+    }
+
+    internal IEnumerable<ModelImportInspection> InspectFiles(IEnumerable<string> candidates)
+    {
+        var batch = new List<string>();
+        var length = _pythonExe.Length + _upscaleInspector.Length;
+        foreach (var path in candidates)
+        {
+            if (!File.Exists(path) || Path.GetExtension(path).Equals(".pkl", StringComparison.OrdinalIgnoreCase)) continue;
+            // Windows 命令行长度包含可执行文件名、引号、脚本和所有参数。
+            if (batch.Count > 0 && length + path.Length + 3 > 32760)
+            {
+                foreach (var item in InspectGroup(batch)) yield return item;
+                batch.Clear();
+                length = _pythonExe.Length + _upscaleInspector.Length;
+            }
+            batch.Add(path);
+            length += path.Length + 3;
+        }
+        if (batch.Count > 0)
+            foreach (var item in InspectGroup(batch)) yield return item;
+    }
+
+    internal ModelImportInspection Inspect(string candidate, ModelImportInspection? checkedFile = null)
     {
         if (Directory.Exists(candidate))
         {
@@ -477,31 +557,18 @@ internal sealed class ModelImportManager
         }
         var extension = Path.GetExtension(candidate).ToLowerInvariant();
         if (extension == ".pkl") return InspectInterpolation(candidate);
-        if (extension is ".pth" or ".pt")
-        {
-            var upscale = InspectUpscale(candidate);
-            return string.IsNullOrWhiteSpace(upscale.Error) ? upscale : InspectInterpolation(candidate);
-        }
-        return InspectUpscale(candidate);
+        var upscale = checkedFile ?? InspectUpscale(candidate);
+        return extension is ".pth" or ".pt" && !string.IsNullOrWhiteSpace(upscale.Error)
+            ? InspectInterpolation(candidate) : upscale;
     }
 
-    private ModelImportInspection InspectUpscale(string path)
-    {
-        if (!File.Exists(_pythonExe)) return new ModelImportInspection { Path = path, Error = "找不到便携 Python" };
-        if (!File.Exists(_upscaleInspector)) return new ModelImportInspection { Path = path, Error = "缺少超分模型预检脚本" };
-        var process = RunInspectorInstance(_upscaleInspector, path, 300);
-        var result = ParseUpscaleInspection(process.Output, path);
-        if (string.IsNullOrWhiteSpace(result.Error) && !process.Ok)
-            result.Error = string.IsNullOrWhiteSpace(process.Error) ? "超分模型预检失败" : LastLine(process.Error);
-        result.Task = result.Purpose.Equals("Restoration", StringComparison.OrdinalIgnoreCase) ? "restoration" : "upscale";
-        return result;
-    }
+    private ModelImportInspection InspectUpscale(string path) => InspectGroup([path]).Single();
 
     private ModelImportInspection InspectInterpolation(string path)
     {
         if (!File.Exists(_pythonExe)) return new ModelImportInspection { Path = path, Error = "找不到便携 Python" };
         if (!File.Exists(_interpolationInspector)) return new ModelImportInspection { Path = path, Error = "缺少补帧模型预检脚本" };
-        var process = RunInspectorInstance(_interpolationInspector, path, 300);
+        var process = RunInspectorInstance(_interpolationInspector, [path], 300);
         try
         {
             var line = JsonArrayLine(process.Output);
@@ -570,7 +637,7 @@ internal sealed class ModelImportManager
         };
     }
 
-    private UserModelRecord InstallCandidate(string candidate, ModelImportInspection inspection, string hash, IReadOnlyList<UserModelRecord> existing)
+    private UserModelRecord InstallCandidate(string candidate, ModelImportInspection inspection, IReadOnlyList<UserModelRecord> existing)
     {
         var taskFolder = inspection.Task switch
         {
@@ -586,7 +653,7 @@ internal sealed class ModelImportManager
             Directory.Exists(candidate) ? "" : Path.GetFileName(candidate));
         if (existing.Any(item => item.RelativePath.Equals(candidateRelative.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
             || Directory.Exists(Path.Combine(parent, destinationName)))
-            destinationName += "-" + hash[..8].ToLowerInvariant();
+            destinationName += "-" + inspection.Sha256[..8].ToLowerInvariant();
 
         var stagingRoot = Path.Combine(UserModelCatalog.UserRoot(_modelsDirectory), ".staging-" + Guid.NewGuid().ToString("N"));
         var stagedModelDirectory = Path.Combine(stagingRoot, destinationName);
@@ -609,26 +676,12 @@ internal sealed class ModelImportManager
             Directory.Move(stagedModelDirectory, destinationDirectory);
             var relative = Path.GetRelativePath(_modelsDirectory, installedModelPath).Replace('\\', '/');
             var stableId = File.Exists(installedModelPath) ? Path.ChangeExtension(relative, null) ?? relative : relative;
-            return new UserModelRecord
+            return new UserModelRecord(inspection)
             {
                 Id = stableId.Replace('\\', '/'),
                 DisplayName = modelName,
                 RelativePath = relative,
-                Task = inspection.Task,
-                Architecture = inspection.Architecture,
-                Purpose = inspection.Purpose,
-                Format = inspection.Format,
-                Scale = inspection.Scale,
-                InputChannels = inspection.InputChannels,
-                OutputChannels = inspection.OutputChannels,
-                InputMultiple = Math.Max(1, inspection.InputMultiple),
-                MinimumSize = Math.Max(0, inspection.MinimumSize),
-                Square = inspection.Square,
-                SupportsHalf = inspection.SupportsHalf,
-                SupportsBFloat16 = inspection.SupportsBFloat16,
-                Tiling = inspection.Tiling,
-                Backends = inspection.Backends,
-                Sha256 = hash,
+                InspectionKey = ModelInspectionCache.InspectionKey(installedModelPath, inspection),
                 Size = ContentSize(installedModelPath),
                 ImportedAtUtc = DateTime.UtcNow.ToString("O"),
             };
@@ -679,10 +732,13 @@ internal sealed class ModelImportManager
         "diffusion_pytorch_model_streaming_dmd.safetensors", "LQ_proj_in.ckpt", "TCDecoder.ckpt", "Wan2.1_VAE.pth"
     ];
 
-    private static bool IsFlashVsrPackage(string directory) => Directory.Exists(directory)
-        && FlashVsrPackageFiles.All(file => File.Exists(Path.Combine(directory, file)));
+    internal static IEnumerable<string> FlashVsrWeights(string directory) =>
+        FlashVsrPackageFiles.Select(file => Path.Combine(directory, file));
 
-    private static bool IsBasicVsrPlusPlusPackage(string directory) => Directory.Exists(directory)
+    internal static bool IsFlashVsrPackage(string directory) =>
+        Directory.Exists(directory) && FlashVsrWeights(directory).All(File.Exists);
+
+    internal static bool IsBasicVsrPlusPlusPackage(string directory) => Directory.Exists(directory)
         && File.Exists(Path.Combine(directory, "config.py"))
         && File.Exists(Path.Combine(directory, "chkpts.pth"));
 
@@ -697,7 +753,7 @@ internal sealed class ModelImportManager
         return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
 
-    private (bool Ok, string Output, string Error) RunInspectorInstance(string script, string model, int timeoutSeconds)
+    private (bool Ok, string Output, string Error) RunInspectorInstance(string script, IReadOnlyList<string> models, int timeoutSeconds)
     {
         try
         {
@@ -716,8 +772,8 @@ internal sealed class ModelImportManager
             start.Environment["PYTHONUTF8"] = "1";
             start.Environment["PYTHONIOENCODING"] = "utf-8";
             start.Environment["VIDEOENHANCER_BACKEND_DIR"] = Path.GetDirectoryName(_upscaleInspector)!;
-            start.ArgumentList.Add(script);
-            start.ArgumentList.Add(model);
+            start.ArgumentList.Add(script == _upscaleInspector ? Program.ResolveUpscaleInspector(script) : script);
+            foreach (var model in models) start.ArgumentList.Add(model);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("无法启动模型预检进程");
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
@@ -735,19 +791,18 @@ internal sealed class ModelImportManager
         }
     }
 
-    private static ModelImportInspection ParseUpscaleInspection(string output, string path)
+    private static ModelImportInspection ParseUpscaleInspection(JsonElement item, string path)
     {
         try
         {
-            var line = JsonArrayLine(output) ?? throw new InvalidOperationException("预检器没有返回 JSON");
-            using var document = JsonDocument.Parse(line);
-            var item = document.RootElement[0];
+            var purpose = item.GetProperty("purpose").GetString() ?? "";
             return new ModelImportInspection
             {
+                Task = purpose.Equals("Restoration", StringComparison.OrdinalIgnoreCase) ? "restoration" : "upscale",
                 Path = path,
                 Format = item.GetProperty("format").GetString() ?? "",
                 Architecture = item.GetProperty("architecture").GetString() ?? "",
-                Purpose = item.GetProperty("purpose").GetString() ?? "",
+                Purpose = purpose,
                 Scale = item.GetProperty("scale").GetInt32(),
                 InputChannels = item.GetProperty("input_channels").GetInt32(),
                 OutputChannels = item.GetProperty("output_channels").GetInt32(),
@@ -800,20 +855,22 @@ internal sealed class ModelImportManager
         return string.IsNullOrWhiteSpace(result) ? fallback : result;
     }
 
-    private static string ComputeContentHash(string path)
+    internal static string ComputeContentHash(string path)
     {
         if (File.Exists(path))
         {
             using var source = File.OpenRead(path);
             return Convert.ToHexString(SHA256.HashData(source)).ToLowerInvariant();
         }
+        // 可选的说明、截图和下载器元数据不影响 FlashVSR 四份权重的身份。
+        var files = IsFlashVsrPackage(path) ? FlashVsrWeights(path) : Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories);
         using var incremental = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (var file in Directory.GetFiles(path, "*", SearchOption.AllDirectories).OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+        var buffer = new byte[1024 * 1024];
+        foreach (var file in files.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
             var relative = Path.GetRelativePath(path, file).Replace('\\', '/');
             incremental.AppendData(Encoding.UTF8.GetBytes(relative));
             using var stream = File.OpenRead(file);
-            var buffer = new byte[1024 * 1024];
             int read;
             while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) incremental.AppendData(buffer, 0, read);
         }

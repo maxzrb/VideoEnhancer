@@ -67,25 +67,14 @@ def validate_segments(segments: list[dict], total_frames: int) -> tuple[int, int
     return output_width, output_height
 
 
-def probe_video(ffprobe: Path, source: Path) -> tuple[int, int, int, str]:
-    command = [
-        str(ffprobe), "-v", "error", "-select_streams", "v:0", "-count_frames",
-        "-show_entries", "stream=width,height,nb_read_frames,nb_frames,avg_frame_rate,r_frame_rate",
-        "-of", "json", str(source),
-    ]
-    completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if completed.returncode != 0:
-        raise RuntimeError(f"FFprobe 探测失败（退出码 {completed.returncode}）：{completed.stderr.strip()}")
-    streams = json.loads(completed.stdout).get("streams", [])
-    if not streams:
-        raise RuntimeError("输入文件没有视频流")
-    stream = streams[0]
-    width, height = int(stream["width"]), int(stream["height"])
-    total = int(stream.get("nb_read_frames") or stream.get("nb_frames") or 0)
-    rate = stream.get("avg_frame_rate") or stream.get("r_frame_rate") or "0/1"
-    if width <= 0 or height <= 0 or total <= 0 or Fraction(rate) <= 0:
-        raise RuntimeError("无法取得有效的视频尺寸、帧数或帧率")
-    return width, height, total, rate
+def source_geometry(info) -> tuple[int, int, str]:
+    # 与主渲染共用非封面流和旋转后的显示尺寸，保留原始帧率分数。
+    width, height = info.get_width_x_height()
+    for name in ("avg_frame_rate", "r_frame_rate"):
+        rate = info.stream.get(name)
+        if rate and rate != "0/0" and Fraction(rate) > 0 and width > 0 and height > 0:
+            return width, height, rate
+    raise RuntimeError("无法取得有效的视频尺寸或帧率")
 
 
 def read_exact(stream, size: int) -> bytes:
@@ -125,8 +114,7 @@ def wait_while_paused(mapping) -> None:
         time.sleep(0.1)
 
 
-def release_model(model) -> None:
-    del model
+def release_model_cache() -> None:
     gc.collect()
     try:
         import torch
@@ -150,28 +138,40 @@ def main() -> int:
 
     source, output = Path(args.input).resolve(), Path(args.output).resolve()
     ffmpeg = Path(args.ffmpeg_path).resolve()
-    ffprobe = ffmpeg.with_name("ffprobe.exe")
     backend_root = Path(os.environ.get("VIDEOENHANCER_BACKEND_DIR", Path(__file__).resolve().parent)).resolve()
     sys.path.insert(0, str(backend_root))
     from src.utils.PixelFormat import high_depth_encoder_args
+    from src.utils.VideoInfo import FFMpegInfoWrapper, append_video_filter, color_metadata_filter
     segments = decode_json(args.segments_base64)
     encoder_args = high_depth_encoder_args([str(value) for value in decode_json(args.encoder_args_base64)], str(ffmpeg))
-    width, height, total_frames, frame_rate = probe_video(ffprobe, source)
+    color_info = FFMpegInfoWrapper(str(source), ffmpeg_path=str(ffmpeg))
+    width, height, frame_rate = source_geometry(color_info)
+    # CLI 已逐帧探测并要求末段覆盖全片。解码时校验截断和多余帧，省去第二次全片解码。
+    total_frames = int(segments[-1]["end"]) if segments else 0
     output_width, output_height = validate_segments(segments, total_frames)
     ImageUpscaler = None
-    np = None
 
     reader_command = [
         str(ffmpeg), "-hide_banner", "-loglevel", "error", "-i", str(source),
-        "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb48le", "pipe:1",
+        "-map", "0:V:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb48le", "pipe:1",
     ]
     writer_command = [
         str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y" if args.overwrite else "-n",
         "-f", "rawvideo", "-pix_fmt", "rgb48le", "-s:v", f"{output_width}x{output_height}",
         "-r", frame_rate, "-i", "pipe:0", "-i", str(source),
         "-map", "0:v:0", "-map", "1:a?", "-map", "1:s?",
-        *encoder_args, str(output),
+        *encoder_args,
     ]
+    metadata_filter = color_metadata_filter(
+        color_space=color_info.get_color_space(),
+        color_primaries=color_info.get_color_primaries(),
+        color_transfer=color_info.get_color_transfer(),
+        color_range=color_info.get_color_range(),
+        chroma_location=color_info.get_chroma_location(),
+    )
+    if metadata_filter:
+        writer_command = append_video_filter(writer_command, metadata_filter)
+    writer_command.append(str(output))
     print(f"Total Output Frames: {total_frames}", flush=True)
     print(
         f"SEGMENTED_INFO|mixed|{len(segments)}|"
@@ -179,9 +179,7 @@ def main() -> int:
         flush=True,
     )
 
-    reader = subprocess.Popen(reader_command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=backend_root)
-    writer = subprocess.Popen(writer_command, stdin=subprocess.PIPE, stderr=subprocess.PIPE, cwd=backend_root)
-    pause_map = open_pause_map(args.pause_shm)
+    reader = writer = pause_map = None
     current_model = None
     current_processor_key = None
     current_processor_started_at = None
@@ -189,6 +187,13 @@ def main() -> int:
     current_processor_backend = ""
     segment_index = 0
     input_size = width * height * 6
+    previous = following = None
+
+    def read_frame(number):
+        data = read_exact(reader.stdout, input_size)
+        if len(data) != input_size:
+            raise RuntimeError(f"读取第 {number} 帧失败：收到 {len(data)} / {input_size} 字节")
+        return data
 
     def report_processor_done(last_frame: int) -> None:
         nonlocal current_processor_started_at
@@ -204,24 +209,31 @@ def main() -> int:
         )
         current_processor_started_at = None
     try:
+        # CLI 正在消费标准错误。直接继承它，避免等进程退出后才读取已满的错误管道。
+        reader = subprocess.Popen(reader_command, stdout=subprocess.PIPE, cwd=backend_root)
+        writer = subprocess.Popen(writer_command, stdin=subprocess.PIPE, cwd=backend_root)
+        pause_map = open_pause_map(args.pause_shm)
         assert reader.stdout is not None and writer.stdin is not None
         for frame_number in range(1, total_frames + 1):
             wait_while_paused(pause_map)
-            payload = read_exact(reader.stdout, input_size)
-            if len(payload) != input_size:
-                raise RuntimeError(f"读取第 {frame_number} 帧失败：收到 {len(payload)} / {input_size} 字节")
+            payload = following if following is not None else read_frame(frame_number)
+            following = None
             while frame_number > int(segments[segment_index]["end"]):
                 segment_index += 1
+                # 即使两段沿用同一组权重，下一段的首帧也从本段重新建立时序状态。
+                previous = None
             segment = segments[segment_index]
             backend = str(segment["backend"]).strip().lower()
             model_path = str(segment["model"])
             multiple = max(1, int(segment.get("inputMultiple", 1)))
-            processor_key = (backend, model_path, multiple)
+            minimum = max(0, int(segment.get("minimumSize", 0)))
+            processor_key = (backend, model_path, multiple, minimum)
             if processor_key != current_processor_key:
                 if current_model is not None:
                     report_processor_done(frame_number - 1)
-                    previous_model, current_model = current_model, None
-                    release_model(previous_model)
+                    # 先在持有引用的作用域释放模型，再清空分配器缓存。
+                    current_model = previous = None
+                    release_model_cache()
                 print(
                     f"SEGMENTED_MODEL|{segment_index + 1}|{segment['start']}|"
                     f"{segment['end']}|{backend}|{model_path}",
@@ -229,14 +241,13 @@ def main() -> int:
                 )
                 os.environ["VIDEOENHANCER_UPSCALE_INPUT_MULTIPLE"] = str(multiple)
                 os.environ["VIDEOENHANCER_ONNX_INPUT_MULTIPLE"] = str(multiple)
+                os.environ["VIDEOENHANCER_ONNX_MINIMUM_SIZE"] = str(minimum)
                 if ImageUpscaler is None:
-                    ImageUpscaler = load_image_backend(backend_root)
-                if np is None:
-                    import numpy as numpy_module
-                    np = numpy_module
+                    ImageUpscaler = load_image_backend(Path(__file__).resolve().parent)
                 current_model = ImageUpscaler(
                     backend, Path(model_path), width, height,
-                    tile_size=max(0, args.tile_size) if backend == "ncnn" else 0,
+                    native_scale=int(segment["scale"]),
+                    tile_size=max(0, args.tile_size),
                     use_rve_ncnn=backend == "ncnn",
                 )
                 current_processor_key = processor_key
@@ -245,52 +256,44 @@ def main() -> int:
                 current_processor_backend = backend
             if current_model is None:
                 raise RuntimeError(f"第 {frame_number} 帧没有可用的模型处理器")
-            if backend == "ncnn" and getattr(current_model, "use_rve_ncnn", False):
-                output_payload = current_model.process_bytes(payload)
-                expected_size = output_width * output_height * 6
-                if len(output_payload) != expected_size:
-                    raise RuntimeError(
-                        f"第 {frame_number} 帧 NCNN 输出字节数异常："
-                        f"{len(output_payload)}，预期 {expected_size}"
-                    )
+            if current_model.uses_temporal_window:
+                # 不跨处理段预读，单帧段首尾都使用当前帧。
+                if frame_number < int(segment["end"]):
+                    following = read_frame(frame_number + 1)
+                output_payload = current_model.process_bytes(
+                    payload, previous or payload, following or payload)
+                previous = payload
             else:
-                frame = np.frombuffer(payload, dtype=np.uint16).reshape(height, width, 3)
-                result = current_model(frame)
-                expected_shape = (output_height, output_width, 3)
-                if result.shape != expected_shape:
-                    raise RuntimeError(
-                        f"第 {frame_number} 帧输出尺寸异常：{result.shape}，预期 {expected_shape}"
-                    )
-                output_payload = np.ascontiguousarray(result).tobytes()
+                output_payload = current_model.process_bytes(payload)
+            expected_size = output_width * output_height * 6
+            if len(output_payload) != expected_size:
+                raise RuntimeError(
+                    f"第 {frame_number} 帧 {backend} 输出字节数异常："
+                    f"{len(output_payload)}，预期 {expected_size}"
+                )
             writer.stdin.write(output_payload)
             print(f"FPS: 0 Current Frame: {frame_number} ETA: 0:00:00", flush=True)
         if current_model is not None:
             report_processor_done(total_frames)
+        if reader.stdout.read(1):
+            raise RuntimeError(f"实际解码帧数超过分段末帧 {total_frames}")
         writer.stdin.close()
         reader_code = reader.wait()
         writer_code = writer.wait()
-        reader_error = (reader.stderr.read() if reader.stderr else b"").decode("utf-8", "replace").strip()
-        writer_error = (writer.stderr.read() if writer.stderr else b"").decode("utf-8", "replace").strip()
         if reader_code != 0:
-            raise RuntimeError(f"FFmpeg 解码失败（退出码 {reader_code}）：{reader_error}")
+            raise RuntimeError(f"FFmpeg 解码失败（退出码 {reader_code}）")
         if writer_code != 0:
-            raise RuntimeError(f"FFmpeg 编码失败（退出码 {writer_code}）：{writer_error}")
+            raise RuntimeError(f"FFmpeg 编码失败（退出码 {writer_code}）")
         print("SEGMENTED_COMPLETE", flush=True)
         return 0
-    except BaseException:
-        try:
-            reader.kill()
-        except OSError:
-            pass
-        try:
-            writer.kill()
-        except OSError:
-            pass
-        raise
     finally:
+        for process in (reader, writer):
+            if process is not None and process.poll() is None:
+                process.kill()
+                process.wait()
         if current_model is not None:
-            previous_model, current_model = current_model, None
-            release_model(previous_model)
+            current_model = None
+            release_model_cache()
         if pause_map is not None:
             pause_map.close()
 

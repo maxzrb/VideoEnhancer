@@ -1,3 +1,4 @@
+import os
 import re
 import unittest
 from pathlib import Path
@@ -106,7 +107,7 @@ class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
 
     def test_rtx_hdr_keeps_cuda_pixel_format_conversion_on_gpu(self):
         program = (CLI / "Program.cs").read_text(encoding="utf-8-sig")
-        self.assertIn("NormalizeRtxHostEncoder(customEncoder, rtxHdr)", program)
+        self.assertIn("NormalizeRtxHostEncoder(customEncoder)", program)
         self.assertIn('"scale_cuda=format=p010le"', program)
         self.assertIn('filters.Insert(scaleIndex, "hwupload_cuda")', program)
         self.assertIn('tokens[i + 1] = string.Join(",", filters)', program)
@@ -161,6 +162,69 @@ class RtxHdrAndQueueCompatibilityTests(unittest.TestCase):
         self.assertNotIn("<MsiPackage", bundle)
         self.assertIn('VisibleCondition="InstallFolder"', theme)
         self.assertIn('Name="InstallUnavailableButton"', theme)
+
+    @unittest.skipUnless(os.environ.get("VIDEOENHANCER_TEST_QUALITY_ROOT"), "需提供便携 CLI 和真实动漫片段")
+    def test_rve_stop_finalizes_mp4_and_preserves_existing_movie(self):
+        import hashlib
+        import mmap
+        import subprocess
+        import tempfile
+        import time
+        import uuid
+
+        root = Path(os.environ["VIDEOENHANCER_TEST_QUALITY_ROOT"]).resolve()
+        runtime = root / "runtime"
+        ffmpeg = runtime / "bin/ffmpeg/ffmpeg.exe"
+        probe = ffmpeg.with_name("ffprobe.exe")
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            source = Path(folder) / "动漫循环.mp4"
+            subprocess.run([ffmpeg, "-v", "error", "-stream_loop", "7", "-i", root / "inputs/sample3.mp4",
+                            "-vf", "scale=640:384", "-frames:v", "112", "-c:v", "libx264",
+                            "-preset", "ultrafast", "-an", source], timeout=60, check=True)
+            target = Path(folder) / "保留已完成部分.mp4"
+            neighbor = Path(str(target) + ".videoenhancer-stop-ok")
+            neighbor.write_bytes(b"sidecar")
+            for exists in (False, True):
+                with self.subTest(existing=exists):
+                    if exists:
+                        target.write_bytes(b"original")
+                    token = "ve_test_stop_" + uuid.uuid4().hex
+                    marker = runtime / ".work" / (hashlib.sha256(token.encode()).hexdigest().upper()
+                                                  + ".videoenhancer-stop-ok")
+                    settings = f'-c:v libx264 -pix_fmt yuv420p10le -preset ultrafast -tune zerolatency -an "{target}" -y'
+                    args = [runtime / "videoenhancer.exe", "-i", source, "-backend", "ncnn", "-no-upscale",
+                            "-interp-model", "RIFE/rife-v4.6", "-interp-backend", "ncnn", "-interp-factor", "2",
+                            "-stop-shm", token, "--ffmpeg-path", ffmpeg, "--ffprobe-path", probe,
+                            "-ffmpeg-settings", settings]
+                    log = Path(folder) / "stop.log"
+                    try:
+                        with mmap.mmap(-1, 1, tagname=token) as signal, log.open("wb") as stream:
+                            proc = subprocess.Popen(args, stdout=stream, stderr=subprocess.STDOUT)
+                            try:
+                                deadline = time.monotonic() + 120
+                                while proc.poll() is None and time.monotonic() < deadline:
+                                    text = log.read_text("utf-8", errors="replace")
+                                    if any(int(x) >= 4 for x in re.findall(r"Current Frame:\s*(\d+)", text)):
+                                        signal[0] = 1
+                                        break
+                                    time.sleep(0.05)
+                                code = proc.wait(timeout=15)
+                            finally:
+                                if proc.poll() is None:
+                                    proc.kill()
+                                    proc.wait()
+                        self.assertEqual(code, 130, log.read_text("utf-8", errors="replace")[-700:])
+                        self.assertEqual(neighbor.read_bytes(), b"sidecar")
+                        if exists:
+                            self.assertEqual(target.read_bytes(), b"original")
+                            self.assertFalse(marker.exists())
+                        else:
+                            count = subprocess.check_output([probe, "-v", "error", "-select_streams", "V:0",
+                                "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", target])
+                            self.assertTrue(0 < int(count) < 223, count)
+                            self.assertEqual(marker.read_text("utf-8"), "complete")
+                    finally:
+                        marker.unlink(missing_ok=True)
 
     def test_stop_graceful_then_force_contract(self):
         stop = (PLUGIN / "StopControl.vb").read_text(encoding="utf-8-sig")

@@ -14,6 +14,8 @@
 | .NET 自包含运行库 | 实际 SDK 解析的 runtime pack；本轮 10.0.12 | MIT 及其第三方许可；构建从所用 pack 自动复制并内嵌 LICENSE.TXT、THIRD-PARTY-NOTICES.TXT，生成版本和源码说明，避免运行库变化后沿用旧声明。 |
 | WiX Burn 与标准界面 | [v6.0.2](https://github.com/wixtoolset/wix/tree/v6.0.2)，提交 `b3f340393117094a75ea8ced77f2357e4aa095e7` | MS-RL；安装器保留许可与源码获取方式，独立源码包提供整个对应归档和上游构建脚本。官方预编译构建工具还有 OSMFEULA 维护费协议：非营收用途豁免，营收用途由发布者核对维护费/支持协议；不能据此声称 WiX 引擎为 MIT。 |
 | RVE 集成 Python | [REAL-Video-Enhancer](https://github.com/TNTwise/REAL-Video-Enhancer/blob/v2-main/LICENSE) | 上游 AGPL v3；本项目 `cli/embedded-tools/*.py` 及 `Program.cs` 内改写 RVE 的 Python 片段按 AGPL-3.0-only 提供，并保留完整源码。C#/VB 原创部分继续 MIT，后端通过独立 Python 进程运行。 |
+| GMFSS-Fortuna 推理适配 | [98mxr/GMFSS_Fortuna](https://github.com/98mxr/GMFSS_Fortuna/tree/0fb7ac1dc292e2615217110dd9d82557845fb919) | 参考 Base、Union 的光流复用与合成过程。上游采用 MIT，保留 Copyright (c) 2023 98mxr 和全文 `GMFSS-MIT.txt`。RVE 适配采用 AGPL-3.0-only。 |
+| FlowFormer 与 FlashVSR 1.1 适配 | [FlowFormer](https://github.com/drinkingcoder/FlowFormer-Official/blob/6ba7ea82b45394d3a7a25808399695427c9febd8/LICENSE)、[Twins-SVT](https://github.com/huggingface/pytorch-image-models/blob/v0.9.16/timm/models/twins.py)、[FlashVSR](https://github.com/OpenImagingLab/FlashVSR/blob/0d403ee351905cb1d5eb802855cc4c1f0f4cf929/LICENSE) | 三项上游均提供 Apache-2.0 许可。FlowFormer.py 保留 Apache-2.0，RVE 集成脚本采用 AGPL-3.0-only。包内附 Apache-2.0 全文和来源说明。[GIMM-VFI 合成网络](https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/LICENSE)由独立组件提供。 |
 
 各 DLL/工具的校验值、许可原文与重建路径集中在 `cli/third-party/`。FFF 原生 MIT 许可的上游模板版权占位符按原文保留，同时在来源说明中明确作者 Lake1059；没有替上游捏造版权年份或名称。
 

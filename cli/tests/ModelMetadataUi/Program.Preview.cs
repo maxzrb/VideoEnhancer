@@ -308,6 +308,17 @@ partial class Program
             }
             native.当前步骤 = null;
 
+            var rotation = Environment.GetEnvironmentVariable("VIDEOENHANCER_TEST_ROTATED_ANIME");
+            if (!string.IsNullOrEmpty(rotation))
+            {
+                var service = plugin.GetType("videoenhancer.SegmentVideoProbeService")!;
+                var probe = SharedCall(service, "ProbeSegmentVideo",
+                    Environment.GetEnvironmentVariable("VIDEOENHANCER_PREVIEW_FFPROBE")!, rotation);
+                Check((int)Get(probe, "Width") == 144 && (int)Get(probe, "Height") == 256
+                    && (long)Get(probe, "FrameCount") == 7, "分段页按 90° 显示矩阵显示竖屏尺寸和原始帧数");
+                Console.WriteLine("ROTATED_SEGMENT_PROBE_PASS|144x256|7");
+            }
+
             var media = Environment.GetEnvironmentVariable("VIDEOENHANCER_PREVIEW_MEDIA");
             if (!string.IsNullOrEmpty(media))
             {

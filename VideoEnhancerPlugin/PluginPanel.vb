@@ -160,9 +160,79 @@ Namespace videoenhancer
         Private _tabIndexImporter As Integer = -1
         Private _tabIndexShell As Integer = -1
         Private _tabIndexTutorial As Integer = -1
+
+        ' LakeUI 5.x 没有公开子菜单展开事件。定位和提示共用本菜单的弹窗链及实际行边界。
+        Private Const PopupFlags As BindingFlags = BindingFlags.NonPublic Or BindingFlags.Instance
+        Private Shared ReadOnly RootPopup As FieldInfo = GetType(ModernContextMenu).GetField("当前弹出窗口", PopupFlags)
+        Private Shared ReadOnly ChildPopup As FieldInfo = RootPopup?.FieldType.GetField("子菜单弹窗", PopupFlags)
+        Private Shared ReadOnly PopupMenu As FieldInfo = RootPopup?.FieldType.GetField("菜单", PopupFlags)
+        Private Shared ReadOnly PopupAreas As FieldInfo = RootPopup?.FieldType.GetField("项目区域列表", PopupFlags)
+
+        Private NotInheritable Class ModelMenuPlacement
+            Private ReadOnly _parent As Form
+            Private _child As Form
+            Private _pending As Boolean
+
+            Private Sub New(parent As Form)
+                _parent = parent
+            End Sub
+
+            Public Shared Sub Attach(menu As ModernContextMenu)
+                Dim popup = TryCast(RootPopup?.GetValue(menu), Form)
+                If popup Is Nothing OrElse ChildPopup Is Nothing OrElse
+                   PopupMenu Is Nothing OrElse PopupAreas Is Nothing Then Return
+                Dim placement As New ModelMenuPlacement(popup)
+                AddHandler popup.MouseMove, AddressOf placement.Schedule
+            End Sub
+
+            Private Sub Schedule(sender As Object, e As EventArgs)
+                If _parent.Disposing OrElse Not _parent.IsHandleCreated Then Return
+                If sender Is _parent Then
+                    If _child IsNot Nothing AndAlso Not _child.IsDisposed Then Return
+                    If _pending Then
+                        ' 连续划过多个分组时，上一子窗可能还未被回调接管就要关闭。
+                        PositionChild()
+                        Return
+                    End If
+                End If
+                ' 首次悬停时，LakeUI 在 MouseMove 返回后才创建子窗。切换分组时要等旧子窗释放。
+                _pending = True
+                _parent.BeginInvoke(New Action(AddressOf PositionChild))
+            End Sub
+
+            Private Sub PositionChild()
+                _pending = False
+                If _parent.IsDisposed OrElse Not _parent.Visible Then Return
+                Dim child = TryCast(ChildPopup.GetValue(_parent), Form)
+                If child Is Nothing OrElse child.IsDisposed OrElse child Is _child Then Return
+                _child = child
+                AddHandler child.Disposed, AddressOf Schedule
+
+                Dim menu = DirectCast(PopupMenu.GetValue(_parent), ModernContextMenu)
+                Dim submenu = DirectCast(PopupMenu.GetValue(child), ModernContextMenu)
+                Dim rows = DirectCast(PopupAreas.GetValue(_parent), IReadOnlyList(Of Rectangle))
+                Dim items = DirectCast(PopupAreas.GetValue(child), IReadOnlyList(Of Rectangle))
+                If items.Count = 0 Then Return
+                For index = 0 To Math.Min(menu.Items.Count, rows.Count) - 1
+                    If menu.Items(index).SubMenu IsNot submenu Then Continue For
+                    Dim row = _parent.RectangleToScreen(rows(index))
+                    Dim area = Screen.FromRectangle(row).WorkingArea
+                    ' 首项与父项对齐。下方放不下时只向上挪越界的部分，让光标能横向进入子菜单。
+                    Dim top = Math.Clamp(row.Top - items(0).Top, area.Top, Math.Max(area.Top, area.Bottom - child.Height))
+                    Dim rightSpace = area.Right - _parent.Right
+                    Dim leftSpace = _parent.Left - area.Left
+                    Dim left = If(rightSpace >= child.Width OrElse rightSpace >= leftSpace,
+                                  _parent.Right, _parent.Left - child.Width)
+                    left = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - child.Width))
+                    child.Location = New Point(left, top)
+                    Return
+                Next
+            End Sub
+        End Class
+
         ' ModernContextMenu 的菜单项不是 WinForms 控件，使用 LakeUI 的浮动提示窗显示当前悬停模型说明。
         Private NotInheritable Class ModelMenuToolTipController
-            Private ReadOnly _menus As New HashSet(Of ModernContextMenu)()
+            Private ReadOnly _rootMenu As ModernContextMenu
             Private ReadOnly _tooltips As Dictionary(Of ModernContextMenu.ModernMenuItem, String)
             Private ReadOnly _timer As New Timer() With {.Interval = 100}
             Private _tipForm As FloatingToolTipForm
@@ -177,7 +247,7 @@ Namespace videoenhancer
                            tooltips As Dictionary(Of ModernContextMenu.ModernMenuItem, String))
                 _tooltips = If(tooltips,
                     New Dictionary(Of ModernContextMenu.ModernMenuItem, String)())
-                RegisterMenu(rootMenu)
+                _rootMenu = rootMenu
                 _tipStyle = New FloatingToolTipStyle() With {
                     .Font = New Font("Microsoft YaHei UI", 9.0F, FontStyle.Regular),
                     .BackColor = Color.FromArgb(245, 42, 42, 42),
@@ -192,7 +262,7 @@ Namespace videoenhancer
             End Sub
 
             Public Sub Start()
-                If _closed Then Return
+                If _closed OrElse PopupMenu Is Nothing OrElse PopupAreas Is Nothing Then Return
                 _timer.Start()
             End Sub
 
@@ -216,22 +286,13 @@ Namespace videoenhancer
                 End Try
             End Sub
 
-            Private Sub RegisterMenu(menu As ModernContextMenu)
-                If menu Is Nothing OrElse Not _menus.Add(menu) Then Return
-                For Each item As ModernContextMenu.ModernMenuItem In menu.Items
-                    If item IsNot Nothing AndAlso item.SubMenu IsNot Nothing Then
-                        RegisterMenu(item.SubMenu)
-                    End If
-                Next
-            End Sub
-
             Private Sub OnTimerTick(sender As Object, e As EventArgs)
                 If _closed Then Return
                 Try
                     Dim popup As Form = Nothing
                     Dim item As ModernContextMenu.ModernMenuItem = Nothing
                     Dim itemBounds As Rectangle
-                    If Not TryGetHoveredItem(popup, item, itemBounds) Then
+                    If Not TryGetHoveredItem(Cursor.Position, popup, item, itemBounds) Then
                         ResetHover()
                         Return
                     End If
@@ -260,83 +321,28 @@ Namespace videoenhancer
                 End Try
             End Sub
 
-            Private Function TryGetHoveredItem(ByRef popup As Form,
+            Private Function TryGetHoveredItem(cursorPoint As Point,
+                                               ByRef popup As Form,
                                                ByRef item As ModernContextMenu.ModernMenuItem,
                                                ByRef itemBounds As Rectangle) As Boolean
-                Dim cursorPoint As Point = Cursor.Position
-                Try
-                    For index = Application.OpenForms.Count - 1 To 0 Step -1
-                        Dim candidate = Application.OpenForms(index)
-                        If candidate Is Nothing OrElse candidate.IsDisposed OrElse Not candidate.Visible OrElse
-                           Not candidate.Bounds.Contains(cursorPoint) OrElse
-                           Not String.Equals(candidate.GetType().FullName,
-                               "LakeUI.ModernContextMenu+MenuPopupForm", StringComparison.Ordinal) Then
-                            Continue For
-                        End If
-
-                        Dim menu = GetPopupMenu(candidate)
-                        If menu Is Nothing OrElse Not _menus.Contains(menu) Then Continue For
-                        Dim location = candidate.PointToClient(cursorPoint)
-                        Dim itemIndex = GetPopupItemIndex(candidate, location)
-                        If itemIndex < 0 OrElse itemIndex >= menu.Items.Count Then Continue For
-                        Dim candidateItem = menu.Items(itemIndex)
-                        If candidateItem Is Nothing OrElse candidateItem.IsSeparator OrElse candidateItem.IsDescription Then
-                            Continue For
-                        End If
-
-                        popup = candidate
-                        item = candidateItem
-                        itemBounds = GetPopupItemBounds(candidate, itemIndex, location)
-                        Return True
-                    Next
-                Catch
-                End Try
+                Dim current = TryCast(RootPopup.GetValue(_rootMenu), Form)
+                ' 子菜单可能向左展开并覆盖上级菜单，以最上层弹窗为准。
+                While current IsNot Nothing AndAlso Not current.IsDisposed AndAlso current.Visible
+                    If current.Bounds.Contains(cursorPoint) Then popup = current
+                    current = TryCast(ChildPopup?.GetValue(current), Form)
+                End While
+                If popup Is Nothing Then Return False
+                Dim menu = TryCast(PopupMenu.GetValue(popup), ModernContextMenu)
+                Dim areas = TryCast(PopupAreas.GetValue(popup), IReadOnlyList(Of Rectangle))
+                If menu Is Nothing OrElse areas Is Nothing Then Return False
+                Dim localPoint = popup.PointToClient(cursorPoint)
+                For i = 0 To Math.Min(menu.Items.Count, areas.Count) - 1
+                    If Not areas(i).Contains(localPoint) Then Continue For
+                    item = menu.Items(i)
+                    itemBounds = areas(i)
+                    Return item IsNot Nothing AndAlso Not item.IsSeparator AndAlso Not item.IsDescription
+                Next
                 Return False
-            End Function
-
-            Private Shared Function GetPopupMenu(popup As Form) As ModernContextMenu
-                Try
-                    Dim field = popup.GetType().GetField("菜单",
-                        BindingFlags.Instance Or BindingFlags.NonPublic)
-                    If field Is Nothing Then
-                        field = popup.GetType().GetFields(
-                            BindingFlags.Instance Or BindingFlags.NonPublic).
-                            FirstOrDefault(Function(candidate) GetType(ModernContextMenu).IsAssignableFrom(candidate.FieldType))
-                    End If
-                    If field Is Nothing Then Return Nothing
-                    Return TryCast(field.GetValue(popup), ModernContextMenu)
-                Catch
-                    Return Nothing
-                End Try
-            End Function
-
-            Private Shared Function GetPopupItemIndex(popup As Form, location As Point) As Integer
-                Try
-                    Dim method = popup.GetType().GetMethod("获取项目索引",
-                        BindingFlags.Instance Or BindingFlags.NonPublic)
-                    If method Is Nothing Then Return -1
-                    Dim result = method.Invoke(popup, New Object() {location, True})
-                    Return If(result Is Nothing, -1, CInt(result))
-                Catch
-                    Return -1
-                End Try
-            End Function
-
-            Private Shared Function GetPopupItemBounds(popup As Form,
-                                                       itemIndex As Integer,
-                                                       location As Point) As Rectangle
-                Try
-                    Dim field = popup.GetType().GetField("项目区域列表",
-                        BindingFlags.Instance Or BindingFlags.NonPublic)
-                    Dim areas = If(field Is Nothing, Nothing,
-                        TryCast(field.GetValue(popup), System.Collections.IList))
-                    If areas IsNot Nothing AndAlso itemIndex >= 0 AndAlso itemIndex < areas.Count AndAlso
-                       TypeOf areas(itemIndex) Is Rectangle Then
-                        Return DirectCast(areas(itemIndex), Rectangle)
-                    End If
-                Catch
-                End Try
-                Return New Rectangle(location, New Size(1, 1))
             End Function
 
             Private Sub ShowTip(popup As Form,
@@ -547,7 +553,7 @@ Namespace videoenhancer
                     Return
                 End If
                 ShowStatus("用户已确认，正在启动 VideoEnhancer 更新器…", False)
-                If Not StopEnvironmentCheck(10000) Then
+                If Not Await StopEnvironmentCheckAsync() Then
                     Throw New InvalidOperationException("启动环境检查未能及时停止，请稍后重试")
                 End If
                 PluginUpdater.StartUpdate(packagePath, targetDirectory,
@@ -1153,7 +1159,7 @@ Namespace videoenhancer
             Next
         End Sub
 
-        ''' <summary>BooleanSwitch 按宿主窗口的实际 DPI 重新计算尺寸（96 DPI 基准为 38×20）。</summary>
+        ''' <summary>开关只设置配色，尺寸由所在的 ModernHorizontalPanel 统一布局。</summary>
         Private Shared Sub ConfigureDpiSwitch(switchControl As LakeUI.BooleanSwitch)
             switchControl.TrackColorOn = UiAccent
             switchControl.HoverTrackColorOn = UiAccentHover
@@ -1166,23 +1172,6 @@ Namespace videoenhancer
             switchControl.PressedKnobColor = Color.FromArgb(225, 232, 240)
             switchControl.BorderColor = Color.Transparent
             switchControl.BorderSize = 0
-            Dim applySize As Action =
-                Sub()
-                    Dim ancestor = switchControl.Parent
-                    While ancestor IsNot Nothing AndAlso Not TypeOf ancestor Is DpiLayoutPanel
-                        ancestor = ancestor.Parent
-                    End While
-                    Dim layout = TryCast(ancestor, DpiLayoutPanel)
-                    If layout IsNot Nothing Then
-                        switchControl.Size = New Size(layout.ScaleX(38), layout.ScaleY(20))
-                    Else
-                        switchControl.Size = New Size(38, 20)
-                    End If
-                End Sub
-            AddHandler switchControl.HandleCreated, Sub(sender, e) applySize()
-            AddHandler switchControl.DpiChangedAfterParent, Sub(sender, e) applySize()
-            AddHandler switchControl.ParentChanged, Sub(sender, e) applySize()
-            applySize()
         End Sub
 
         ''' <summary>统一动作按钮：按文字实际宽度决定按钮宽度，避免中文按钮被裁切。</summary>
@@ -1215,11 +1204,14 @@ Namespace videoenhancer
         Protected Overrides Sub Dispose(disposing As Boolean)
             If disposing Then
                 RemoveHandler _config.Saved, AddressOf OnConfigurationSaved
-                CloseModelMenuToolTip()
+                CloseModelMenu()
                 CloseUserModelContextMenu()
                 CloseDownloadModelContextMenu()
+                _upscaleQuery?.Cancel()
+                _interpQuery?.Cancel()
+                _segmentQuery?.Cancel()
                 _panelProcessLifetime.Dispose()
-                StopEnvironmentCheck(5000)
+                CancelEnvironmentCheck()
                 ' LakeUI 5.x 在 TabControl 隐藏时会重新显示当前绑定页。
                 ' 先解除绑定，避免父窗体销毁期间访问已经 Dispose 的 ModernPanel。
                 Try

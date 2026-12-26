@@ -24,7 +24,7 @@ try {
     foreach ($relative in @('SOURCE.txt','runtime.json')) {
         Check-ZipHash "licenses/fff-native/$relative" (Get-FileHash -LiteralPath (Join-Path $repo "cli/third-party/fff-native/$relative")).Hash
     }
-    foreach ($relative in @('aria2-next/COPYING','aria2-next/AUTHORS','aria2-next/SOURCE.txt','aria2-next/DEPENDENCY-LICENSES.txt','LakeUI/SOURCE.txt','RVE/AGPL-3.0.txt','RVE/SOURCE.txt')) {
+    foreach ($relative in @('aria2-next/COPYING','aria2-next/AUTHORS','aria2-next/SOURCE.txt','aria2-next/DEPENDENCY-LICENSES.txt','LakeUI/SOURCE.txt','RVE/AGPL-3.0.txt','RVE/Apache-2.0.txt','RVE/GMFSS-MIT.txt','RVE/SOURCE.txt')) {
         Check-ZipHash "licenses/$relative" (Get-FileHash -LiteralPath (Join-Path $repo "cli/third-party/$relative")).Hash
     }
     Check-ZipHash 'LICENSE.txt' (Get-FileHash -LiteralPath (Join-Path $repo 'LICENSE')).Hash
@@ -54,7 +54,18 @@ try {
     Check-ZipHash '7zip/7z2603-src.tar.xz' '9CBDE5099C6DEB73691B0579063DA5827522CCBBCBA3F0020FD04E8C8C16C0D4'
     Check-ZipHash 'wix/wix-6.0.2-source.tar.gz' '9490A024F2DA5140605B87D8A9415E54029F4F2A5D4C7820FDD064A2EE80DD30'
     $prefix = 'VideoEnhancer/'
-    foreach ($relative in @('LICENSE','LICENSE-SCOPE.md','VideoEnhancer.slnx','cli/Program.cs','cli/embedded-tools/rve_output_scale.py','VideoEnhancerPlugin/FffNativeRuntime.vb','release/acquire-fff-native.ps1','release/create-source-package.ps1')) {
+    foreach ($relative in @(
+        'LICENSE','LICENSE-SCOPE.md','VideoEnhancer.slnx','cli/Program.cs','cli/embedded-tools/rve_output_scale.py',
+        'VideoEnhancerPlugin/FffNativeRuntime.vb','VideoEnhancerPlugin/model-introductions.json',
+        'cli/third-party/RVE/GMFSS-MIT.txt','cli/third-party/RVE/high-bit-depth/src/pytorch/InterpolateGMFSS.py',
+        'cli/third-party/RVE/Apache-2.0.txt','cli/third-party/RVE/high-bit-depth/src/pytorch/FlowFormer.py',
+        'cli/third-party/RVE/high-bit-depth/src/utils/TiledInference.py',
+        'cli/third-party/RVE/high-bit-depth/src/pytorch/InterpolateGimmVideo.py',
+        'cli/third-party/RVE/high-bit-depth/src/pytorch/InterpolateTorch.py','cli/tests/model_quality_audit.py',
+        'docs/model-introduction-sources.md','docs/model-quality-2026-12-26.csv','docs/model-motion-2026-12-26.csv',
+        'docs/model-pairs-2026-12-26.csv',
+        'release/acquire-fff-native.ps1','release/create-source-package.ps1'
+    )) {
         Check-ZipHash $relative (Get-FileHash -LiteralPath (Join-Path $repo $relative)).Hash
     }
     if (@($zip.Entries | Where-Object { $_.FullName -match '\.(?:exe|dll|pdb)$|/(?:obj|bin|Artifacts)/' }).Count -gt 0) { throw '源码包包含二进制或本机构建缓存' }

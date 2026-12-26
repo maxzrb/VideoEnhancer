@@ -1,4 +1,4 @@
-"""对照真实 FFmpeg 验证宿主工具命令转发，不使用视频文件或模型权重。"""
+"""对照真实 FFmpeg 验证宿主工具命令转发，可用指定片源检查双输入指标。"""
 import argparse
 import os
 import re
@@ -7,6 +7,7 @@ import subprocess
 parser = argparse.ArgumentParser()
 parser.add_argument("--runtime", required=True)
 parser.add_argument("--ffmpeg", required=True)
+parser.add_argument("--input", help="用同一片源的首帧验证 PSNR 和 SSIM")
 options = parser.parse_args()
 env = dict(os.environ, VIDEOENHANCER_FFMPEG=os.path.abspath(options.ffmpeg))
 
@@ -24,10 +25,10 @@ assert (direct.stdout, direct.stderr) == (forwarded.stdout, forwarded.stderr)
 print("PASS: native filter query")
 
 # 两输入指标评测验证多组 -i、过滤器引号与输出日志均未被增强参数解析器处理。
+source = ["-i", options.input] if options.input else ["-f", "lavfi", "-i", "testsrc2=size=64x64:rate=1"]
 for metric in ("psnr", "ssim"):
-    args = ["-hide_banner", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=1",
-            "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=1",
-            "-lavfi", "[0:v][1:v]" + metric, "-frames:v", "1", "-f", "null", "-"]
+    args = ["-hide_banner", *source, *source, "-lavfi", "[0:v][1:v]" + metric,
+            "-frames:v", "1", "-f", "null", "-"]
     result = run(options.runtime, args)
     assert result.returncode == 0, result.stderr.decode("utf-8", errors="replace")
     expected = b"average:inf" if metric == "psnr" else b"All:1.000000"

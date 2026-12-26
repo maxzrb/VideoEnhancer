@@ -6,11 +6,14 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../FfmpegSettings.cs" Link="FfmpegSettings.cs" />
     <Compile Include="../../OutputScale.cs" Link="OutputScale.cs" />
     <Compile Include="../../ModelArchitectureGroups.cs" Link="ModelArchitectureGroups.cs" />
     <Compile Include="../../CliArgumentParser.cs" Link="CliArgumentParser.cs" />
     <Compile Include="../../CliOptions.cs" Link="CliOptions.cs" />
     <Compile Include="../../FfmpegOptionSpec.cs" Link="FfmpegOptionSpec.cs" />
     <Compile Include="../../VideoEncodingDefaults.cs" Link="VideoEncodingDefaults.cs" />
+    <Compile Include="../../RtxVideoBackendClient.cs" Link="RtxVideoBackendClient.cs" />
+    <Compile Include="../../PortablePaths.cs" Link="PortablePaths.cs" />
   </ItemGroup>
 </Project>

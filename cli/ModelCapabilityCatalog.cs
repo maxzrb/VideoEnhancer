@@ -16,19 +16,47 @@ internal static class ModelCapabilityCatalog
         if (!string.IsNullOrWhiteSpace(modelsDirectory)
             && UserModelCatalog.TryGet(modelPath, modelsDirectory, out var user))
         {
+            var path = Path.IsPathRooted(modelPath) ? modelPath : Path.Combine(modelsDirectory, user.RelativePath);
+            var inspected = user.Task == "interpolation" ? null : Program.InspectModelCached(path, user);
             capability = new ModelCapability
             {
                 Model = user.RelativePath,
                 Scale = user.Task == "interpolation" ? user.Scale :
-                    Program.InspectModelCached(Path.IsPathRooted(modelPath) ? modelPath : Path.Combine(modelsDirectory, user.RelativePath))?.Scale
-                    ?? NcnnModelSignatures.Get(Path.Combine(modelsDirectory, user.RelativePath))?.Scale ?? user.Scale,
+                    inspected?.Scale ?? NcnnModelSignatures.Get(path)?.Scale ?? user.Scale,
                 Architecture = user.Architecture,
                 Backends = user.Backends,
-                InputMultiple = Math.Max(1, user.InputMultiple),
+                InputMultiple = InputAlignment(user, inspected),
+                MinimumSize = inspected?.MinimumSize ?? user.MinimumSize,
                 InferenceScales = user.Backends.Contains("flashvsr", StringComparer.OrdinalIgnoreCase) ? [2, 4] : [],
             };
             return true;
         }
+        if (TryGetBuiltIn(modelPath, modelsDirectory, out capability)) return true;
+        // 手动放入 ONNX 目录的文件和转换页选择的文件也需要图本身的输入约束。
+        if (Path.IsPathFullyQualified(modelPath) && Path.GetExtension(modelPath).Equals(".onnx", StringComparison.OrdinalIgnoreCase)
+            && Program.InspectModelCached(modelPath) is { } model)
+        {
+            capability = new ModelCapability
+            {
+                Model = modelPath, Architecture = model.Architecture, Scale = model.Scale,
+                Backends = model.Backends, InputMultiple = model.InputMultiple, MinimumSize = model.MinimumSize,
+            };
+            return true;
+        }
+        return false;
+    }
+
+    // 旧清单可能把动态 ONNX 的尺寸倍数记录为 1。保留用户设置中满足原生约束的倍数。
+    internal static int InputAlignment(UserModelRecord? user, ModelImportInspection? inspected)
+    {
+        var declared = Math.Max(1, user?.InputMultiple ?? 1);
+        if (user is not null && inspected?.Format != "onnx") return declared;
+        var native = Math.Max(1, inspected?.InputMultiple ?? 1);
+        return declared % native == 0 ? declared : native;
+    }
+
+    internal static bool TryGetBuiltIn(string modelPath, string modelsDirectory, out ModelCapability capability)
+    {
         var key = NormalizeKey(modelPath, modelsDirectory);
         if (Document.Value.ByModel.TryGetValue(key, out capability!))
         {
@@ -141,5 +169,12 @@ internal sealed class ModelCapability
     public string Architecture { get; set; } = string.Empty;
     public string[] Backends { get; set; } = [];
     public int InputMultiple { get; set; } = 1;
+    public int MinimumSize { get; set; }
+
+    public int AlignSize(int length)
+    {
+        var size = Math.Max(length, MinimumSize);
+        return (size + InputMultiple - 1) / InputMultiple * InputMultiple;
+    }
     public int[] InferenceScales { get; set; } = [];
 }

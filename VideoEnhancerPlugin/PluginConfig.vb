@@ -29,7 +29,7 @@ Namespace videoenhancer
         Public Property InterpModel As String = ""
         ''' <summary>补帧倍率（RIFE --interpolate_factor，默认 2；须为大于 1 的数字）。</summary>
         Public Property InterpFactor As Double = 2.0
-        ''' <summary>RIFE 动态光流尺度；仅 CUDA/PyTorch 有效，TensorRT 由 RVE 自动禁用。</summary>
+        ''' <summary>CUDA/PyTorch 的 RIFE 和 GMFSS 按帧对调整光流尺度。</summary>
         Public Property InterpDynamicScaledOpticalFlow As Boolean = False
         ''' <summary>RIFE 转场检测阈值；数值越低越容易判定为转场。</summary>
         Public Property SceneDetectThreshold As Double = 4.0
@@ -49,7 +49,7 @@ Namespace videoenhancer
         Public Property UpscaleHalfPrecision As Boolean = False
         ''' <summary>超分推理后端：ncnn、cuda、tensorrt、onnx 或 flashvsr。</summary>
         Public Property Backend As String = "ncnn"
-        ''' <summary>补帧后端：ncnn（8bit 兼容模式）、cuda（PyTorch 权重）或 tensorrt（RIFE 权重自动构建 Engine）。</summary>
+        ''' <summary>补帧后端：ncnn（内置 RIFE 走 RGB48）、cuda（PyTorch 权重）或 tensorrt（RIFE 权重自动构建 Engine）。</summary>
         Public Property InterpBackend As String = "cuda"
         ''' <summary>补帧优先使用半精度；关闭时对 CUDA/TensorRT 强制 FP32。</summary>
         Public Property InterpHalfPrecision As Boolean = False

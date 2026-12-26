@@ -26,10 +26,13 @@ partial class Program
         }
         if (RunPreviewToolFixture(args)) return;
         if (RunConverterFixture(args)) return;
+        if (RunCatalogFixture(args)) return;
         var mode = args.FirstOrDefault(arg => arg.StartsWith("--", StringComparison.Ordinal));
-        if (mode == "--dpi" || mode == "--scroll" || mode == "--appearance")
+        if (mode == "--dpi" || mode == "--scroll" || mode == "--appearance" ||
+            (mode == "--tooltips" && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA))
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        if (mode == "--tooltips" && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        var testDesktop = mode is "--tooltips" or "--catalog";
+        if (testDesktop && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
         {
             // STA 初始化占用窗口资源，先在新线程关联测试桌面再创建界面。
             Exception failure = null;
@@ -39,9 +42,9 @@ partial class Program
             if (failure != null) throw failure;
             return;
         }
-        if (mode == "--tooltips") UseTestDesktop();
+        if (testDesktop) UseTestDesktop();
         var root = RepositoryPaths.ResolveRoot(args.FirstOrDefault(arg => !arg.StartsWith("--", StringComparison.Ordinal)));
-        var directory = mode == "--converter"
+        var directory = mode is "--converter" or "--catalog"
             ? Path.Combine(root, "tmp", "converter-" + Guid.NewGuid().ToString("N"), "Plugin")
             : Path.Combine(root, "Artifacts/model-audit/ui/Plugin");
         Directory.CreateDirectory(directory);
@@ -49,6 +52,11 @@ partial class Program
         File.Copy(Environment.GetEnvironmentVariable("VIDEOENHANCER_PREVIEW_PLUGIN") ??
                   Path.Combine(root, "VideoEnhancerPlugin/obj/plugin-artifact/videoenhancer.3fui.dll"), pluginPath, true);
         var assembly = Assembly.LoadFrom(pluginPath);
+        if (mode == "--catalog")
+        {
+            RunCatalogChecks(assembly);
+            return;
+        }
         if (mode == "--converter")
         {
             RunConverterChecks(assembly, root);
@@ -181,7 +189,21 @@ partial class Program
               "补帧关闭时仍可选择NCNN后端，不会形成无效配置死锁");
         Set(config, "InterpEnabled", true);
         Call(panel, "UpdateAdvancedControlState");
-        Check((bool)Get(interpBackendCombo, "Enabled"), "NCNN兼容配置可开启补帧");
-        Console.WriteLine("界面倍率状态验证通过；未启动宿主或显示窗口");
+        Check((bool)Get(interpBackendCombo, "Enabled"), "NCNN 配置可开启补帧");
+        var dynamicFlow = Field(panel, "_cmbDynamicOpticalFlow");
+        Set(config, "InterpDynamicScaledOpticalFlow", true);
+        foreach (var (backend, interpId, supported) in new[] {
+                     ("cuda", "RIFE/rife4.26", true), ("cuda", "GIMM-VFI/GIMM-VFI-R", false),
+                     ("cuda", "GMFSS/GMFSS-Fortuna-Union", true), ("tensorrt", "RIFE/rife4.26", false),
+                     ("ncnn", "RIFE/rife-v4.6", false), ("cuda", "RIFE/rife4.26", true) })
+        {
+            Set(config, "InterpBackend", backend);
+            Set(config, "InterpModel", interpId);
+            Call(panel, "UpdateAdvancedControlState");
+            Check((bool)Get(dynamicFlow, "Enabled") == supported &&
+                  (int)Get(dynamicFlow, "SelectedIndex") == (supported ? 1 : 0) &&
+                  (bool)Get(config, "InterpDynamicScaledOpticalFlow"), $"动态光流状态与保存值 {backend}/{interpId}");
+        }
+        Console.WriteLine("界面倍率和动态光流状态验证通过");
     }
 }

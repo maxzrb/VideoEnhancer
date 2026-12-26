@@ -7,7 +7,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>videoenhancer</AssemblyName>
     <RootNamespace>VideoEnhancer</RootNamespace>
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -104,6 +104,7 @@
                       LogicalName="VideoEnhancer.Embedded.LICENSE.txt" />
     <EmbeddedResource Include="..\LICENSE-SCOPE.md" LogicalName="VideoEnhancer.Embedded.LICENSE-SCOPE.md" />
     <EmbeddedResource Include="third-party\RVE\AGPL-3.0.txt" LogicalName="VideoEnhancer.Embedded.RVE.AGPL-3.0.txt" />
+    <EmbeddedResource Include="third-party\RVE\Apache-2.0.txt" LogicalName="VideoEnhancer.Embedded.RVE.Apache-2.0.txt" />
     <EmbeddedResource Include="embedded-tools\rve_output_scale.py" LogicalName="VideoEnhancer.Embedded.rve_output_scale.py" />
     <EmbeddedResource Include="embedded-tools\rve-flashvsr-backend.py" LogicalName="VideoEnhancer.Embedded.rve-flashvsr-backend.py" />
     <EmbeddedResource Include="embedded-tools\rve-basicvsrpp-backend.py" LogicalName="VideoEnhancer.Embedded.rve-basicvsrpp-backend.py" />

@@ -95,9 +95,25 @@ partial class Program
                 SharedCall(stop, "PreserveOutputPath", task, "stop-id");
                 Check(!File.Exists(marker) && File.ReadAllText(neighbor) == "用户文件",
                       "停止任务只清除插件工作目录中该任务的标记，保留输出旁的同名文件");
+                var pending = (IDictionary)stop.GetField("_preservedOutputs", Flags)!.GetValue(null)!;
+                var item = pending[native.ID]!;
+                // 用模拟宿主的直接清理模式，明确区分未知、已封装和确认残缺的三个状态。
+                FFmpegFreeUI.设置_v6.实例对象.任务失败自动删除输出文件 = 1;
+                File.WriteAllText(output, "原有视频");
+                SharedCall(stop, "FinishOutput", item);
+                Check(File.ReadAllText(output) == "原有视频", "停止时缺少任务标记不删除已有成品");
+                File.WriteAllText(marker, "complete");
+                SharedCall(stop, "FinishOutput", item);
+                Check(File.ReadAllText(output) == "原有视频" && !File.Exists(marker), "保留已封装的部分输出并清理标记");
+                File.WriteAllText(marker, "incomplete");
+                SharedCall(stop, "FinishOutput", item);
+                Check(!File.Exists(output) && !File.Exists(marker), "仅按宿主设置清理确认残缺的 MP4");
+                pending.Remove(native.ID);
             }
             finally
             {
+                FFmpegFreeUI.设置_v6.实例对象.任务失败自动删除输出文件 = 0;
+                File.Delete(output);
                 File.Delete(marker);
                 File.Delete(neighbor);
                 outputDir.Delete();

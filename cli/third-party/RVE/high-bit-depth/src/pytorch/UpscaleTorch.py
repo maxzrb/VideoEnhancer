@@ -1,20 +1,19 @@
 import os
 import math
 import base64
+import hashlib
 import re
 
 import gc
 from .TorchUtils import TorchUtils
 from .UpscaleModelWrapper import UpscaleModelWrapper
-import torch as torch
+import torch
 import torch.nn.functional as F
-import sys
 from time import sleep
 
-from ..utils.Util import log, CudaChecker
+from ..utils.Util import log
 from ..utils.Frame import Frame
-HAS_PYTORCH_CUDA = CudaChecker().HAS_PYTORCH_CUDA
-import numpy as np
+from ..utils.TiledInference import stitch, tile_axis
 
 _FP32_ONLY_FOR_FP16 = {
     "pytorch": re.compile(r"SwinIR|GRL|DAT2|AniToon-RPLKSRL", re.IGNORECASE),
@@ -29,6 +28,22 @@ def _resolve_upscale_precision(model_path, backend, precision):
         log(f"{os.path.basename(model_path)} 的 FP16 数值不稳定，自动改用 FP32")
         return "float32"
     return precision
+
+
+def configure_ditn_attention(model, checkpoint):
+    """按训练框架恢复 AniScale2 的注意力缩放，不改变原权重或其他 DITN 模型。"""
+    if type(model).__name__ != "DITN_Real":
+        return
+    with open(checkpoint, "rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    if digest != "783d332ee5049c5a60fedd6f20573838751cca9d3476b9de55a061a7358b145a":
+        return
+    # neoSR 训练时实际走 scaled_dot_product_attention，缩放为 1/sqrt(H*W)。
+    # Spandrel 读取的是训练时未参与计算的 temperature，原值 1 会让颜色失真。
+    with torch.no_grad():
+        for module in model.modules():
+            if type(module).__name__ == "ISA":
+                module.temperature.fill_(1.0 / model.patch_size)
 
 
 class _PrebuiltTensorRTEngine:
@@ -58,7 +73,6 @@ class _PrebuiltTensorRTEngine:
 
         self.__device = device
         metadata = self.__inspect_engine()
-        self.__input_name = metadata["input_name"]
         self.__input_min_shape = metadata["input_min_shape"]
         self.__input_opt_shape = metadata["input_opt_shape"]
         self.__input_max_shape = metadata["input_max_shape"]
@@ -151,12 +165,13 @@ class _PrebuiltTensorRTEngine:
             else:
                 input_min_shape = input_opt_shape = input_max_shape = input_shape
 
-            context = engine.create_execution_context()
-            if context is None or not context.set_input_shape(input_name, input_opt_shape):
-                raise RuntimeError(
-                    f"TensorRT could not select the optimum input shape {input_opt_shape}."
-                )
-            output_shape = tuple(context.get_tensor_shape(output_name))
+            # CLI 编译的静态引擎可以直接读输出尺寸，无需再为探测分配一份执行上下文。
+            output_shape = tuple(engine.get_tensor_shape(output_name))
+            if any(dimension < 0 for dimension in output_shape):
+                context = engine.create_execution_context()
+                if context is None or not context.set_input_shape(input_name, input_opt_shape):
+                    raise RuntimeError(f"TensorRT 无法使用输入尺寸 {input_opt_shape}")
+                output_shape = tuple(context.get_tensor_shape(output_name))
             if any(dimension < 1 for dimension in output_shape):
                 raise RuntimeError(
                     f"TensorRT returned an invalid output shape {output_shape}."
@@ -173,7 +188,6 @@ class _PrebuiltTensorRTEngine:
                 )
 
             return {
-                "input_name": input_name,
                 "input_min_shape": input_min_shape,
                 "input_opt_shape": input_opt_shape,
                 "input_max_shape": input_max_shape,
@@ -221,18 +235,8 @@ class _PrebuiltTensorRTEngine:
             selected.append(max(minimum, min(actual, maximum)))
         return tuple(selected)
 
-    def get_dummy_input(self, width, height):
-        return torch.zeros(
-            (1, 3, height, width),
-            dtype=self.__precision,
-            device=self.__device,
-        )
-
     def get_model(self):
         return self.__model
-
-    def load_model(self, model):
-        self.__model = model.eval()
 
     def __call__(self, image):
         height, width = image.shape[-2:]
@@ -249,60 +253,8 @@ class _PrebuiltTensorRTEngine:
         return self.__model(image)
 
 
-def process_output(output, hdr_mode):
-    # Step 1: Squeeze the first dimension
-    output = np.squeeze(output, axis=0)
-
-    # Step 2: Permute axes from (C, H, W) to (H, W, C)
-    output = np.transpose(output, (1, 2, 0))
-
-    # Step 3: Clamp values to the range [0, 1]
-    output = np.clip(output, 0, 1)
-
-    # Step 4: Multiply by scaling factor
-    scale_factor = 65535.0
-    output = output * scale_factor
-
-    # Step 5: Convert to appropriate dtype
-    dtype = np.uint16
-    output = output.astype(dtype)
-
-    return output
-
 class UpscalePytorch:
-    """A class for upscaling images using PyTorch.
-
-    Args:
-        modelPath (str): The path to the model file.
-        device (str, optional): The device to use for inference. Defaults to "default".
-        tile_pad (int, optional): The padding size for tiles. Defaults to 10.
-        precision (str, optional): The precision mode for the model. Defaults to "auto".
-        width (int, optional): The width of the input image. Defaults to 1920.
-        height (int, optional): The height of the input image. Defaults to 1080.
-        backend (str, optional): The backend for inference. Defaults to "pytorch".
-        trt_workspace_size (int, optional): The workspace size for TensorRT. Defaults to 0.
-        trt_cache_dir (str, optional): The cache directory for TensorRT. Defaults to modelsDirectory().
-
-    Attributes:
-        tile_pad (int): The padding size for tiles.
-        dtype (torch.dtype): The data type for the model.
-        device (torch.device): The device used for inference.
-        model (torch.nn.Module): The loaded model.
-        width (int): The width of the input image.
-        height (int): The height of the input image.
-        scale (float): The scale factor of the model.
-
-    Methods:
-        handlePrecision(precision): Handles the precision mode for the model.
-        loadModel(modelPath, dtype, device): Loads the model from file.
-        bytesToFrame(frame): Converts bytes to a torch tensor.
-        tensorToNPArray(image): Converts a torch tensor to a NumPy array.
-        renderImage(image): Renders an image using the model.
-        renderToNPArray(image): Renders an image and returns it as a NumPy array.
-        renderImagesInDirectory(dir): Renders all images in a directory.
-        getScale(): Returns the scale factor of the model.
-        saveImage(image, fullOutputPathLocation): Saves an image to a file.
-        renderTiledImage(image, tile_size): Renders a tiled image."""
+    """处理单帧或按位置维护时序状态，支持 PyTorch 权重和 TensorRT 引擎。"""
 
     @torch.inference_mode()
     def __init__(
@@ -355,228 +307,136 @@ class UpscalePytorch:
         self.stream = self.torchUtils.init_stream(gpu_id=gpu_id)
         self.f2tstream = self.torchUtils.init_stream(gpu_id=gpu_id)
         self.prepareStream = self.torchUtils.init_stream(gpu_id=gpu_id)
-        self.convertStream = self.torchUtils.init_stream(gpu_id=gpu_id)
         self._load()
 
     @torch.inference_mode()
     def _load(self):
-
-        self.trt_min_shape = [128, 128]
-        self.trt_opt_shape = [1920, 1080]
-        self.trt_max_shape = [1920, 1920]
-        
-
-        if self.videoWidth > 1920 or self.videoHeight > 1920 and not self.trt_static_shape:
-            log("The video resolution is very large for TensorRT dynamic shape and will use a lot of VRAM, falling back to static shape")
-            self.trt_static_shape = True
-
-        if self.videoWidth < 128 or self.videoHeight < 128 and not self.trt_static_shape:
-            log("The video resolution is too small for TensorRT dynamic shape, falling back to static shape")
-            self.trt_static_shape = True
-
-        
+        self.uses_temporal_window = False
+        self._anime_states = {}
         with self.torchUtils.run_stream(self.prepareStream):
             if self.backend == "tensorrt" and os.path.splitext(self.modelPath)[1].lower() == ".engine":
-                self.upscale_model_wrapper = _PrebuiltTensorRTEngine(self.modelPath, self.device, self.dtype)
-                self.scale = self.upscale_model_wrapper.get_scale()
-                self.dtype = self.upscale_model_wrapper.get_input_dtype()
-
-                if self.tilesize == 0 and self.upscale_model_wrapper.supports_shape(
-                    self.videoWidth, self.videoHeight
-                ):
-                    self.pad_w = self.videoWidth
-                    self.pad_h = self.videoHeight
-                    self.use_tiling = False
-                else:
-                    selected_shape = self.upscale_model_wrapper.select_input_shape(
-                        self.videoWidth if self.tilesize == 0 else self.tilesize + 2 * self.tile_pad,
-                        self.videoHeight if self.tilesize == 0 else self.tilesize + 2 * self.tile_pad,
-                    )
-                    self.pad_h, self.pad_w = selected_shape[-2:]
-                    max_tile_w = self.pad_w - 2 * self.tile_pad
-                    max_tile_h = self.pad_h - 2 * self.tile_pad
-                    if max_tile_w < 1 or max_tile_h < 1:
-                        raise ValueError(
-                            f"TensorRT engine input {selected_shape} is too small for "
-                            f"tile padding {self.tile_pad}."
-                        )
-                    requested_tile = self.tilesize if self.tilesize > 0 else max(
-                        max_tile_w, max_tile_h
-                    )
-                    self.tile = [
-                        min(requested_tile, max_tile_w),
-                        min(requested_tile, max_tile_h),
-                    ]
-                    self.use_tiling = True
-                    log(
-                        f"Using TensorRT tiled inference with content tile "
-                        f"{self.tile[0]}x{self.tile[1]} and engine input "
-                        f"{self.pad_w}x{self.pad_h}."
-                    )
-                self.torchUtils.clear_cache()
-                self.torchUtils.sync_all_streams()
-                return
-            self.upscale_model_wrapper = UpscaleModelWrapper(
-                model_path=self.modelPath,
-                device=self.device,
-                precision=self.dtype
-            )
-            self.scale = self.upscale_model_wrapper.get_scale()
-            
-            match self.scale:
-                case 1:
-                    modulo = 4
-                case 2:
-                    modulo = 2
-                case _:
-                    modulo = 1
-            modulo = math.lcm(modulo, self.input_multiple)
-            if all(t > 0 for t in self.tile):
-                self.pad_w = (
-                    math.ceil(
-                        min(self.tile[0] + 2 * self.tile_pad, self.videoWidth) / modulo
-                    )
-                    * modulo
-                )
-                self.pad_h = (
-                    math.ceil(
-                        min(self.tile[1] + 2 * self.tile_pad, self.videoHeight) / modulo
-                    )
-                    * modulo
-                )
+                self._load_prebuilt_engine()
             else:
-                modulo = 1 if self.videoWidth < 720 or self.videoHeight < 720 else 1
-                self.pad_w = math.ceil(self.videoWidth / modulo) * modulo
-                self.pad_h = math.ceil(self.videoHeight / modulo) * modulo
-
-            if self.backend == "tensorrt":
-                self.tensorrt_example_inputs = (self.upscale_model_wrapper.get_dummy_input(self.pad_w, self.pad_h),) # gotta make a tuple cause im dumb.
-                from .TensorRTHandler import TorchTensorRTHandler
-
-                trtHandler = TorchTensorRTHandler(
-                    model_parent_path=os.path.dirname(self.modelPath),
-                    trt_optimization_level=self.trt_optimization_level,
-
-                )
-                static_dimensions = f"{self.pad_w}x{self.pad_h}"
-                
-                for i in range(2):
-                    self.trt_min_shape[i] = math.ceil(self.trt_min_shape[i] / modulo) * modulo
-                    self.trt_opt_shape[i] = math.ceil(self.trt_opt_shape[i] / modulo) * modulo
-                    self.trt_max_shape[i] = math.ceil(self.trt_max_shape[i] / modulo) * modulo
-
-                dynamic_dimensions = (
-                    f"min-{self.trt_min_shape[0]}x{self.trt_min_shape[1]}"
-                    f"_opt-{self.trt_opt_shape[0]}x{self.trt_opt_shape[1]}"
-                    f"_max-{self.trt_max_shape[0]}x{self.trt_max_shape[1]}"
-                )
-                self.trt_engine_name = os.path.join(
-                    (
-                        f"{os.path.basename(self.modelPath)}"
-                        + f"_{'fp16' if self.dtype == torch.float16 else 'fp32'}"
-                        + f"_{torch.cuda.get_device_name(self.device)}"
-                        + f"_trt-{trtHandler.tensorrt_version}"
-                        + f"_torch_tensorrt-{trtHandler.torch_tensorrt_version}"
-                        + f"_opt-{self.trt_optimization_level}"
-                        + (
-                            f"_workspace-{self.trt_workspace_size}"
-                            if self.trt_workspace_size > 0
-                            else ""
-                        )
-                    ),
-                )
-                self.trt_engine_static_name = self.trt_engine_name + f"_{static_dimensions}.engine"
-                self.trt_engine_dynamic_name = self.trt_engine_name + f"_{dynamic_dimensions}.engine"
-                self.trt_engine_name = self.trt_engine_static_name if self.trt_static_shape else self.trt_engine_dynamic_name
-
-                if not trtHandler.check_engine_exists(self.trt_engine_name):
-                    
-                    if self.trt_static_shape:
-                        dynamic_shapes = None
-                        
-                    else:
-                        self.trt_min_shape.reverse()
-                        self.trt_opt_shape.reverse()
-                        self.trt_max_shape.reverse()
-
-                        _height = torch.export.Dim("height", min=self.trt_min_shape[0] // modulo, max=self.trt_max_shape[0] // modulo)
-                        _width = torch.export.Dim("width", min=self.trt_min_shape[1] // modulo, max=self.trt_max_shape[1] // modulo)
-                        dim_height = _height * modulo
-                        dim_width = _width * modulo
-                        dynamic_shapes = {"x": {2: dim_height, 3: dim_width}}
-
-                    try:
-                        trt_engine = trtHandler.build_engine(
-                            self.upscale_model_wrapper.get_model(),
-                            self.dtype,
-                            self.device,
-                            example_inputs=self.tensorrt_example_inputs,
-                            trt_engine_name=self.trt_engine_name,
-                            trt_multi_precision_engine=False,
-                            dynamic_shapes=dynamic_shapes,
-                        )
-                        trtHandler.save_engine(
-                            trt_engine,
-                            self.trt_engine_name,
-                            example_inputs=self.tensorrt_example_inputs,
-                        )
-
-                    except Exception as e:
-                        if dynamic_shapes is not None:
-                            print(f"ERROR: building TensorRT engine with dynamic shapes, trying without.\n", file=sys.stderr)
-
-                            if trtHandler.check_engine_exists(self.trt_engine_static_name):
-                                trtHandler.load_engine(
-                                    trt_engine_name=self.trt_engine_static_name
-                                )
-
-                            else:
-
-                                trt_engine = trtHandler.build_engine(
-                                    self.upscale_model_wrapper.get_model(),
-                                    self.dtype,
-                                    self.device,
-                                    example_inputs=self.tensorrt_example_inputs,
-                                    trt_engine_name=self.trt_engine_static_name,
-                                    trt_multi_precision_engine=False,
-                                )
-                                trtHandler.save_engine(
-                                    trt_engine,
-                                    self.trt_engine_static_name,
-                                    example_inputs=self.tensorrt_example_inputs,
-                                )
-                            self.trt_engine_name = self.trt_engine_static_name
-                        else:
-                            raise RuntimeError(
-                                f"Failed to build TensorRT engine: {e}\n"
-                            )
-                model = trtHandler.load_engine(trt_engine_name=self.trt_engine_name)
-                self.upscale_model_wrapper.load_model(model)
-                
-
+                self._load_weights()
         self.torchUtils.clear_cache()
         self.torchUtils.sync_all_streams()
+
+    def _load_prebuilt_engine(self):
+        self.upscale_model_wrapper = _PrebuiltTensorRTEngine(self.modelPath, self.device, self.dtype)
+        self.scale = self.upscale_model_wrapper.get_scale()
+        self.dtype = self.upscale_model_wrapper.get_input_dtype()
+
+        if self.tilesize == 0 and self.upscale_model_wrapper.supports_shape(
+            self.videoWidth, self.videoHeight
+        ):
+            self.pad_w = self.videoWidth
+            self.pad_h = self.videoHeight
+            self.use_tiling = False
+        else:
+            selected_shape = self.upscale_model_wrapper.select_input_shape(
+                self.videoWidth if self.tilesize == 0 else self.tilesize + 2 * self.tile_pad,
+                self.videoHeight if self.tilesize == 0 else self.tilesize + 2 * self.tile_pad,
+            )
+            self.pad_h, self.pad_w = selected_shape[-2:]
+            # 固定引擎的有效范围由 tile_axis 统一计算。整幅能放入窗口时无需为留边再切一块。
+            self.use_tiling = True
+            log(f"Using TensorRT tiled inference with engine input {self.pad_w}x{self.pad_h}.")
+
+    def _load_weights(self):
+        self.upscale_model_wrapper = UpscaleModelWrapper(
+            model_path=self.modelPath,
+            device=self.device,
+            precision=self.dtype
+        )
+        self.scale = self.upscale_model_wrapper.get_scale()
+
+        configure_ditn_attention(self.upscale_model_wrapper.get_model(), self.modelPath)
+        self.uses_temporal_window = type(self.upscale_model_wrapper.inference_helper).__name__ == "AnimeSRInferenceHelper"
+        modulo = {1: 4, 2: 2}.get(self.scale, 1)
+        self.tile_multiple = math.lcm(modulo, self.input_multiple)
+        if self.backend == "tensorrt":
+            self._compile_source_engine()
+
+    def _compile_source_engine(self):
+        """直接运行 RVE 源权重时才编译。插件的普通任务由 CLI 先构建，再走预编译入口。"""
+        from .TensorRTHandler import TorchTensorRTHandler
+
+        def aligned(side):
+            return math.ceil(side / self.tile_multiple) * self.tile_multiple
+
+        def extent(side):
+            if self.tilesize:
+                return aligned(min(self.tilesize + 2 * self.tile_pad, side))
+            return math.ceil(side / self.input_multiple) * self.input_multiple
+
+        self.pad_w, self.pad_h = extent(self.videoWidth), extent(self.videoHeight)
+        directory = os.environ.get("VIDEOENHANCER_WORK_DIR") or os.path.dirname(self.modelPath)
+        handler = TorchTensorRTHandler(
+            model_parent_path=directory,
+            trt_optimization_level=self.trt_optimization_level,
+            trt_workspace_size=self.trt_workspace_size,
+            max_aux_streams=self.trt_aux_streams,
+            debug=self.trt_debug,
+        )
+        precision = "fp16" if self.dtype == torch.float16 else "fp32"
+        name = (f"{os.path.basename(self.modelPath)}_{precision}_{torch.cuda.get_device_name(self.device)}"
+                f"_trt-{handler.tensorrt_version}_torch_tensorrt-{handler.torch_tensorrt_version}"
+                f"_opt-{self.trt_optimization_level}")
+        if self.trt_workspace_size > 0:
+            name += f"_workspace-{self.trt_workspace_size}"
+        example = (self.upscale_model_wrapper.get_dummy_input(self.pad_w, self.pad_h),)
+
+        def build(key, shapes=None):
+            if not handler.check_engine_exists(key):
+                engine = handler.build_engine(self.upscale_model_wrapper.get_model(), self.dtype, self.device,
+                                              example_inputs=example, trt_engine_name=key, dynamic_shapes=shapes)
+                handler.save_engine(engine, key, example_inputs=example)
+            return key
+
+        size = (self.videoWidth, self.videoHeight)
+        key = None
+        if not self.trt_static_shape and min(size) >= 128 and max(size) <= 1920:
+            low, high = aligned(128), aligned(1920)
+            dynamic = f"{name}_min-{low}x{low}_opt-{high}x{aligned(1080)}_max-{high}x{high}.engine"
+            multiple = self.tile_multiple
+            try:
+                dims = {i: torch.export.Dim(axis, min=low // multiple, max=high // multiple) * multiple
+                        for i, axis in ((2, "height"), (3, "width"))}
+                key = build(dynamic, {"x": dims})
+            except Exception as error:
+                log(f"动态 TensorRT 构建失败，转为固定尺寸：{error}")
+        if key is None:
+            key = build(f"{name}_{self.pad_w}x{self.pad_h}.engine")
+        self.upscale_model_wrapper.load_model(handler.load_engine(trt_engine_name=key))
 
     @torch.inference_mode()
     def hotUnload(self):
         self.upscale_model_wrapper = None
+        self._anime_states.clear()
         gc.collect()
         self.torchUtils.clear_cache()
-        if HAS_PYTORCH_CUDA:
-            torch.cuda.reset_max_memory_allocated()
-            torch.cuda.reset_max_memory_cached()
 
     @torch.inference_mode()
     def hotReload(self):
         self._load()
     
     @torch.inference_mode()
-    def __call__(self, image: Frame) -> Frame:
+    def __call__(self, image: Frame, *, previous=None, following=None) -> Frame:
         dtype = image.dtype
         gpu_id = image.gpu_id
         device = image.device
         with self.torchUtils.run_stream(self.f2tstream):  # type: ignore
             image_tensor = image.get_frame_tensor()
+            if self.uses_temporal_window:
+                # 普通图片独立推理，视频由入口补齐首尾邻帧，中心帧始终是本次输出。
+                if previous is None:
+                    previous = following = image
+                if previous is image:
+                    self._anime_states.clear()
+                before = image_tensor if previous is image else previous.get_frame_tensor()
+                after = image_tensor if following is image else following.get_frame_tensor()
+                image_tensor = torch.cat((before, image_tensor, after), dim=1)
+                del before, after
         del image
         self.torchUtils.sync_stream(self.f2tstream)
 
@@ -589,99 +449,55 @@ class UpscalePytorch:
                 pad_w = (-original_w) % self.input_multiple
                 if pad_h or pad_w:
                     image_tensor = F.pad(image_tensor, (0, pad_w, 0, pad_h), "replicate")
-                output = self.upscale_model_wrapper(image_tensor)
+                output = self._infer(image_tensor, (0, 0))
                 output = output[:, :, : original_h * self.scale, : original_w * self.scale]
             else:
                 output = self.renderTiledImage(image_tensor)
             
-            retFrame = Frame(self.backend, self.videoWidth * self.scale, self.videoHeight * self.scale, device=device, gpu_id=gpu_id, hdr_mode=self.hdr_mode, dtype=dtype)
+            height, width = output.shape[-2:]
+            retFrame = Frame(self.backend, width, height, device=device, gpu_id=gpu_id, hdr_mode=self.hdr_mode, dtype=dtype)
             
             retFrame.set_frame_tensor(output, producer_stream=self.stream)
         return retFrame
  
+    def _infer(self, tensor, tile):
+        if not self.uses_temporal_window:
+            return self.upscale_model_wrapper(tensor)
+
+        # 递归状态只沿时间轴传递，邻接分块不能接收彼此的上一帧。
+        if tile in self._anime_states:
+            previous, state = self._anime_states[tile]
+        else:
+            h, w = tensor.shape[-2:]
+            previous = tensor.new_zeros(1, 3, h * self.scale, w * self.scale)
+            state = tensor.new_zeros(1, 64, h, w)
+        output, state = self.upscale_model_wrapper.get_model()(tensor, previous, state)
+        self._anime_states[tile] = output, state
+        return output
+
     def getScale(self):
         return self.upscale_model_wrapper.get_scale()
 
     @torch.inference_mode()
-    def renderTiledImage(
-        self,
-        img: torch.Tensor,
-    ) -> torch.Tensor:
+    def renderTiledImage(self, img: torch.Tensor) -> torch.Tensor:
+        batch, _, height, width = img.shape
         scale = self.scale
-        tile = self.tile
-        tile_pad = self.tile_pad
+        fixed = self.backend == "tensorrt"
+        multiple = 1 if fixed else self.tile_multiple
+        rows = tile_axis(height, self.tile[1], self.tile_pad, multiple, window=self.pad_h if fixed else None)
+        columns = tile_axis(width, self.tile[0], self.tile_pad, multiple, window=self.pad_w if fixed else None)
 
-        batch, channel, height, width = img.shape
-        output_shape = (batch, channel, height * scale, width * scale)
+        def infer(x, y, x0, y0, x1, y1):
+            tile = img[:, :, y0:y1, x0:x1].to(device=self.device, dtype=self.dtype)
+            h, w = tile.shape[-2:]
+            # 只有固定引擎要求完整窗口。动态网络尾块只补足对齐，避免重复计算大块边缘像素。
+            pad_h = self.pad_h - h if fixed else -h % multiple
+            pad_w = self.pad_w - w if fixed else -w % multiple
+            if pad_h or pad_w:
+                tile = F.pad(tile, (0, pad_w, 0, pad_h), "replicate")
+            return self._infer(tile, (x, y)).to(dtype=self.dtype)
 
-        # start with black image
-        output = img.new_zeros(output_shape).to(device=self.device, dtype=self.dtype)
-
-        tiles_x = math.ceil(width / tile[0])
-        tiles_y = math.ceil(height / tile[1])
-
-        # loop over all tiles
-        for y in range(tiles_y):
-            for x in range(tiles_x):
-                # extract tile from input image
-                ofs_x = x * tile[0]
-                ofs_y = y * tile[1]
-
-                # input tile area on total image
-                input_start_x = ofs_x
-                input_end_x = min(ofs_x + tile[0], width)
-                input_start_y = ofs_y
-                input_end_y = min(ofs_y + tile[1], height)
-
-                # input tile area on total image with padding
-                input_start_x_pad = max(input_start_x - tile_pad, 0)
-                input_end_x_pad = min(input_end_x + tile_pad, width)
-                input_start_y_pad = max(input_start_y - tile_pad, 0)
-                input_end_y_pad = min(input_end_y + tile_pad, height)
-
-                # input tile dimensions
-                input_tile_width = input_end_x - input_start_x
-                input_tile_height = input_end_y - input_start_y
-
-                input_tile = img[
-                    :,
-                    :,
-                    input_start_y_pad:input_end_y_pad,
-                    input_start_x_pad:input_end_x_pad,
-                ].to(device=self.device, dtype=self.dtype)
-
-                h, w = input_tile.shape[2:]
-                input_tile = F.pad(
-                    input_tile, (0, self.pad_w - w, 0, self.pad_h - h), "replicate"
-                )
-
-                # process tile
-                output_tile = self.upscale_model_wrapper(
-                    input_tile
-                )
-
-                output_tile = output_tile[:, :, : h * scale, : w * scale]
-
-                # output tile area on total image
-                output_start_x = input_start_x * scale
-                output_end_x = input_end_x * scale
-                output_start_y = input_start_y * scale
-                output_end_y = input_end_y * scale
-
-                # output tile area without padding
-                output_start_x_tile = (input_start_x - input_start_x_pad) * scale
-                output_end_x_tile = output_start_x_tile + input_tile_width * scale
-                output_start_y_tile = (input_start_y - input_start_y_pad) * scale
-                output_end_y_tile = output_start_y_tile + input_tile_height * scale
-
-                # put tile into output image
-                output[
-                    :, :, output_start_y:output_end_y, output_start_x:output_end_x
-                ] = output_tile[
-                    :,
-                    :,
-                    output_start_y_tile:output_end_y_tile,
-                    output_start_x_tile:output_end_x_tile,
-                ]
-
-        return output
+        if len(rows) == len(columns) == 1:
+            return infer(0, 0, 0, 0, width, height)[:, :, :height * scale, :width * scale]
+        output = img.new_empty((batch, 3, height * scale, width * scale), device=self.device, dtype=self.dtype)
+        return stitch(output, rows, columns, scale, infer)

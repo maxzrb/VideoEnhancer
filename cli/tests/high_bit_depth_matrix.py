@@ -59,7 +59,7 @@ def plan(root):
         case = dict(layer=layer, ub=ub, up=um.get("id", ""), ib=ib,
                     interp=im.get("id", ""), scale=um.get("scale", 1),
                     precision=precision, flow=flow, width=w, height=h,
-                    kind="video", tile=0, output_scale=0, **extra)
+                    kind="video", tile=0, output_scale=0, source="sample3.mp4", **extra)
         case["id"] = hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()[:16]
         if case not in cases:
             cases.append(case)
@@ -126,8 +126,9 @@ def plan(root):
         cases[-1]["kind"] = "segments"
     add("default-encoder", ("cuda", compact))
     cases[-1]["kind"] = "default"
-    ncnn_rife = next(m for m in cats["interp", "ncnn"] if m["architecture"] == "RIFE")
-    add("ncnn-interp-compat", interp=("ncnn", ncnn_rife), expected_8bit_compat=True)
+    for model in cats["interp", "ncnn"]:
+        if model["architecture"] == "RIFE":
+            add("ncnn-interp-rgb48", interp=("ncnn", model))
     # id 最后计算，覆盖图片/分段/分块等入口差异。
     for c in cases:
         c["id"] = hashlib.sha256(json.dumps({k:v for k,v in c.items() if k != "id"}, sort_keys=True).encode()).hexdigest()[:16]
@@ -135,24 +136,19 @@ def plan(root):
 
 
 def fixture(root, ffmpeg, w, h):
-    path = root / "fixtures" / f"rgb48-{w}x{h}.mkv"
+    # 使用 AniDoc 镜头，缩放、色彩转换和编码均保留低位信息。
+    clip = root / "inputs/sample3.mp4"
+    if hashlib.sha256(clip.read_bytes()).hexdigest() != "d7c3d854d621b07fdc56edaf215ba3b008739895443b5f126cc240888d809ea1":
+        raise ValueError(f"请提供原版 AniDoc sample3.mp4：{clip}")
+    path = root / "fixtures" / f"sample3-rgb48-{w}x{h}.mkv"
     image = path.with_suffix(".png")
     if path.exists() and image.exists():
         return path, image
     path.parent.mkdir(exist_ok=True)
-    y, x = np.mgrid[:h, :w]
-    frames = []
-    for index in range(4):
-        ramp = (x + y * w) / (w * h - 1)
-        red = 4096 + ramp * 52000
-        green = 6000 + (0.65 * x / w + 0.35 * y / h) * 50000
-        blue = 8000 + (0.3 + 0.25 * np.sin(x / w * 12 + index / 3) + 0.2 * y / h) * 48000
-        rgb = np.stack((red, green, blue), axis=-1).astype("<u2")
-        rgb[h//3:h//2, w//4+index:w//2+index] = [54000, 16000, 26000]
-        frames.append(rgb)
-    capture([ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le",
-             "-s", f"{w}x{h}", "-r", "4", "-i", "pipe:0", "-c:v", "ffv1", "-level", "3",
-             "-pix_fmt", "gbrp16le", path], input=np.stack(frames).tobytes())
+    filters = (f"scale={w}:{h}:flags=lanczos+accurate_rnd:force_original_aspect_ratio=increase,"
+               f"crop={w}:{h},format=gbrp16le,settb=1/4,setpts=N")
+    capture([ffmpeg, "-v", "error", "-y", "-i", clip, "-an", "-frames:v", "4",
+             "-vf", filters, "-r", "4", "-c:v", "ffv1", "-level", "3", "-pix_fmt", "gbrp16le", path])
     capture([ffmpeg, "-v", "error", "-y", "-i", path, "-frames:v", "1", "-pix_fmt", "rgb48be", image])
     return path, image
 
@@ -212,13 +208,9 @@ def probe(root, path, c):
     formats = ("yuv420p10le",) if c["kind"] == "default" else ("gbrp16le", "rgb48be", "rgb48le", "rgba64be", "rgba64le")
     if meta["pix_fmt"] not in formats:
         return "FAIL_BITDEPTH", meta
-    if c.get("expected_8bit_compat"):
-        # NCNN RIFE 真实计算仍为8bit；只要求插帧结果按每码值×257扩展回RGB48，不冒称256级以上精度。
-        if meta["expanded_8bit_frames"] == 0:
-            return "FAIL_NCNN_COMPAT", meta
-        if min(meta["levels"]) < 64 or min(meta["range"]) < 1024 or max(meta["clipped_fraction"]) > 0.90:
-            return "FAIL_CONTENT", meta
-    elif min(meta["levels"]) <= 256 or min(meta["range"]) < 1024 or max(meta["clipped_fraction"]) > 0.90:
+    if c["ib"] == "ncnn" and any(np.all(f % 257 == 0) for f in pixels[1::2]):
+        return "FAIL_NCNN_RGB24", meta
+    if min(meta["levels"]) <= 256 or min(meta["range"]) < 1024 or max(meta["clipped_fraction"]) > 0.90:
         return "FAIL_CONTENT", meta
     return "PASS", meta
 
@@ -264,6 +256,8 @@ def execute(root, c, cats, timeout, trt_timeout, attempt=""):
         r"[^\n]*(?:Using Device:|Loaded ONNX model with|Loaded prebuilt TensorRT|NVIDIA GeForce|vulkan|Vulkan)[^\n]*", text)))[:15]
     record["precision_evidence"] = sorted(set(re.findall(
         r"[^\n]*(?:precision|Precision|float16|float32|FP16|FP32)[^\n]*", text)))[-25:]
+    if status == "PASS" and "NCNN 在 Vulkan 清理阶段异常退出" in text:
+        status = "FAIL_NCNN_CLEANUP"
     if status == "PASS" and "Loaded ONNX model with CPUExecutionProvider" in text:
         status = "DEGRADED_CPU"
     if status == "PASS" and re.search(r"invalid value encountered|NaN|non.finite", text, re.I):

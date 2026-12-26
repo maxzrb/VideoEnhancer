@@ -212,6 +212,9 @@ def main():
             f"'{os.path.basename(checkpoint)}' requires input shape {tuple(example.shape)}"
         )
     model = wrapper.get_model().eval()
+    if type(model).__name__ == "DITN_Real":
+        from src.pytorch.UpscaleTorch import configure_ditn_attention
+        configure_ditn_attention(model, checkpoint)
     native_scale = wrapper.get_scale()
     scale = args.output_scale or native_scale
     if scale < 1 or scale > native_scale:

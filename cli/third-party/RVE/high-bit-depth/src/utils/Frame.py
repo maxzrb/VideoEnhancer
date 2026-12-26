@@ -4,8 +4,8 @@ try:
     import numpy as np
 except ImportError:
     pass
-from .Util import resize_image_np, log
-from .PixelFormat import to_uint16
+from .Util import resize_image_np
+from .PixelFormat import to_uint16, to_uint8_compat
 _torch = None
 
 @lru_cache(maxsize=32)
@@ -33,7 +33,7 @@ class Frame:
         self.tensor_conversions = 0
         self._tensor: Optional[Any] = None
         self._np: Optional[np.ndarray] = None
-        self._bytes: Optional[bytes] = None
+        self._bytes: Optional[bytes | bytearray] = None
         
         if backend in ("pytorch", "tensorrt"):
             self._torch_utils, self._pytorch_stream, self._pytorch_device, self._pytorch_dtype = _init_pytorch(device, gpu_id, dtype, width, height, hdr_mode)
@@ -41,18 +41,15 @@ class Frame:
     def _invalidate_cache(self, keep: str):
         """Clear cached representations except the one being set."""
         if keep != "tensor":
-            del self._tensor
             self._tensor = None
         if keep != "np":
-            del self._np
             self._np = None
         if keep != "bytes":
-            del self._bytes
             self._bytes = None
 
-    def set_frame_bytes(self, frame: bytes) -> "Frame":
-        if not isinstance(frame, bytes):
-            raise TypeError(f"Expected bytes, got {type(frame).__name__}")
+    def set_frame_bytes(self, frame: bytes | bytearray) -> "Frame":
+        if not isinstance(frame, (bytes, bytearray)):
+            raise TypeError(f"需要 bytes 或 bytearray，收到 {type(frame).__name__}")
         self._invalidate_cache("bytes")
         self._bytes = frame
         return self
@@ -108,7 +105,7 @@ class Frame:
         if clear_cache:
             self._invalidate_cache("bytes")
 
-        return self._bytes
+        return bytes(self._bytes)
 
     def get_frame_np(self, clear_cache: bool = False) -> Any:
         """
@@ -126,7 +123,7 @@ class Frame:
         return self._np
 
     # --- Conversion helpers ---
-    def _bytes_to_np(self, data: bytes) -> Any:
+    def _bytes_to_np(self, data: bytes | bytearray) -> Any:
         # Assuming raw RGB/BGR bytes
         channels = 3
         
@@ -161,12 +158,8 @@ class Frame:
         """
         Get the frame as a numpy array in SDR format (H, W, C) with dtype uint8.
         """
-        np_frame = self.get_frame_np()
-        # 仅场景检测的旁路预览允许缩减为 8bit。
-        np_frame = np.rint(np_frame.astype(np.float32) / 257.0).astype(np.uint8)
-        return np_frame
+        return to_uint8_compat(self.get_frame_np())
 
-    
     def clone(self) -> "Frame":
         new_frame = Frame(
             backend=self.backend,
@@ -177,12 +170,13 @@ class Frame:
             hdr_mode=self.hdr_mode,
             dtype=self.dtype,
         )
-        if self._tensor is not None:
-            new_frame.set_frame_tensor(self._tensor)
-        if self._np is not None:
-            new_frame.set_frame_np(self._np.copy())
+        # 各种表示共享同一帧。优先复用不可变的原始字节，避免复制后立即丢弃其他缓存。
         if self._bytes is not None:
-            new_frame.set_frame_bytes(self._bytes)
+            new_frame.set_frame_bytes(bytes(self._bytes))
+        elif self._np is not None:
+            new_frame.set_frame_np(self._np.copy())
+        elif self._tensor is not None:
+            new_frame.set_frame_tensor(self._tensor)
         return new_frame
     
     def get_dummy_frame(self) -> "Frame":

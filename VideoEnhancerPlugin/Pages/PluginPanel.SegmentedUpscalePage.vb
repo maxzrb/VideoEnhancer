@@ -32,7 +32,7 @@ Namespace videoenhancer
         Private ReadOnly _segmentModelChoices As New List(Of SegmentModelChoice)()
         Private ReadOnly _segmentVideoProbes As New Dictionary(Of String, SegmentVideoProbe)(StringComparer.OrdinalIgnoreCase)
         Private _segmentModelsLoaded As Boolean
-        Private _segmentModelsLoading As Boolean
+        Private _segmentQuery As System.Threading.CancellationTokenSource
         Private _segmentVideosLoading As Boolean
         Private _segmentSync As Boolean
 
@@ -276,20 +276,35 @@ Namespace videoenhancer
             End If
         End Sub
 
+        Private Sub InvalidateSegmentModels()
+            _segmentQuery?.Cancel()
+            _segmentQuery = Nothing
+            _segmentModelsLoaded = False
+            _segmentModelChoices.RemoveAll(Function(choice) IsSegmentModelBackend(choice.Backend))
+            If _tabs.SelectedIndex = _tabIndexSegmented Then LoadSegmentModelCatalogs()
+        End Sub
+
         Private Async Sub LoadSegmentModelCatalogs()
             EnsureBuiltinSegmentChoices()
-            If _segmentModelsLoaded OrElse _segmentModelsLoading Then Return
+            If _segmentModelsLoaded OrElse _segmentQuery IsNot Nothing Then Return
             Dim exePath = PluginConfig.ResolveInstalledExePath()
             If String.IsNullOrWhiteSpace(exePath) OrElse Not File.Exists(exePath) Then
                 RenderSegmentRows()
                 Return
             End If
-            _segmentModelsLoading = True
+            Dim request As New System.Threading.CancellationTokenSource()
+            _segmentQuery = request
+            ' 切到分段页时，复用当前后端已经读完的目录。后台线程只访问这份快照。
+            Dim available = If(_modelsLoaded, CatalogBackend(False), "")
+            Dim current = _modelCatalog.ToList()
             Try
-                Dim choices = Await Task.Run(Function()
+                Dim choices = Await Task.Run(Async Function()
                     Dim result As New List(Of SegmentModelChoice)()
                     For Each backend In New String() {"ncnn", "cuda", "tensorrt", "onnx"}
-                        For Each item In ModelCatalogClient.RunModelCatalog(exePath, "--list-model-catalog", "-backend", backend)
+                        request.Token.ThrowIfCancellationRequested()
+                        Dim items = If(available = backend, current,
+                            Await ModelCatalogClient.RunModelCatalogAsync(exePath, backend, False, _panelProcessLifetime, request.Token))
+                        For Each item In items
                             Dim scale = If(item.Scale > 0, item.Scale, InferSegmentScale(item.Id))
                             If scale <= 0 Then Continue For
                             result.Add(New SegmentModelChoice With {
@@ -301,13 +316,19 @@ Namespace videoenhancer
                         Next
                     Next
                     Return result
-                End Function)
+                End Function, request.Token)
+                If request.IsCancellationRequested OrElse IsDisposed OrElse Disposing Then Return
                 _segmentModelChoices.RemoveAll(Function(choice) IsSegmentModelBackend(choice.Backend))
                 _segmentModelChoices.AddRange(choices)
                 _segmentModelsLoaded = True
                 RenderSegmentRows()
+            Catch ex As Exception When request.IsCancellationRequested OrElse IsDisposed OrElse Disposing
+                ' 列表已经失效或面板正在关闭。
+            Catch ex As Exception
+                ShowStatus("分段模型读取失败：" & ex.Message, True)
             Finally
-                _segmentModelsLoading = False
+                If _segmentQuery Is request Then _segmentQuery = Nothing
+                request.Dispose()
             End Try
         End Sub
 

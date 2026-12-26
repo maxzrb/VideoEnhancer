@@ -10,7 +10,7 @@ partial class Program
         var config = Activator.CreateInstance(assembly.GetType("videoenhancer.PluginConfig")!)!;
         Set(config, "Backend", "onnx");
         Set(config, "Model", "ONNX/RealHatGAN-JP-Illustration-2x-fix1.onnx");
-        using var panel = (Control)Activator.CreateInstance(assembly.GetType("videoenhancer.PluginPanel")!, config, true)!;
+        using var panel = CreatePreviewPanel(assembly, config);
         IEnumerable<Control> Descendants(Control root)
         {
             foreach (Control child in root.Controls)
@@ -37,9 +37,31 @@ partial class Program
         ArrangeTree(panel);
         Check(!(bool)Get(config, "UpscaleHalfPrecision") && !(bool)Get(config, "InterpHalfPrecision"),
               "新配置默认使用 FP32");
+        var suffix = (LakeUI.ModernComboBox)Field(panel, "_cmbImageSuffix");
+        var format = (LakeUI.ModernComboBox)Field(panel, "_cmbImageFormat");
+        foreach (var (index, naming, output) in new[] { (1, "model", "--image-source-format"), (0, "timestamp", "--image-png") })
+        {
+            suffix.SelectedIndex = index;
+            format.SelectedIndex = index;
+            var options = ((ProcessStartInfo)Call(panel, "CreateImageStartInfo", "")).ArgumentList;
+            Check(options.Contains("--image-suffix") && options[options.IndexOf("--image-suffix") + 1] == naming &&
+                  options.Contains(output), $"图片命名方式 {naming} 和输出格式 {output} 生效");
+        }
         var buildPrecision = (ProcessStartInfo)Call(panel, "CreateImageStartInfo", @"Z:\");
         Check(buildPrecision.ArgumentList[buildPrecision.ArgumentList.IndexOf("-upscale-precision") + 1] == "float32",
               "图片默认传递 FP32");
+        Check(!buildPrecision.ArgumentList.Contains("-tile-size"), "默认图片分块由后端选择");
+        Set(config, "UpscaleTileSize", 128);
+        foreach (var backendName in new[] { "onnx", "cuda", "ncnn", "tensorrt", "flashvsr", "basicvsrpp" })
+        {
+            Set(config, "Backend", backendName);
+            var imageArgs = ((ProcessStartInfo)Call(panel, "CreateImageStartInfo", @"Z:\")).ArgumentList;
+            var index = imageArgs.IndexOf("-tile-size");
+            Check(backendName is "flashvsr" or "basicvsrpp" ? index == -1 : index >= 0 && imageArgs[index + 1] == "128",
+                  $"图片分块与超分后端一致 {backendName}");
+        }
+        Set(config, "Backend", "onnx");
+        Set(config, "UpscaleTileSize", 0);
         Set(config, "UpscaleHalfPrecision", true);
         buildPrecision = (ProcessStartInfo)Call(panel, "CreateImageStartInfo", @"Z:\");
         Check(buildPrecision.ArgumentList[buildPrecision.ArgumentList.IndexOf("-upscale-precision") + 1] == "float16",

@@ -4,12 +4,10 @@ Imports System.Diagnostics
 Imports System.Drawing
 Imports System.IO
 Imports System.Net.Http
-Imports System.Linq
 Imports System.Security.Cryptography
 Imports System.Text
 Imports System.Text.Json
 Imports System.Text.RegularExpressions
-Imports System.Reflection
 Imports System.Threading.Tasks
 Imports System.Windows.Forms
 Imports LakeUI
@@ -153,12 +151,24 @@ Namespace videoenhancer
             If page Is _pageTutorial Then LoadOnlineTutorialAsync(viewer)
         End Sub
 
-        Private Shared Function TutorialLinkTarget(text As String) As String
+        Private Shared Function WebLinkTarget(text As String) As String
             Dim target As Uri = Nothing
             If Not Uri.TryCreate(text, UriKind.Absolute, target) OrElse
                (target.Scheme <> Uri.UriSchemeHttps AndAlso target.Scheme <> Uri.UriSchemeHttp) OrElse
                String.IsNullOrEmpty(target.Host) Then Return Nothing
             Return target.AbsoluteUri
+        End Function
+
+        Private Shared Function TryOpenWebLink(text As String) As Boolean
+            Dim target = WebLinkTarget(text)
+            If target Is Nothing Then Return False
+            Try
+                Using browser = Process.Start(New ProcessStartInfo With {.FileName = target, .UseShellExecute = True})
+                    Return True
+                End Using
+            Catch ex As Exception When TypeOf ex Is ComponentModel.Win32Exception OrElse TypeOf ex Is InvalidOperationException
+                Return False
+            End Try
         End Function
 
         Private Function CreateMarkdownViewer(markdown As String) As MarkDownViewer
@@ -189,18 +199,7 @@ Namespace videoenhancer
             viewer.TableBorderColor = UiSeparator
             viewer.HorizontalRuleColor = UiSeparator
             viewer.HorizontalRuleThickness = 2
-            AddHandler viewer.LinkClicked,
-                Sub(sender, args)
-                    Try
-                        Dim target = TutorialLinkTarget(args?.LinkText)
-                        If target Is Nothing Then Return
-                        Process.Start(New ProcessStartInfo With {
-                            .FileName = target,
-                            .UseShellExecute = True})
-                    Catch
-                        ' 外部链接无法打开时不影响教程页面和插件主流程。
-                    End Try
-                End Sub
+            AddHandler viewer.LinkClicked, Sub(sender, args) TryOpenWebLink(args?.LinkText)
             viewer.SetMarkdownImmediate(markdown)
             Return viewer
         End Function

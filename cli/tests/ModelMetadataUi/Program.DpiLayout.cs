@@ -103,12 +103,14 @@ partial class Program
             _ = tabs.Handle;
             var pages = new[] { "Upscale", "Interpolation", "Hdr", "Preview", "Image", "Segmented",
                                 "Downloader", "Converter", "Importer", "Shell", "Tutorial" };
+            var header = (Control)Field(panel, "_navHeader");
+            var footer = (Control)Field(panel, "_statusSection");
             foreach (float ratio in new[] { 1.25f, 1f, 1.5f, 1.75f, 2f, 1.25f })
             {
                 zoom.SetValue(null, ratio);
                 var scale = panel.DeviceDpi / 96f * ratio;
                 host.ClientSize = new Size(Pixels(980, scale), Pixels(620, scale));
-                var checkedEditors = 0;
+                var switches = new HashSet<Control>();
                 foreach (var name in pages)
                 {
                     Set(tabs, "SelectedIndex", Field(panel, "_tabIndex" + name));
@@ -129,20 +131,46 @@ partial class Program
                               Math.Abs(row.Width - Math.Max(Pixels(720, scale), rows.ClientSize.Width - Pixels(24, scale))) <= 1,
                               $"倍率 {ratio} 动态分段行仅缩放一次 {row.Bounds}");
                     }
-                    var editors = Descendants(page).Where(c => c is LakeUI.ModernButton or LakeUI.ModernComboBox or LakeUI.ModernTextBox)
-                        .Where(c => { for (var p = c; p != page; p = p.Parent!) if (!OwnVisible(p)) return false; return true; })
-                        .ToArray();
-                    checkedEditors += editors.Length;
+                    // 隐藏窗体不会自动创建子句柄。按父子顺序创建，覆盖首次切页后的实际大小和命中区域。
+                    var roots = new[] { header, page, footer };
+                    foreach (var root in roots)
+                        foreach (var child in Descendants(root).ToArray()) _ = child.Handle;
+                    ArrangeTree(host);
+                    var editors = roots.SelectMany(root => Descendants(root).Where(c =>
+                    {
+                        if (c is not (LakeUI.BooleanSwitch or LakeUI.ModernButton or LakeUI.ModernComboBox or LakeUI.ModernTextBox))
+                            return false;
+                        for (var p = c; p != root; p = p.Parent!) if (!OwnVisible(p)) return false;
+                        return true;
+                    })).ToArray();
+                    if (name == "Image")
+                    {
+                        var suffix = (Control)Field(panel, "_cmbImageSuffix");
+                        var format = (Control)Field(panel, "_cmbImageFormat");
+                        Check(suffix.Parent == format.Parent && Math.Abs(suffix.Width - format.Width) <= 1 &&
+                              suffix.Left == 0 && format.Right == format.Parent!.ClientSize.Width &&
+                              format.Left - suffix.Right == Pixels(10, scale),
+                              $"倍率 {ratio} 命名方式和输出格式等宽并排：{suffix.Bounds}、{format.Bounds}");
+                    }
                     foreach (var c in editors)
                     {
                         var parent = c.Parent!;
+                        if (c is LakeUI.BooleanSwitch)
+                        {
+                            switches.Add(c);
+                            var expected = new Size(Pixels(38, scale), Pixels(20, scale));
+                            if (c.Size != expected)
+                                throw new Exception($"{name} 倍率 {ratio} 开关尺寸异常：{c.Bounds}，预期 {expected}");
+                        }
+                        if (parent.GetChildAtPoint(new Point(c.Left + c.Width / 2, c.Top + c.Height / 2)) != c)
+                            throw new Exception($"{name} 倍率 {ratio} 点击中心未命中 {c.GetType().Name} {c.Text} {c.Bounds}");
                         if (c.Left < -1 || c.Top < -1 || c.Right > parent.ClientSize.Width + 1 ||
                             c.Bottom > parent.ClientSize.Height + 1 ||
                             editors.Any(other => other != c && other.Parent == parent && other.Bounds.IntersectsWith(c.Bounds)))
                             throw new Exception($"{name} 倍率 {ratio} 控件裁切或重叠 {c.Text} {c.Bounds} 容器 {parent.ClientSize}");
                     }
                 }
-                Check(checkedEditors > 0, $"首次加载和切页检查通过，11 页，{checkedEditors} 个可见输入控件和按钮，倍率 {ratio}");
+                Check(switches.Count == 9, $"首次加载和切页检查通过，11 页，{switches.Count} 个开关，倍率 {ratio}");
             }
         }
         finally { zoom.SetValue(null, original); }
@@ -275,7 +303,7 @@ partial class Program
             var regularButtonNames = new[] { "_btnSegmentRefresh", "_btnSegmentAdd",
                 "_btnOpenEngineCache", "_btnCheckUpdates", "_btnImageFiles", "_btnImageOutput", "_btnImageStart",
                 "_btnRefreshDownloads", "_btnDownloadPluginUpdate", "_btnPickImportFile", "_btnPickImportFolder",
-                "_btnImportModel", "_btnPickPth", "_btnConvert", "_btnShellAdd", "_btnShellApply" };
+                "_btnTestedModelSources", "_btnImportModel", "_btnPickPth", "_btnConvert", "_btnShellAdd", "_btnShellApply" };
             var workbenchHeightMismatches = workbenchCompactNames
                 .Where(name => ((Control)Field(panel, name)).Height != Pixels(32, targetScale)).ToArray();
             var regularEditorHeightMismatches = regularEditorNames
@@ -317,6 +345,12 @@ partial class Program
                   refresh.Parent.Left + refresh.Left - videoEditor.Parent.Left - videoEditor.Right == Pixels(10, targetScale),
                 $"{dpi} DPI 视频框与刷新按钮同列居中且只有单一列间距: " +
                 $"editor={videoEditor.Bounds}, button={refresh.Bounds}, row={videoEditor.Parent!.ClientRectangle}");
+            var switchSize = new Size(Pixels(38, targetScale), Pixels(20, targetScale));
+            var switchHosts = workbenchPages.Select(p => (Control)Field(panel, p.Item2))
+                .Append(navHeader).Append(segmentPage);
+            var toggles = switchHosts.SelectMany(Descendants).Where(c => c is LakeUI.BooleanSwitch).ToArray();
+            Check(toggles.Length == 9 && toggles.All(control => control.Size == switchSize),
+                $"{dpi} DPI 下九个开关随屏幕缩放回到 {switchSize}");
             var primarySwitchRow = ((Control)Field(panel, "_switchSegmented")).Parent!;
             var mixedSwitchRow = ((Control)Field(panel, "_switchMixedSegmentBackends")).Parent!;
             Check(primarySwitchRow.Height == Pixels(32, targetScale) &&

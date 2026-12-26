@@ -114,7 +114,7 @@ Namespace videoenhancer
             imageOutputRow.AddColumn(CreateWorkbenchValueBox(_txtImageOutput), 2)
             root.AddAt(imageOutputRow, 0, 2)
 
-            Dim imageOptionsRow = CreateModuleRow(0.5F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
+            Dim imageOptionsRow = CreateModuleRow(-1.0F, CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
 
             _cmbImageSuffix.Items.Add("处理时间戳")
             _cmbImageSuffix.Items.Add("模型名称")
@@ -376,6 +376,9 @@ Namespace videoenhancer
             args.Add(If(_config.ImagePng, "--image-png", "--image-source-format"))
             args.Add("-backend") : args.Add(_config.Backend)
             args.Add("-modelpath") : args.Add(_config.Model)
+            If _config.UpscaleTileSize > 0 AndAlso QueueCommandBuilder.SupportsTileSize(_config.Backend) Then
+                args.Add("-tile-size") : args.Add(_config.UpscaleTileSize.ToString(Globalization.CultureInfo.InvariantCulture))
+            End If
             If _config.OutputScale > 0 Then
                 args.Add("-output-scale") : args.Add(_config.OutputScale.ToString())
             End If

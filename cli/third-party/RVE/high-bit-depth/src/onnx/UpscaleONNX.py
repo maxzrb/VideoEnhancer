@@ -21,11 +21,15 @@ ort.set_default_logger_severity(3)
 
 from ..utils.Util import log
 from ..utils.Frame import Frame
+from ..utils.TiledInference import stitch, tile_axis
 from ..utils.PixelFormat import to_uint16
 
 
 def getONNXScale(modelPath: str = "") -> int:
-    """Read the native integer scale from a conventional SR model name."""
+    # 导入的模型可以任意命名。CLI 已从模型图确认原生倍率，输出倍率由后续缩放处理。
+    native_scale = os.environ.get("VIDEOENHANCER_ONNX_NATIVE_SCALE")
+    if native_scale:
+        return int(native_scale)
     name = os.path.splitext(os.path.basename(modelPath))[0].lower()
     match = re.search(r"(?:^|[_-])(\d+)x(?:[_-]|$)|(?:^|[_-])x(\d+)(?:[_-]|$)", name)
     if match:
@@ -75,6 +79,7 @@ class UpscaleONNX:
         self.tilesize = max(0, int(tilesize or 0))
         # 已知窗口注意力模型通过环境变量声明输入尺寸约束和安全分块大小。
         self.input_multiple = max(1, int(os.environ.get("VIDEOENHANCER_ONNX_INPUT_MULTIPLE", "1")))
+        self.minimum_size = max(0, int(os.environ.get("VIDEOENHANCER_ONNX_MINIMUM_SIZE", "0")))
         self.gpu_id = gpu_id
         self.hdr_mode = hdr_mode
         self.paused = False
@@ -151,11 +156,13 @@ class UpscaleONNX:
         raise RuntimeError("Unable to create ONNX Runtime session: " + " | ".join(errors))
 
     def _prepare_input(self, image: np.ndarray) -> np.ndarray:
-        value = to_uint16(image).astype(np.float32) / 65535.0
-        value = value.astype(self.input_dtype)
+        # 先用视图排列通道，按原精度除以 65535，直接写进 ONNX 要求的连续缓冲区。
+        value = image if image.dtype == np.uint16 else to_uint16(image)
         if self.layout == "NCHW":
-            value = np.transpose(value, (2, 0, 1))
-        return np.ascontiguousarray(value[None, ...])
+            value = value.transpose(2, 0, 1)
+        result = np.empty((1, *value.shape), self.input_dtype)
+        np.divide(value, 65535., out=result[0], dtype=np.float32)
+        return result
 
     def _normalise_output(self, output: np.ndarray) -> np.ndarray:
         value = output[0]
@@ -173,72 +180,40 @@ class UpscaleONNX:
         output = self.inference_session.run(None, {self.input_name: self._prepare_input(image)})[0]
         return self._normalise_output(output)
 
+    def _axis_padding(self, length, window):
+        if window:
+            return window - length
+        size = max(length, self.minimum_size)
+        return size + (-size % self.input_multiple) - length
+
     def _run_padded(self, image: np.ndarray) -> np.ndarray:
         height, width = image.shape[:2]
-        multiple = self.input_multiple
-        pad_h = (-height) % multiple
-        pad_w = (-width) % multiple
-        if pad_h or pad_w:
-            mode = "reflect" if height > 1 and width > 1 else "edge"
-            image = np.pad(image, ((0, pad_h), (0, pad_w), (0, 0)), mode=mode)
-        output = self._run(image)
-        return output[: height * self.scale, : width * self.scale]
+        # 固定窗两侧均摊补边。动态轴只在右下补到模型要求的最小尺寸和倍数。
+        pad_h = self._axis_padding(height, self.model_height)
+        pad_w = self._axis_padding(width, self.model_width)
+        if not (pad_h or pad_w):
+            return self._run(image)
+        top = pad_h // 2 if self.model_height else 0
+        left = pad_w // 2 if self.model_width else 0
+        mode = "reflect" if height > 1 and width > 1 else "edge"
+        tile = np.pad(image, ((top, pad_h - top), (left, pad_w - left), (0, 0)), mode=mode)
+        s = self.scale
+        return self._run(tile)[top*s:(top+height)*s, left*s:(left+width)*s]
 
-    def _run_dynamic_tiled(self, image: np.ndarray) -> np.ndarray:
+    def _run_tiled(self, image: np.ndarray) -> np.ndarray:
         height, width = image.shape[:2]
-        multiple = self.input_multiple
-        core = max(multiple, self.tilesize - self.tilesize % multiple)
-        overlap = max(self.tile_pad, multiple)
-        result = np.empty((height * self.scale, width * self.scale, 3), dtype=np.uint16)
-        for y in range(0, height, core):
-            for x in range(0, width, core):
-                actual_h = min(core, height - y)
-                actual_w = min(core, width - x)
-                y0, x0 = max(0, y - overlap), max(0, x - overlap)
-                y1 = min(height, y + actual_h + overlap)
-                x1 = min(width, x + actual_w + overlap)
-                upscaled = self._run_padded(image[y0:y1, x0:x1])
-                sy, sx = (y - y0) * self.scale, (x - x0) * self.scale
-                cropped = upscaled[sy:sy + actual_h * self.scale, sx:sx + actual_w * self.scale]
-                result[y * self.scale:(y + actual_h) * self.scale, x * self.scale:(x + actual_w) * self.scale] = cropped
-        return result
+        rows = tile_axis(height, self.tilesize, self.tile_pad, self.input_multiple,
+                         window=self.model_height, minimum=self.minimum_size)
+        columns = tile_axis(width, self.tilesize, self.tile_pad, self.input_multiple,
+                            window=self.model_width, minimum=self.minimum_size)
+        if len(rows) == len(columns) == 1:
+            return self._run_padded(image)
 
-    def _run_static_tiled(self, image: np.ndarray) -> np.ndarray:
-        model_h = self.model_height
-        model_w = self.model_width
-        pad = min(self.tile_pad, (model_h - 1) // 2, (model_w - 1) // 2)
-        core_h = model_h - 2 * pad
-        core_w = model_w - 2 * pad
-        if core_h <= 0 or core_w <= 0:
-            raise ValueError(f"ONNX static input {model_w}x{model_h} is too small for tile padding {pad}")
+        def infer(x, y, x0, y0, x1, y1):
+            return self._run_padded(image[y0:y1, x0:x1]).transpose(2, 0, 1)
 
-        height, width = image.shape[:2]
         result = np.empty((height * self.scale, width * self.scale, 3), dtype=np.uint16)
-        for y in range(0, height, core_h):
-            for x in range(0, width, core_w):
-                actual_h = min(core_h, height - y)
-                actual_w = min(core_w, width - x)
-                y0, x0 = max(0, y - pad), max(0, x - pad)
-                y1, x1 = min(height, y + core_h + pad), min(width, x + core_w + pad)
-                tile = image[y0:y1, x0:x1]
-                missing = (
-                    (max(0, pad - y), max(0, y + core_h + pad - height)),
-                    (max(0, pad - x), max(0, x + core_w + pad - width)),
-                    (0, 0),
-                )
-                mode = "reflect" if tile.shape[0] > 1 and tile.shape[1] > 1 else "edge"
-                tile = np.pad(tile, missing, mode=mode)
-                tile = tile[:model_h, :model_w]
-                upscaled = self._run(tile)
-                sy, sx = pad * self.scale, pad * self.scale
-                cropped = upscaled[
-                    sy : sy + actual_h * self.scale,
-                    sx : sx + actual_w * self.scale,
-                ]
-                result[
-                    y * self.scale : (y + actual_h) * self.scale,
-                    x * self.scale : (x + actual_w) * self.scale,
-                ] = cropped
+        stitch(result.transpose(2, 0, 1), rows, columns, self.scale, infer)
         return result
 
     def hotUnload(self):
@@ -257,12 +232,7 @@ class UpscaleONNX:
         else:
             image = np.asarray(frame)
 
-        if self.model_width is None:
-            output = self._run_dynamic_tiled(image) if self.tilesize > 0 else self._run_padded(image)
-        elif image.shape[1] == self.model_width and image.shape[0] == self.model_height:
-            output = self._run(image)
-        else:
-            output = self._run_static_tiled(image)
+        output = self._run_tiled(image)
         if hasattr(frame, "get_frame_np"):
             return Frame("onnx", output.shape[1], output.shape[0], frame.device,
                          frame.gpu_id, frame.hdr_mode, frame.dtype).set_frame_np(output)

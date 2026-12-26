@@ -11,26 +11,26 @@ internal static class VideoEncodingDefaults
     internal static bool RequiresSvtY412(IReadOnlyList<string> tokens)
     {
         if (!string.Equals(VideoEncoder(tokens), "libsvtav1", StringComparison.OrdinalIgnoreCase)) return false;
-        string? pixelFormat = null;
-        for (var i = 0; i + 1 < tokens.Count; i++)
-            if (tokens[i] == "-pix_fmt" || tokens[i].StartsWith("-pix_fmt:v", StringComparison.Ordinal))
-                pixelFormat = tokens[++i];
+        var pixelFormat = PixelFormat(tokens);
         return pixelFormat?.TrimStart('+') == "yuv444p12le";
     }
 
-    private static string? VideoEncoder(IReadOnlyList<string> tokens)
+    internal static string? VideoEncoder(IReadOnlyList<string> tokens) =>
+        LastVideoValue(tokens, "c", "codec", "vcodec");
+
+    internal static string? PixelFormat(IReadOnlyList<string> tokens) =>
+        LastVideoValue(tokens, "pix_fmt");
+
+    private static string? LastVideoValue(IReadOnlyList<string> tokens, params ReadOnlySpan<string> names)
     {
-        string? encoder = null;
-        for (var i = 0; i + 1 < tokens.Count; i++)
+        for (var i = tokens.Count - 1; i >= 0; i--)
         {
-            var option = tokens[i];
-            // 后端固定将增强视频映射为输出第 0 路；后续数字流是音频/字幕，不能抑制视频兜底。
-            if (option is "-c" or "-codec" or "-vcodec" or "-c:0" or "-codec:0"
-                || option.StartsWith("-c:v", StringComparison.Ordinal)
-                || option.StartsWith("-codec:v", StringComparison.Ordinal))
-                encoder = tokens[++i];
+            if (!FfmpegOptionSpec.TryParse(tokens[i], out var spec)
+                || !spec.AppliesToFirstVideo || !names.Contains(spec.OptionName)) continue;
+            if (spec.InlineValue.Length > 0) return spec.InlineValue;
+            if (i + 1 < tokens.Count) return tokens[i + 1];
         }
-        return encoder;
+        return null;
     }
 
     internal static bool SupportsY412(string encoderHelp)

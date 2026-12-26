@@ -7,6 +7,20 @@ Imports System.Text
 
 Namespace videoenhancer
     Friend NotInheritable Class QueueCommandBuilder
+        Friend Shared Function SupportsTileSize(backend As String) As Boolean
+            Select Case If(backend, "").ToLowerInvariant()
+                Case "ncnn", "cuda", "tensorrt", "onnx"
+                    Return True
+            End Select
+            Return False
+        End Function
+
+        Friend Shared Function SupportsDynamicOpticalFlow(backend As String, model As String) As Boolean
+            ' GIMM 根据画幅选择固定尺度，只有 CUDA 的 RIFE 和 GMFSS 按帧对调整光流。
+            Return String.Equals(backend, "cuda", StringComparison.OrdinalIgnoreCase) AndAlso
+                Not If(model, "").Replace("\"c, "/"c).StartsWith("GIMM-VFI/", StringComparison.OrdinalIgnoreCase)
+        End Function
+
         Friend Shared Function BuildCliArgs(options As QueueJobOptions) As String
             Dim input = options.input
             Dim output = options.output
@@ -60,7 +74,7 @@ Namespace videoenhancer
                 sb.Append(" -interp-backend ").Append(Arg(ib))
                 Dim f = If(interpFactor <= 1, 2.0, interpFactor)
                 sb.Append(" -interp-factor ").Append(f.ToString("0", System.Globalization.CultureInfo.InvariantCulture))
-                If dynamicOpticalFlow AndAlso String.Equals(ib, "cuda", StringComparison.OrdinalIgnoreCase) Then
+                If dynamicOpticalFlow AndAlso SupportsDynamicOpticalFlow(ib, interpModel) Then
                     sb.Append(" -dynamic-optical-flow")
                 End If
                 Dim threshold = If(sceneThreshold <= 0, 4.0, sceneThreshold)
@@ -95,11 +109,7 @@ Namespace videoenhancer
             If interpOn Then
                 sb.Append(" -interp-precision ").Append(If(interpHalfPrecision, "float16", "float32"))
             End If
-            Dim tileBackend = String.Equals(backend, "ncnn", StringComparison.OrdinalIgnoreCase) OrElse
-                String.Equals(backend, "cuda", StringComparison.OrdinalIgnoreCase) OrElse
-                String.Equals(backend, "tensorrt", StringComparison.OrdinalIgnoreCase) OrElse
-                String.Equals(backend, "onnx", StringComparison.OrdinalIgnoreCase)
-            If upscaleOn AndAlso tileSize > 0 AndAlso tileBackend Then
+            If upscaleOn AndAlso tileSize > 0 AndAlso SupportsTileSize(backend) Then
                 sb.Append(" -tile-size ").Append(tileSize.ToString(System.Globalization.CultureInfo.InvariantCulture))
             End If
             sb.Append(" -ffmpeg-settings ").Append(Arg(ffmpegSettings))

@@ -66,6 +66,9 @@ class ModelCapabilityManifestTests(unittest.TestCase):
             "PTH/APISR-RRDB-GAN-generator-2x": 4,
             "PTH/RealESRGAN_x2plus": 4,
         }
+        for variant in ("AC-G6i2b-SwinIR-117500", "G6i1-SwinIR-165K"):
+            for shape in ("240x320", "320x448", "480x320"):
+                expected[f"ONNX/AniSD-{variant}-{shape}-fp32-2x"] = 8
         self.assertEqual(expected, constrained)
 
     def test_onnx_manual_tiling_is_available_end_to_end(self):
@@ -80,8 +83,11 @@ class ModelCapabilityManifestTests(unittest.TestCase):
         ).read_text(encoding="utf-8-sig")
         self.assertIn('backend is ("ncnn" or "cuda" or "tensorrt" or "onnx")', program)
         self.assertIn('o.Backend is not ("ncnn" or "cuda" or "tensorrt" or "onnx")', program)
-        self.assertIn('String.Equals(_config.Backend, "onnx", StringComparison.OrdinalIgnoreCase)', plugin)
-        self.assertIn('String.Equals(backend, "onnx", StringComparison.OrdinalIgnoreCase)', queue_hook)
+        self.assertIn('Case "ncnn", "cuda", "tensorrt", "onnx"', queue_hook)
+        self.assertIn('AndAlso SupportsTileSize(backend)', queue_hook)
+        self.assertIn('_cmbTileSize.Enabled = _config.Enabled AndAlso _config.UpscaleEnabled AndAlso QueueCommandBuilder.SupportsTileSize(_config.Backend)', plugin)
+        self.assertIn('args.Add("-tile-size")', plugin)
+        self.assertIn('start.ArgumentList.Add("--tile-size")', program)
         self.assertIn('sb.Append(" -tile-size ")', queue_hook)
 
     def test_known_fp16_unstable_models_force_fp32(self):

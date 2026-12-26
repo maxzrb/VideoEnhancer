@@ -22,8 +22,8 @@ Namespace videoenhancer
         Friend Shared Function ProbeSegmentVideo(ffprobe As String, source As String) As SegmentVideoProbe
             If String.IsNullOrWhiteSpace(ffprobe) OrElse Not File.Exists(ffprobe) Then Return Nothing
             Dim metadata = RunSegmentProbe(ffprobe, New String() {
-                "-v", "error", "-select_streams", "v:0",
-                "-show_entries", "stream=width,height,nb_frames,avg_frame_rate,r_frame_rate,duration:format=duration",
+                "-v", "error", "-select_streams", "V:0",
+                "-show_entries", "stream=width,height,nb_frames,avg_frame_rate,r_frame_rate,duration:stream_side_data=rotation:format=duration",
                 "-of", "json", source
             }, 120000)
             If String.IsNullOrWhiteSpace(metadata) Then Return Nothing
@@ -34,6 +34,18 @@ Namespace videoenhancer
                 Dim stream = streams(0)
                 result.Width = stream.GetProperty("width").GetInt32()
                 result.Height = stream.GetProperty("height").GetInt32()
+                Dim sideData As JsonElement
+                If stream.TryGetProperty("side_data_list", sideData) Then
+                    For Each side In sideData.EnumerateArray()
+                        Dim rotation As JsonElement
+                        If side.TryGetProperty("rotation", rotation) AndAlso Math.Abs(rotation.GetInt32() Mod 180) = 90 Then
+                            Dim encodedWidth = result.Width
+                            result.Width = result.Height
+                            result.Height = encodedWidth
+                            Exit For
+                        End If
+                    Next
+                End If
                 result.FrameRate = ParseSegmentRate(GetProbeString(stream, "avg_frame_rate"))
                 If result.FrameRate <= 0 Then result.FrameRate = ParseSegmentRate(GetProbeString(stream, "r_frame_rate"))
                 result.DurationSeconds = ParseProbeDouble(GetProbeString(stream, "duration"))
@@ -53,7 +65,7 @@ Namespace videoenhancer
             If result.FrameCount <= 0 Then result.FrameCount = Math.Max(1, CLng(Math.Round(result.DurationSeconds * result.FrameRate)))
 
             Dim keyframeJson = RunSegmentProbe(ffprobe, New String() {
-                "-v", "error", "-skip_frame", "nokey", "-select_streams", "v:0",
+                "-v", "error", "-skip_frame", "nokey", "-select_streams", "V:0",
                 "-show_frames", "-show_entries", "frame=best_effort_timestamp_time,pts_time,pkt_dts_time",
                 "-of", "json", source
             }, 300000)
@@ -141,7 +153,7 @@ Namespace videoenhancer
         Friend Shared Function ProbeSegmentFrameCount(ffprobe As String, source As String) As Long
             If String.IsNullOrWhiteSpace(ffprobe) OrElse Not File.Exists(ffprobe) Then Return 0
             Dim output = RunSegmentProbe(ffprobe, New String() {
-                "-v", "error", "-select_streams", "v:0", "-count_frames",
+                "-v", "error", "-select_streams", "V:0", "-count_frames",
                 "-show_entries", "stream=nb_read_frames,nb_frames", "-of", "json", source
             }, 300000)
             If String.IsNullOrWhiteSpace(output) Then Return 0

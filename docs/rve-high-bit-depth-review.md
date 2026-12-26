@@ -1,5 +1,7 @@
 # RVE 16bit 修复包审查与 PR17 整合
 
+> 2026-12-26 更新。下文保留当时版本的读数与结论。当前开发版内置五款 NCNN RIFE 已使用浮点 Mat 处理 RGB48，旧目录中的其他模型保留 RGB24 兼容路径。详见[本轮模型测试](model-introduction-sources.md)。
+
 审查日期：2026-11-08。输入为用户提供的 `RVE-high-bit-depth-20261108.zip`，SHA256：`e72eb55982e764865986121f3438aae0e26cde89e34a11d3e4a4e02a4c18fdd2`。目标是 SDR/HDR 主处理链统一使用 16bit 帧，避免中途量化到 8bit。本轮仅审查，没有修改产品源码、覆盖本机后端或发布。
 
 对照基线为仓库 `main=3902108` 和本机 `C:/Program portable/3FUI/3FUI/Plugin/videoenhancer/python/backend`。候选源码、逐文件差异与探针证据在项目忽略目录 `Artifacts/rve-high-bit-depth-review-20261108`。本文中的候选源码行号均相对压缩包原始文件。

@@ -1,5 +1,7 @@
 # RGB48 / PR17 扩大可用性矩阵
 
+> 2026-12-26 更新。下文保留当时版本的读数与结论。当前开发版内置五款 NCNN RIFE 已使用浮点 Mat 处理 RGB48，旧目录中的其他模型保留 RGB24 兼容路径。详见[本轮模型测试](model-introduction-sources.md)。
+
 2026-11-09，按用户选择执行完整扩大矩阵。首轮629例已完成，随后对3个TensorRT FP16内容失败完成根因诊断、源码修复和隔离定向复验。
 
 首轮结果为614 `PASS`、11 `RESOURCE_OOM`、3 `FAIL_CONTENT`、1 `PASS_GATE`。11个OOM全部是RTX3060 Laptop 6GB运行FlashVSR时的显存边界；3个内容失败均来自TensorRT FP16 Engine输出NaN，对应FP32 Engine输出全部有限。CLI与RVE后端现已对AniToon-RPLKSRL、DAT2、GRL回退FP32，并拒绝已知模型的旧FP16 Engine。

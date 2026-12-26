@@ -1,14 +1,9 @@
 Imports System
 Imports System.Collections.Generic
-Imports System.Diagnostics
 Imports System.Drawing
 Imports System.IO
 Imports System.Linq
-Imports System.Security.Cryptography
-Imports System.Text
 Imports System.Text.Json
-Imports System.Text.RegularExpressions
-Imports System.Reflection
 Imports System.Threading.Tasks
 Imports System.Windows.Forms
 Imports LakeUI
@@ -18,6 +13,7 @@ Namespace videoenhancer
     Public Partial Class PluginPanel
 
         ' ── 用户模型导入页 ──
+        Private ReadOnly _btnTestedModelSources As New ModernButton()
         Private ReadOnly _btnPickImportFile As New ModernButton()
         Private ReadOnly _btnPickImportFolder As New ModernButton()
         Private ReadOnly _btnImportModel As New ModernButton()
@@ -28,7 +24,8 @@ Namespace videoenhancer
         Private _contextUserModel As UserModelItem
         Private _importSourcePath As String = ""
         Private _modelImportBusy As Boolean = False
-        Private _userModelsLoading As Boolean = False
+        Private _userModelsLoading As Boolean
+        Private _reloadUserModels As Boolean
         Private _importModelListConfigured As Boolean = False
         Private Sub BuildOfficialImporterPage()
             _pageImporter.Dock = DockStyle.Fill
@@ -55,8 +52,16 @@ Namespace videoenhancer
             root.RowStyles.Add(New RowStyle(SizeType.Absolute, CSng(LakeParameterFormStandard.FieldRowHeight)))
             AddHandler root.DragEnter, AddressOf OnModelImportDragEnter
             AddHandler root.DragDrop, AddressOf OnModelImportDragDrop
-            root.AddAt(CreateOfficialSectionHeading(
-                "模型导入", "预检架构、倍率与后端后安装到用户目录"), 0, 0)
+            Dim sourcesWidth = ConfigureActionButton(_btnTestedModelSources, "实测模型来源", False, 124)
+            _btnTestedModelSources.Anchor = AnchorStyles.None
+            _btnTestedModelSources.Margin = Padding.Empty
+            AddHandler _btnTestedModelSources.Click, AddressOf OnTestedModelSourcesClick
+            Dim heading As New ModernHorizontalPanel(-1.0F, CSng(LakeParameterFormStandard.ColumnGap), CSng(sourcesWidth)) With {
+                .Dock = DockStyle.Fill
+            }
+            heading.AddColumn(CreateOfficialSectionHeading("模型导入", "存放在插件内的 models\User"), 0)
+            heading.AddColumn(_btnTestedModelSources, 2)
+            root.AddAt(heading, 0, 0)
 
             Dim fileButtonWidth = ConfigureActionButton(_btnPickImportFile, "选择模型或压缩包", False, 148)
             Dim folderButtonWidth = ConfigureActionButton(_btnPickImportFolder, "选择模型文件夹", False, 148)
@@ -72,7 +77,7 @@ Namespace videoenhancer
                 CSng(fileButtonWidth), CSng(LakeParameterFormStandard.ColumnGap),
                 CSng(folderButtonWidth), CSng(LakeParameterFormStandard.ColumnGap), -1.0F)
             sourceRow.AllowDrop = True
-            _lblImportSource.Text = "<font color=#888888>尚未选择；也可以拖入文件、文件夹或压缩包</font>"
+            _lblImportSource.Text = "<font color=#888888>可拖入文件、文件夹或压缩包</font>"
             _lblImportSource.AutoSize = False
             _lblImportSource.TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft
             sourceRow.AddColumn(_btnPickImportFile, 0)
@@ -91,8 +96,8 @@ Namespace videoenhancer
                 .LineSpacing = 5,
                 .TextAlign = HtmlColorLabel.TextAlignEnum.MiddleLeft,
                 .Text = "<font color=#DCDCDC><b>支持格式</b></font>　" &
-                        "<font color=#A8A8A8>PTH / PT / CKPT / SAFETENSORS / ONNX / NCNN PARAM+BIN / ZIP / 7Z / RAR</font><br/>" &
-                        "<font color=#888888>补帧仅接受能识别为 RIFE、GMFSS 或 GIMM 的权重；双击用户模型可修正能力，选中后按 Delete 或右键可删除。</font>"
+                        "<font color=#A8A8A8>PTH / PT / PKL / CKPT / safetensors / ONNX / NCNN / 压缩包</font><br/>" &
+                        "<font color=#888888>补帧支持 RIFE、GMFSS 和 GIMM。双击模型可修正能力，按 Delete 或右键可删除。</font>"
             }
             root.AddAt(formats, 0, 2)
 
@@ -117,6 +122,72 @@ Namespace videoenhancer
             actionRow.AddColumn(_btnImportModel, 2)
             root.AddAt(actionRow, 0, 4)
             _pageImporter.Controls.Add(root)
+        End Sub
+
+        Private Shared Function BuildTestedModelMenu(openPage As Action(Of String)) As ModernContextMenu
+            ' 只列出能直接导入的发布文件。用户选择后打开作者页面，不在加载面板时联网。
+            Dim sources As (Group As String, Title As String, Url As String)() = {
+                ("2× 动画超分 · ONNX", "StarSample V2 Lite · 快速清理",
+                 "https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite"),
+                ("2× 动画超分 · ONNX", "StarSample V2 · 线稿与色块",
+                 "https://github.com/Derpiesaurus/models/releases/tag/v2.0"),
+                ("2× 动画超分 · ONNX", "StarSample V2 HQ · 精细发丝",
+                 "https://github.com/Derpiesaurus/models/releases/tag/v2.0_HQ"),
+                ("2× 动画超分 · ONNX", "Adore · 暗部降噪",
+                 "https://github.com/renarchi/Re-SISR/releases/tag/Adore"),
+                ("2× 动画超分 · ONNX", "Fallin Soft / Strong · 渐变与轮廓",
+                 "https://github.com/renarchi/Re-SISR/releases/tag/Fallin"),
+                ("1× 画面修复", "StarSample V2 NS · 修正色渗 · ONNX",
+                 "https://github.com/Derpiesaurus/models/releases/tag/v2.0_NS"),
+                ("1× 画面修复", "StarSample V2 Lite NS · 暗场降噪 · ONNX",
+                 "https://github.com/Derpiesaurus/models/releases/tag/v2.0_Lite_NS"),
+                ("1× 画面修复", "Archivist · 清理老片横纹和彩噪 · PTH",
+                 "https://github.com/Loganavter/Archivist-Project-Denoiser/releases/tag/v1.0"),
+                ("2× / 4× 超分 · CUDA", "AnimeSharpV4 / Fast · 2× 眼线和发梢",
+                 "https://github.com/Kim2091/Kim2091-Models/releases/tag/2x-AnimeSharpV4"),
+                ("2× / 4× 超分 · CUDA", "90s Sonic Small · 2× 手绘线条",
+                 "https://openmodeldb.info/models/2x-90s-Sonic"),
+                ("2× / 4× 超分 · CUDA", "90s Sonic Large · 2× 背景笔触",
+                 "https://openmodeldb.info/models/2x-90s-Sonic-LG"),
+                ("2× / 4× 超分 · CUDA", "UltraSharp V2 · 4× 插画纹理",
+                 "https://huggingface.co/Kim2091/UltraSharpV2"),
+                ("连续画面 · FlashVSR", "FlashVSR 1.1 · 选择整套模型文件夹",
+                 "https://huggingface.co/JunhaoZhuang/FlashVSR-v1.1/tree/2aa7e1f3ab50e743537d1eca243fb0bff442b336")
+            }
+            Dim menu As New ModernContextMenu()
+            ConfigureModelMenu(menu, reserveIconColumn:=False)
+            For Each category In sources.GroupBy(Function(source) source.Group)
+                Dim choices = menu
+                If category.Count() > 1 Then
+                    choices = New ModernContextMenu()
+                    ConfigureModelMenu(choices, reserveIconColumn:=False)
+                    menu.Items.Add(New ModernContextMenu.ModernMenuItem(category.Key) With {
+                        .SubMenu = choices, .CloseOnClick = False
+                    })
+                End If
+                For Each source In category
+                    Dim item As New ModernContextMenu.ModernMenuItem(source.Title) With {.CloseOnClick = True}
+                    AddHandler item.Click, Sub(sender, e) openPage(source.Url)
+                    choices.Items.Add(item)
+                Next
+            Next
+            Return menu
+        End Function
+
+        Private Sub OnTestedModelSourcesClick(sender As Object, e As EventArgs)
+            CloseUserModelContextMenu()
+            Dim menu = BuildTestedModelMenu(
+                Sub(url)
+                    If Not TryOpenWebLink(url) Then
+                        ShowStatus("无法打开模型页面，请检查默认浏览器。", True)
+                    End If
+                End Sub)
+            _userModelContextMenu = menu
+            AddHandler menu.MenuClosed,
+                Sub(s, args)
+                    If _userModelContextMenu Is menu Then _userModelContextMenu = Nothing
+                End Sub
+            ShowGroupedMenu(menu, _btnTestedModelSources)
         End Sub
 
         Private Shared Sub ConfigureOfficialImportButton(button As ModernButton, Optional textColor As Color = Nothing)
@@ -171,7 +242,11 @@ Namespace videoenhancer
         End Sub
 
         Private Async Sub LoadUserModels()
-            If _userModelsLoading Then Return
+            If _userModelsLoading Then
+                ' 导入完成时，旧清单可能还在读取。等当前请求收尾后重新读取一次。
+                _reloadUserModels = True
+                Return
+            End If
             Dim exePath = PluginConfig.ResolveInstalledExePath()
             _importModelList.Items.Clear()
             If String.IsNullOrWhiteSpace(exePath) OrElse Not File.Exists(exePath) Then
@@ -181,7 +256,8 @@ Namespace videoenhancer
             _userModelsLoading = True
             AddImportModelMessage("正在读取用户模型能力清单…")
             Try
-                Dim models = Await Task.Run(Function() ModelCatalogClient.RunUserModelList(exePath))
+                Dim models = Await ModelCatalogClient.RunUserModelListAsync(exePath, _panelProcessLifetime)
+                If IsDisposed OrElse Disposing OrElse _reloadUserModels Then Return
                 _importModelList.Items.Clear()
                 If models.Count = 0 Then
                     AddImportModelMessage("尚未导入用户模型；可从上方选择文件、文件夹或压缩包")
@@ -201,10 +277,15 @@ Namespace videoenhancer
                     _importModelList.Items.Add(item)
                 Next
             Catch ex As Exception
+                If IsDisposed OrElse Disposing Then Return
                 _importModelList.Items.Clear()
                 AddImportModelMessage("能力清单读取失败：" & ex.Message)
             Finally
                 _userModelsLoading = False
+                If _reloadUserModels AndAlso Not IsDisposed AndAlso Not Disposing Then
+                    _reloadUserModels = False
+                    LoadUserModels()
+                End If
             End Try
         End Sub
 
@@ -226,7 +307,7 @@ Namespace videoenhancer
         End Function
 
         Private Sub OnImportModelDoubleClick(sender As Object, e As UltraDetailListView.ListItemEventArgs)
-            If e.Item Is Nothing Then Return
+            If _modelImportBusy OrElse e.Item Is Nothing Then Return
             Dim model = TryCast(e.Item.Tag, UserModelItem)
             If model Is Nothing Then Return
             ShowUserModelCapabilityEditor(model)
@@ -307,7 +388,8 @@ Namespace videoenhancer
             _modelImportBusy = True
             _lblImportStatus.Text = "<font color=#479CFF>正在重新检测权重原生能力…</font>"
             Try
-                Dim detected = Await Task.Run(Function() ReadUserModelInspection(model))
+                Dim detected = Await ReadUserModelInspectionAsync(model)
+                If IsDisposed OrElse Disposing Then Return
                 Dim differences = "架构：" & model.Architecture & " → " & detected.Architecture & Environment.NewLine &
                     "原生倍率：" & model.Scale.ToString() & "x → " & detected.Scale.ToString() & "x" & Environment.NewLine &
                     "输入尺寸倍数：" & model.InputMultiple.ToString() & " → " & detected.InputMultiple.ToString() & Environment.NewLine &
@@ -319,42 +401,29 @@ Namespace videoenhancer
                     ShowUserModelCapabilityEditor(detected)
                 End If
             Catch ex As Exception
+                If IsDisposed OrElse Disposing Then Return
                 _lblImportStatus.Text = "<font color=#EB5D5D>重新检测失败：" & EscapeHtml(ex.Message) & "</font>"
             Finally
                 _modelImportBusy = False
             End Try
         End Sub
 
-        Private Shared Function ReadUserModelInspection(model As UserModelItem) As UserModelItem
-            Dim psi As New ProcessStartInfo With {
-                .FileName = PluginConfig.ResolveInstalledExePath(), .UseShellExecute = False,
-                .RedirectStandardOutput = True, .RedirectStandardError = True, .CreateNoWindow = True,
-                .StandardOutputEncoding = Encoding.UTF8, .StandardErrorEncoding = Encoding.UTF8
-            }
-            PortableRuntime.ConfigureProcess(psi)
-            psi.ArgumentList.Add("--inspect-upscale-model")
-            psi.ArgumentList.Add(Path.Combine(PluginConfig.ApplicationRoot, "models", model.RelativePath))
-            Using child = Diagnostics.Process.Start(psi)
-                If child Is Nothing Then Throw New InvalidOperationException("无法启动模型检测")
-                Dim stdoutTask = child.StandardOutput.ReadToEndAsync()
-                Dim stderrTask = child.StandardError.ReadToEndAsync()
-                child.WaitForExit()
-                Dim output = stdoutTask.GetAwaiter().GetResult()
-                Dim errorText = stderrTask.GetAwaiter().GetResult()
-                If child.ExitCode <> 0 Then Throw New InvalidOperationException(LastNonEmptyLine(If(String.IsNullOrWhiteSpace(errorText), output, errorText)))
-                Dim line = output.Split(New Char() {Convert.ToChar(10)}, StringSplitOptions.RemoveEmptyEntries).
-                    Last(Function(value) value.Trim().StartsWith("{"c))
-                Dim options As New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True}
-                Dim detected = JsonSerializer.Deserialize(Of UserModelItem)(line, options)
-                detected.Id = model.Id
-                detected.DisplayName = model.DisplayName
-                detected.RelativePath = model.RelativePath
-                detected.Task = model.Task
-                detected.Sha256 = model.Sha256
-                detected.Size = model.Size
-                detected.ImportedAtUtc = model.ImportedAtUtc
-                Return detected
-            End Using
+        Private Async Function ReadUserModelInspectionAsync(model As UserModelItem) As Task(Of UserModelItem)
+            Dim path = IO.Path.Combine(PluginConfig.ApplicationRoot, "models", model.RelativePath)
+            Dim output = Await ModelCatalogClient.CheckedOutputAsync(PluginConfig.ResolveInstalledExePath(),
+                {"--inspect-upscale-model", path}, _panelProcessLifetime, timeoutMs:=180000)
+            Dim line = output.Split(New Char() {Convert.ToChar(10)}, StringSplitOptions.RemoveEmptyEntries).
+                Last(Function(value) value.Trim().StartsWith("{"c))
+            Dim options As New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True}
+            Dim detected = JsonSerializer.Deserialize(Of UserModelItem)(line, options)
+            detected.Id = model.Id
+            detected.DisplayName = model.DisplayName
+            detected.RelativePath = model.RelativePath
+            detected.Task = model.Task
+            detected.Sha256 = model.Sha256
+            detected.Size = model.Size
+            detected.ImportedAtUtc = model.ImportedAtUtc
+            Return detected
         End Function
 
         Private Async Sub DeleteUserModelWithConfirmation(model As UserModelItem)
@@ -373,52 +442,20 @@ Namespace videoenhancer
             _modelImportBusy = True
             _lblImportStatus.Text = "<font color=#479CFF>正在删除用户模型…</font>"
             Try
-                Dim errorText = Await Task.Run(Function() RunUserModelDelete(exePath, model.Id))
-                If errorText.Length > 0 Then
-                    _lblImportStatus.Text = "<font color=#EB5D5D>删除失败：" & EscapeHtml(errorText) & "</font>"
-                    ShowStatus("用户模型删除失败：" & errorText, True)
-                    Return
-                End If
+                Await ModelCatalogClient.CheckedOutputAsync(exePath, {"--delete-user-model", model.Id})
+                If IsDisposed OrElse Disposing Then Return
                 RefreshModels()
                 LoadUserModels()
                 _lblImportStatus.Text = "<font color=#3FCD87>已删除用户模型，并刷新工作台模型列表</font>"
                 ShowStatus("已删除用户模型：" & model.DisplayName, False)
             Catch ex As Exception
+                If IsDisposed OrElse Disposing Then Return
                 _lblImportStatus.Text = "<font color=#EB5D5D>删除失败：" & EscapeHtml(ex.Message) & "</font>"
                 ShowStatus("用户模型删除失败：" & ex.Message, True)
             Finally
                 _modelImportBusy = False
             End Try
         End Sub
-
-        Private Shared Function RunUserModelDelete(exePath As String, id As String) As String
-            Try
-                Dim psi As New ProcessStartInfo With {
-                    .FileName = exePath, .UseShellExecute = False, .RedirectStandardOutput = True,
-                    .RedirectStandardError = True, .CreateNoWindow = True,
-                    .StandardOutputEncoding = Encoding.UTF8, .StandardErrorEncoding = Encoding.UTF8
-                }
-                PortableRuntime.ConfigureProcess(psi)
-                psi.ArgumentList.Add("--delete-user-model")
-                psi.ArgumentList.Add(id)
-                Using child = Diagnostics.Process.Start(psi)
-                    If child Is Nothing Then Return "无法启动用户模型删除进程"
-                    Dim stdout = child.StandardOutput.ReadToEnd()
-                    Dim stderr = child.StandardError.ReadToEnd()
-                    If Not child.WaitForExit(30000) Then
-                        Try
-                            child.Kill(entireProcessTree:=True)
-                        Catch
-                        End Try
-                        Return "用户模型删除进程超时"
-                    End If
-                    If child.ExitCode <> 0 Then Return LastNonEmptyLine(If(String.IsNullOrWhiteSpace(stderr), stdout, stderr))
-                End Using
-                Return ""
-            Catch ex As Exception
-                Return ex.Message
-            End Try
-        End Function
 
         Private Sub ShowUserModelCapabilityEditor(model As UserModelItem)
             Using dialog As New Form With {
@@ -589,16 +626,36 @@ Namespace videoenhancer
                 ConfigurePrimaryButton(saveButton)
                 ConfigureSecondaryButton(cancelButton)
                 AddHandler cancelButton.Click, Sub(sender, args) dialog.Close()
-                AddHandler saveButton.Click,
+                Dim saving As Boolean
+                AddHandler dialog.FormClosing,
                     Sub(sender, args)
+                        If saving AndAlso args.CloseReason = CloseReason.UserClosing Then args.Cancel = True
+                    End Sub
+                AddHandler saveButton.Click,
+                    Async Sub(sender, args)
+                        If saving Then Return
                         Dim selectedBackends = backendChecks.Where(Function(check) check.Checked).
                             Select(Function(check) check.Text).ToArray()
-                        Dim errorText = UpdateUserModelCapabilities(model.Id, architectureBox.Text, purposeBox.Text,
-                            CInt(Math.Round(scaleBox.Value)), CInt(Math.Round(multipleBox.Value)), selectedBackends)
-                        If errorText.Length > 0 Then
-                            ShowLakeInfo(dialog, errorText, "能力修正失败")
+                        Dim arguments = {"--update-user-model", model.Id, "--user-architecture", architectureBox.Text,
+                            "--user-purpose", purposeBox.Text, "--user-scale", CInt(Math.Round(scaleBox.Value)).ToString(),
+                            "--user-input-multiple", CInt(Math.Round(multipleBox.Value)).ToString(),
+                            "--user-backends", String.Join(",", selectedBackends)}
+                        saving = True
+                        grid.Enabled = False
+                        saveButton.Text = "保存中…"
+                        Try
+                            Await ModelCatalogClient.CheckedOutputAsync(PluginConfig.ResolveInstalledExePath(), arguments)
+                        Catch ex As Exception
+                            If Not dialog.IsDisposed AndAlso Not IsDisposed Then ShowLakeInfo(dialog, ex.Message, "能力修正失败")
                             Return
-                        End If
+                        Finally
+                            saving = False
+                            If Not dialog.IsDisposed Then
+                                grid.Enabled = True
+                                saveButton.Text = "保存修正"
+                            End If
+                        End Try
+                        If dialog.IsDisposed Then Return
                         dialog.DialogResult = DialogResult.OK
                         dialog.Close()
                     End Sub
@@ -644,35 +701,6 @@ Namespace videoenhancer
                 End Try
             End Using
         End Sub
-        Private Function UpdateUserModelCapabilities(id As String, architecture As String, purpose As String,
-                                                     scale As Integer, inputMultiple As Integer,
-                                                     backends As String()) As String
-            Dim exePath = PluginConfig.ResolveInstalledExePath()
-            If String.IsNullOrWhiteSpace(exePath) OrElse Not File.Exists(exePath) Then Return "找不到 videoenhancer.exe"
-            Try
-                Dim psi As New ProcessStartInfo With {
-                    .FileName = exePath, .UseShellExecute = False, .RedirectStandardOutput = True,
-                    .RedirectStandardError = True, .CreateNoWindow = True,
-                    .StandardOutputEncoding = Encoding.UTF8, .StandardErrorEncoding = Encoding.UTF8
-                }
-                PortableRuntime.ConfigureProcess(psi)
-                Dim arguments = New String() {"--json", "--update-user-model", id, "--user-architecture", architecture,
-                    "--user-purpose", purpose, "--user-scale", scale.ToString(), "--user-input-multiple",
-                    inputMultiple.ToString(), "--user-backends", String.Join(",", backends)}
-                For Each argument In arguments : psi.ArgumentList.Add(argument) : Next
-                Using child = Diagnostics.Process.Start(psi)
-                    If child Is Nothing Then Return "无法启动能力清单更新进程"
-                    Dim stdout = child.StandardOutput.ReadToEnd()
-                    Dim stderr = child.StandardError.ReadToEnd()
-                    child.WaitForExit(30000)
-                    If child.ExitCode <> 0 Then Return LastNonEmptyLine(If(String.IsNullOrWhiteSpace(stderr), stdout, stderr))
-                End Using
-                Return ""
-            Catch ex As Exception
-                Return ex.Message
-            End Try
-        End Function
-
         Private Sub OnPickImportFile(sender As Object, e As EventArgs)
             If _modelImportBusy Then Return
             Using dialog As New OpenFileDialog With {
@@ -725,60 +753,42 @@ Namespace videoenhancer
             End If
             _modelImportBusy = True
             _btnImportModel.Text = "正在预检并导入…"
-            _lblImportStatus.Text = "<font color=#479CFF>正在安全读取模型元数据并验证能力…</font>"
+            _lblImportStatus.Text = "<font color=#479CFF>正在识别模型架构、倍率和后端…</font>"
             Try
-                Dim psi As New ProcessStartInfo With {
-                    .FileName = _config.ExePath,
-                    .UseShellExecute = False,
-                    .RedirectStandardOutput = True,
-                    .RedirectStandardError = True,
-                    .CreateNoWindow = True,
-                    .StandardOutputEncoding = Encoding.UTF8,
-                    .StandardErrorEncoding = Encoding.UTF8
-                }
-                PortableRuntime.ConfigureProcess(psi)
-                psi.ArgumentList.Add("--json")
-                psi.ArgumentList.Add("--import-model")
-                psi.ArgumentList.Add(_importSourcePath)
-                Using child = Diagnostics.Process.Start(psi)
-                    If child Is Nothing Then Throw New InvalidOperationException("无法启动模型导入进程")
-                    Dim stdoutTask As Task(Of String) = child.StandardOutput.ReadToEndAsync()
-                    Dim stderrTask As Task(Of String) = child.StandardError.ReadToEndAsync()
-                    Await child.WaitForExitAsync()
-                    Dim stdout = Await stdoutTask
-                    Dim stderr = Await stderrTask
-                    Dim jsonLine = stdout.Replace(Convert.ToChar(13).ToString(), "").
-                        Split(New Char() {Convert.ToChar(10)}, StringSplitOptions.RemoveEmptyEntries).
-                        LastOrDefault(Function(line) line.Trim().StartsWith("["c))
-                    Dim results As List(Of ModelImportResponse) = Nothing
-                    If Not String.IsNullOrWhiteSpace(jsonLine) Then
-                        results = JsonSerializer.Deserialize(Of List(Of ModelImportResponse))(jsonLine.Trim(),
-                            New JsonSerializerOptions With {.PropertyNameCaseInsensitive = True})
-                    End If
-                    Dim resultItems = If(results, New List(Of ModelImportResponse)())
-                    Dim succeeded = resultItems.Where(Function(item) item.Success).Count()
-                    Dim failed = resultItems.Where(Function(item) Not item.Success).Count()
-                    If succeeded > 0 Then
-                        RefreshModels()
-                        LoadUserModels()
-                        Dim first = results.First(Function(item) item.Success)
-                        _lblImportStatus.Text = "<font color=#3FCD87>已导入 " & succeeded.ToString() & " 个模型：" &
-                            EscapeHtml(first.Architecture) & "，可用后端 " & EscapeHtml(String.Join(" / ", first.Backends)) & "</font>"
-                        ShowStatus("模型已安装到 models\User，并刷新工作台模型列表", False)
-                    End If
-                    If failed > 0 OrElse succeeded = 0 Then
-                        Dim failure = If(results, New List(Of ModelImportResponse)()).FirstOrDefault(Function(item) Not item.Success)
-                        Dim message = If(failure IsNot Nothing, failure.Error, LastNonEmptyLine(stderr))
-                        _lblImportStatus.Text = "<font color=#EB5D5D>预检未通过：" & EscapeHtml(message) & "</font>"
-                        ShowStatus("模型导入失败：" & message, True)
-                    End If
-                End Using
+                Dim response = Await ModelCatalogClient.RunAsync(_config.ExePath, {"--import-model", _importSourcePath})
+                If IsDisposed OrElse Disposing Then Return
+                ' 批量预检有部分失败时 CLI 以 2 退出，数组里同时包含已安装项和失败原因。
+                If response.Code <> 0 AndAlso response.Code <> 2 Then
+                    Throw New InvalidOperationException(LastNonEmptyLine(If(String.IsNullOrWhiteSpace(response.Errors), response.Output, response.Errors)))
+                End If
+                Dim results = ModelCatalogClient.ParseItems(Of ModelImportResponse)(response.Output)
+                If results.Count = 0 Then Throw New InvalidOperationException("没有找到可导入的模型")
+                Dim succeeded = results.Where(Function(item) item.Success).ToList()
+                Dim failed = results.Count - succeeded.Count
+                If succeeded.Count > 0 Then
+                    RefreshModels()
+                    LoadUserModels()
+                End If
+                If failed = 0 Then
+                    Dim first = succeeded(0)
+                    _lblImportStatus.Text = "<font color=#3FCD87>已导入 " & succeeded.Count.ToString() & " 个模型：" &
+                        EscapeHtml(first.Architecture) & "，可用后端 " & EscapeHtml(String.Join(" / ", first.Backends)) & "</font>"
+                    ShowStatus("模型已安装到 models\User，并刷新工作台模型列表", False)
+                Else
+                    Dim failure = results.First(Function(item) Not item.Success)
+                    Dim name = IO.Path.GetFileName(failure.Source)
+                    Dim summary = $"已导入 {succeeded.Count} 个，{failed} 个失败"
+                    Dim message = summary & "：" & If(String.IsNullOrEmpty(name), "", name & " · ") & failure.Error
+                    _lblImportStatus.Text = "<font color=#EB5D5D>" & EscapeHtml(message) & "</font>"
+                    ShowStatus(message, True)
+                End If
             Catch ex As Exception
+                If IsDisposed OrElse Disposing Then Return
                 _lblImportStatus.Text = "<font color=#EB5D5D>导入失败：" & EscapeHtml(ex.Message) & "</font>"
                 ShowStatus("模型导入失败：" & ex.Message, True)
             Finally
                 _modelImportBusy = False
-                _btnImportModel.Text = "预检并导入模型"
+                If Not IsDisposed AndAlso Not Disposing Then _btnImportModel.Text = "预检并导入模型"
             End Try
         End Sub
     End Class

@@ -335,16 +335,7 @@ Namespace videoenhancer
             For Each item In snapshot
                 Dim task = HostQueueAccess.FindTask(item.Id)
                 If task Is Nothing Then
-                    Dim removedTaskCanKeep = File.Exists(item.MarkerPath) AndAlso File.Exists(item.OriginalPath)
-                    If removedTaskCanKeep Then
-                        Try
-                            removedTaskCanKeep = New FileInfo(item.OriginalPath).Length > 0
-                        Catch
-                            removedTaskCanKeep = False
-                        End Try
-                    End If
-                    DeleteStopMarker(item.MarkerPath)
-                    If Not removedTaskCanKeep Then CleanupInvalidStoppedOutput(item.OriginalPath)
+                    FinishOutput(item)
                     removeIds.Add(item.Id)
                     Continue For
                 End If
@@ -355,16 +346,7 @@ Namespace videoenhancer
                 End If
                 If (DateTime.UtcNow - item.NotRunningSince).TotalSeconds < OutputRestoreDelaySeconds Then Continue For
 
-                Dim canKeep = File.Exists(item.MarkerPath) AndAlso File.Exists(item.OriginalPath)
-                If canKeep Then
-                    Try
-                        canKeep = New FileInfo(item.OriginalPath).Length > 0
-                    Catch
-                        canKeep = False
-                    End Try
-                End If
-                DeleteStopMarker(item.MarkerPath)
-                If Not canKeep Then CleanupInvalidStoppedOutput(item.OriginalPath)
+                FinishOutput(item)
 
                 Try
                     If String.Equals(task.输出文件, item.TemporaryPath, StringComparison.OrdinalIgnoreCase) Then
@@ -383,6 +365,19 @@ Namespace videoenhancer
                     Next
                 End SyncLock
             End If
+        End Sub
+
+        Private Shared Sub FinishOutput(item As PreservedOutput)
+            ' 未启动编码、强制退出或已有同名文件时，缺少标记并不能证明文件是本任务写坏的。
+            Try
+                If File.Exists(item.MarkerPath) AndAlso File.ReadAllText(item.MarkerPath) = "incomplete" Then
+                    CleanupInvalidStoppedOutput(item.OriginalPath)
+                End If
+            Catch ex As Exception
+                Trace.WriteLine("[VideoEnhancer][停止] 读取封装状态失败：" & ex.Message)
+            Finally
+                DeleteStopMarker(item.MarkerPath)
+            End Try
         End Sub
 
         Private Shared Sub DeleteStopMarker(path As String)

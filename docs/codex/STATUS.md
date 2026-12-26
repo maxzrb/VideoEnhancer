@@ -1,11 +1,17 @@
 # Project Status
 
-Last updated: 2026-12-26 01:24
+Last updated: 2026-12-26 20:16
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
+
+- 2026-12-26 20:16 用户已授权 1.4.3 提交、推送并发布。已冻结本地正式构建，待双源发布和回读。构建目录 tmp/release-1.4.3/Artifacts，发布文件 tmp/precision-143/src/release/dist，5 个摘要在 tmp/release-1.4.3/hashes.json。本机仍安装菜单修正版，未授权本次覆盖安装。
+- 2026-12-26 19:59 同机 Codex 接续。1.4.3 画面位深修正版已打包至 tmp/precision-143/precision-fix/，未覆盖本机菜单修正版。RTX VSR 通用管道改为 P010，RTX HDR 仍传 RGB10。非 NCNN 的 15 组实片对照保留了输入低位差异，FlashVSR 保留原有注意力算法。用户关心画面位深，后续继续区分像素、张量运算与导出预设。
+- 2026-12-26 19:18 同机 Codex 接续，用户已授权安装。3FUI 6.6.16 已安装 1.4.3 菜单修正版，入口 DLL 644499988d1d，主程序与队列 af94005f4c38。保留插件开关开启、TensorRT 配置、模型及独立后端 2026.12.13.2。菜单、DPI、外观、图片和宿主接口复测通过。测试包在 tmp/menu-143/menu-fix/，上个界面修正版的程序备份在 tmp/local-143-menu-20261226-191651/before-menu-fix-1.4.3-ui.zip。原 RC1 和上一界面修正版的包未改动，公开版仍为 1.4.2。
+- [模型实测与选择](../model-introduction-sources.md)含 135 项主表、115 项与 1.4.2 配对、192 条补帧分镜。主表来自开发构建 472486a0，1080p 分块实测来自 e056e504，后续专项覆盖了图片批处理、窄窗口、静态网格、长片、RTX、界面和打包。候选版额外验收见本日 Session Log。使用 AniDoc 四段原片。20 个导入选项按摘要匹配，19 个可直接导入，StarSample V3 HQ 需先导出。未向包中放入模型或测试素材。
+- 验收范围按“尽快锁定”收口。保留各轮证据及可复测命令，没有在 1.4.3 二进制上重复运行整个 135 项主表和 694 项组合。测试机只串行执行 GPU 任务，NCNN 4.7 已知问题图按文件摘要使用 CPU。
 
 - 2026-12-26 01:24 VideoEnhancer 1.4.2 已正式发布并安装在本机 3FUI 6.6.16。[GitHub v1.4.2](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.4.2)、[ModelScope Releases](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Releases) 和 [Models 备用程序](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Models/resolve/master/Plugin/videoenhancer.exe)均已核验。发行提交 `12dbc8a020f444e841550edb61218d5f9e290bb3`，注释标签 `v1.4.2`。GitHub Latest 的 5 项资产已逐个下载，大小和 SHA-256 一致。独立后端保持 2026.12.13.2。#18 已按 completed 关闭，评论数为 0。用户要求完成后关机，收尾记录提交并同步后执行。
 - 正式 EXE 和入口 DLL 已通过更新器安装，配置及后端未变。队列临时副本由 3FUI 下次启动时自动刷新。本机回退包 `tmp/release-1.4.2/before-1.4.2.zip` 保存 #18 测试版 3 个文件。使用宿主自带 LakeUI 5.602 及以上 5.x，5.601 请先升级宿主。完整哈希及测试结果见本日 Session Log。
@@ -360,6 +366,19 @@ Updated by: Codex
 
 ## Active TODO
 
+- [x] 2026-12-26 19:59 非 NCNN 画面位深复核、RTX 通用管道修复、两套运行库实测和本地测试包检查完成。
+- [x] 2026-12-26 19:18 菜单修正版安装与实机插件回读复测完成。
+
+- [x] 2026-12-26 19:15 按用户截图复现 SPAN 15 项错位并修复，覆盖超分、补帧和实测模型来源。
+
+- [x] 2026-12-26 18:46 本机已从 RC1 切至 1.4.3 界面修正版，已验证安装文件、缩放与宿主接口。
+
+- [x] 2026-12-26 18:41 重现并修复 9 个开关的布局和图片命名框宽度，真实宿主组件上验证首屏、切页、缩放及命中区域。
+
+- [x] 1.4.3 RC1 已在本地锁定，详见最新 Session Log。
+- [x] 2026-12-26 18:09 本机安装 1.4.3 RC1，环境、插件加载和队列实片检查通过。
+- [ ] 收到正式发行指令后，再核对当时的 FFF.Native、LakeUI 和候选摘要，生成正式更新清单并按发布流程执行。
+
 - [x] 2026-12-26 01:24 1.4.2 双源发布与本机升级验证完成，#18 已关闭。
 
 - [ ] 跨 Y 发布时同步更新独立后端。现有候选已过全量解压和真实增量验证，若重新改动后端或压缩参数，重建并复核候选。继续跟踪带 NCNN RIFE 的 Vulkan 收尾警告和 HDR 长片实机观感。
@@ -525,6 +544,12 @@ Updated by: Codex
 
 ## Environment Notes
 
+- 2026-12-26 19:18 本机 C:/Program portable/3FUI/3FUI/Plugin 当前为 1.4.3 菜单修正版。与上一测试版同号，按文件摘要区分。
+
+- 2026-12-26 18:46 本机 3FUI 6.6.16 插件目录 C:/Program portable/3FUI/3FUI/Plugin 已安装界面修正版，和 RC1 均显示 1.4.3，以 DLL 和 EXE 的摘要区分。
+
+- 2026-12-26 18:09 本机测试根目录为 C:/Program portable/3FUI/3FUI。插件已更新至 1.4.3 RC1，保留既有 TensorRT 选项与总开关。回退时以 tmp/local-1.4.3-rc1-20261226-180709/before.json 和同目录 ZIP 为准，队列副本升级前为 1.4.1。
+
 - 2026-11-14 14:53当前本机3FUI测试安装：`C:/Program portable/3FUI/3FUI/Plugin`，已回退滚动实验至本轮开始前基线；插件`1.3.17`、后端`2026.11.09.2/current`。EXE SHA256=`a644d021ef318d87f628b3520eae49f34f47da80a45920217b7f435b6dcc8335`，插件DLL SHA256=`ab737c9c22bce2adb8100c1cfe6474e66b98fea7dddc772129a0625f09df3496`；`models`157文件/10,796,183,134字节。备份和部署证据位于`Artifacts/local-test-20261114/backup-scroll-rollback-20261114-145315`。本条优先于旧安装记录；宿主未自动启动。
 
 - 2026-11-14 14:44当前本机3FUI测试安装：`C:/Program portable/3FUI/3FUI/Plugin`，插件`1.3.17`、后端`2026.11.09.2/current`。EXE SHA256=`365053c39fe133d4289c28265ca88e182ed903a3c7675fa0653d90f3bcbdc215`，插件DLL SHA256=`84301311bddf24de747f4416d478abe3d16a1ff620cbb8e8aba83b2b3d792225`；`models`157文件/10,796,183,134字节。备份和部署证据位于`Artifacts/local-test-20261114/backup-scroll-flicker-v3-final-20261114-144422`。本条优先于旧安装记录；宿主未自动启动。
@@ -634,6 +659,21 @@ git diff --check
 文档整理仅验证归档字节/SHA256、UTF-8、链接和记录结构，不重跑程序测试。程序验收与发行详见 `release/发布流程.md`。
 
 ## Git Sync
+
+- 2026-12-26 19:59 GitHub 443 仍无法连接，git pull --ff-only 未完成。main 与本地缓存 origin/main 均为 689e9c0135，未暂存、提交或推送。
+- 2026-12-26 19:18 git pull --ff-only 连接 github.com:443 失败，main 与本地 origin/main 均为 689e9c0135。未暂存、提交或推送，换设备前建议提交。
+
+- 2026-12-26 19:15 git pull --ff-only 无法连接 github.com:443。main 与缓存的 origin/main 均为 689e9c0135。当前未提交改动含此前工作，换设备前建议先提交。
+
+- 2026-12-26 18:46 同机接续。git pull --ff-only 连接 github.com:443 失败。main 与本地 origin/main 均为 689e9c0135。既有未提交改动保留，未暂存或推送。
+
+- 2026-12-26 18:41 git pull --ff-only 连接 github.com:443 失败，使用本地 1.4.2 备份和 RC1 锁定包复核。main 与缓存的 origin/main 均为 689e9c0135。82 个已修改文件、15 个未跟踪文件，含此前工作。未暂存、提交、推送或发版。
+
+- 2026-12-26 18:09 同一工作区 main 689e9c0135。git pull --ff-only 连接 github.com:443 失败，未更改本地分支。沿用锁定的候选文件，无需获取新代码。未暂存或提交，换机前建议先提交。
+
+- 2026-12-26 17:48 Codex 同工具接续。main 和 origin/main 均为 689e9c0135。当前本地 1.4.3 RC1 由 259 个源文件的逐文件摘要和 6 份产物的 SHA-256 锁定，未暂存、提交、推送或打标签。换设备前建议先提交本轮改动。
+
+- 2026-12-26 09:26 本次从干净 main 689e9c0135 开始，git pull --ff-only 已最新。审查中的改动留在工作区。
 
 - 2026-12-26 01:24 main 和 `v1.4.2` 已原子推送到 origin，`git ls-remote` 确认标签对象 `7be81e6aa7c3465d1014241605bfc62bffa81023` 指向 `12dbc8a020f444e841550edb61218d5f9e290bb3`。发行后工作区干净，本轮仅追加 STATUS 和两份版本记录，单独提交并推送 main，保留发行标签。
 
@@ -2315,3 +2355,196 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 - 使用 `gh issue close 18 --reason completed`，回读 [#18](https://github.com/maxzrb/VideoEnhancer/issues/18) 为 CLOSED / COMPLETED，0 条评论。没有发送 issue 回复。
 - 自动审批拦截了手动替换三个文件的命令。改用本版已经过回滚验证的内置更新器。确认宿主已退出，备份并回读验证原文件，持有后端独占锁执行 `--apply-update --wait-pid 0`，返回 UPDATE_COMPLETE|1.4.2。实装 EXE 与 DLL 哈希匹配正式包，配置、后端版本标记和 TensorRTHandler 哈希不变。下一次启动时 Entry 调用 PrepareQueueFeature 刷新 .queue/ffmpeg.exe，目前仍是测试版队列副本。未启动正式宿主或修改菜单。实装 EXE 返回 1.4.2，列出 95 项，唯一备用程序哈希正确。实装 DLL 同 6.6.16 的宿主程序集通过 --host-runtime、--dpi、--appearance、--scroll、--converter。
 - 自动审批以策略限制拒绝递归清理本机 `tmp/release-1.4.2/candidate/python`，约 6 GB 隔离后端快照仍在忽略目录中，未进入发行包或 Git。正式归档、回读记录与本机回退包保留在同级测试目录。用户要求在完成后关机，收尾提交推送并核对干净状态后请求 Windows 正常关机，不强制关闭应用。
+
+### 2026-12-26 09:26 Codex 同机接续，1.4.2 后续审查首轮
+
+- 读取 AGENTS.md、docs/codex/INDEX.md 与本文件。运行 git pull --ff-only、git status，核对 v1.4.2 的 EXE SHA256 f6934c7219c456e59bf6f1f7223a94d6e7f4fe10304b81d61a0cdf33c2d7b72b。使用 tmp/audit142/base、src、runtime 复核发布源码、候选代码及隔离运行时。机器为 RTX 3060 Laptop 6 GB，独立后端 2026.12.13.2，.NET SDK 11.0.101。
+- 修改 cli/Program.cs、ModelCapabilityCatalog.cs，复用真实补帧识别结果，移除逐权重的超分猜测。cli/tests/ModelMetadataUi/Program.Converter.cs 验证任意命名 PTH 的识别次数和实际架构。--converter 旧版失败、修改通过。Release 构建通过。对照 --json --list-interp-model-catalog -interp-backend cuda，见 tmp/audit142/logs/catalog-pair.txt。
+- 添加 cli/tests/model_quality_audit.py，使用 AniDoc 77e0696cea9df7bb1cd2c254ba21639d3a6ab8f8 的四段无声动画。旧样例已停用。python -B -X utf8 src/cli/tests/model_quality_audit.py --root . --series anime142 运行中。前端、后端、模型说明和候选验证待完成。
+
+### 2026-12-26 09:51 Codex 同机接续，目录、渲染与候选验证中
+
+- 改动 ModelCatalogClient、UpscalePage、SegmentedUpscalePage、ModelImportPage、PluginPanel、UserModelCatalog 和 ModelInspectionCache。实测旧版 --catalog 在快速切换中回填过期模型。合并同轮点击，切换和卸载取消旧进程，空目录清理旧选择，删除不区分错误的额外命令和全盘式递归重扫。分段页复用当前目录。LakeUI 兼容提示和检查与 5.602 最低要求一致。批量预检器的退出码 2 保留成功模型，安装后缓存预检，文件变化再检查。--catalog、--converter 新回归均在旧实现失败后通过，--appearance 已通过。test_user_model_import、test_model_capabilities、test_rtx_hdr_controls 分别 10、6、10 项通过。
+- RtxVideoBackendClient 使用已确认控制状态，停止请求持续到确认，合并重复进度，cli/tests/ModelMetadata 中的 RtxControlTrace 在旧实现出现 pause,resume,cancel,pause，改后得到 pause,pause,resume,resume,cancel,cancel。rtx_nvenc_regression.py 改用 --input 真实片段。实机待跑。
+- RVE 读队列改按 RGB48 字节数限制，2 个队列各为 128 MiB 或至少单帧，复用 FFmpeg 命令。同步独立后端色彩字段，减少 PixelFormat 和 UpscaleONNX 全帧复制。1080p sample3 首帧，25 次单帧中位毫秒，NCHW FP32 29.867→11.553，浮点输出 33.220→24.164，RGB8 21.690→16.111，NCHW FP16 37.910→30.643，四组哈希相同，见 logs/rgb-bench-{before,after2}.log。test_high_bit_depth_regressions 新读队列测试旧版四个尺寸均失败，修改后相关五项通过。RveHighBitDepthSupport 改为只对已知 2026.12.13.2 独立文件的具体哈希使用内嵌模块，进程内导入，保留正式组件文件。
+- tmp/audit142/quality/anime142/results.jsonl，正式 1.4.2 有 115 项（98 超分和修复、17 补帧），其中 NCNN RIFE 4.7 的六个新帧全黑，VRAM 6GB 时 FlashVSR FP32 在 pipe.to 时 OOM。RIFE 4.7 同帧直调 CPU 正常，Vulkan 复现 vkQueueSubmit failed -4，不要重复触发。修复版只对 SHA256 为 0136bc753bb4d358cdba0e14f9855061fdc0c21708a6b3fbc07ef225cec6084c 的 flownet.param 使用 CPU，复用画面、跳过切镜推理。修正版 C34BA11C 的 lab/quality/test-rife2 实测 13 帧完整，运动区 MAE 16.4885。lab/quality/flash16 手动 FP16 已能加载，仍在 DiT 前馈层耗尽显存，后续处理。
+- 从 GitHub 发行页取 Adore、Fallin、StarSample V2、Archivist 共 13 个权重并核对大小及 SHA256，正式版在 lab/runtime 中全部导入。另取 OpenModelDB 记录的两份 MIT 90s Sonic，哈希相符。PyTorch 仅 weights_only 验证，ONNX 无外置权重。候选实测中。lab/runtime 为测试独立副本，lab/managed 是带源码覆盖的 Python 单元测试副本，runtime 为基线，catalog-perf 为目录耗时测试。正式安装未动。main 689e9c0135，有未提交变动。
+
+### 2026-12-26 10:10 Codex 同机接续，修复 AnimeSR 时序、DITN 缩放并验证低显存路径
+
+- tmp/audit142/logs/rtx-1.log 记录使用 AniDoc sample3 作为实际输入的 14 项 RTX 编解码测试。14 项均通过，覆盖 BT.709、PQ、HLG、MKV/MP4、音轨字幕、精度门禁与低分辨率。两款 90s Sonic 也完成导入和实测，累计 15 个候选。lab/quality/extra 和 candidates01 有逐项记录。
+- 更新 cli/embedded-tools/rve-flashvsr-backend.py、Program.cs 和 RveHighBitDepthSupport.cs。低显存机器先在 CPU 加载和包装 DiT，按预算载入，时间窗口补足后回裁。对比 1.4.2 的 FP32 和 FP16 内存不足，lab/quality/flashfp32b 与 flash16b 在 6 GB RTX 3060 Laptop 上均完成 16 帧，进程耗时 68.949 和 43.909 秒，Torch 峰值 4769172992 和 3449292288 字节。仍在试验接缝和速度。
+- 修改 rve-ordered-backend.py、UpscaleTorch.py、convert_tensorrt.py。原版 AnimeSR 先推理再进队两帧滞后。改为带前后帧的中心推理，逐块保留状态。原版 DITN 注意力缩放与 neoSR 不同，仅按权重 SHA256 校正。lab/quality/ani1 两项均完成 16 帧，切镜同步且彩噪消失。logs/aniTrt.log 和 ditn-trt.mkv 记录实际编译和运行，CUDA 与 TensorRT 以 OpenCV 解码 BGR8 的逐通道绝对误差均值约 0.000096，最大 1。只更换该权重的自动引擎缓存键。独立组件用脚本 SHA256 匹配，后台文件保持不变。
+- 正在对 rve-segmented-backend.py、rve-image-backend.py 补齐时序与释放路径，准备端到端核查。测试仅在 tmp/audit142，git status -sb 为 main 本地未提交变更，未推送。
+
+### 2026-12-26 10:33 Codex 同机续做，目录、文案、组合和多窗口测试
+
+- cli/Program.cs 统一图片与视频 inputMultiple。rve-ordered-backend.py 合并两种顺序的暂停、输出与异常路径，rve-image-backend.py 复用分段的 RGB48 字节，rve-segmented-backend.py 保留独立后端颜色字段，在切换前清除原模型引用。FlashVSR 按像素预算选取分块，按实际重合区作平滑加权，逐帧编码，temporal_video.py 避免逐帧额外字节复制。
+- tmp/audit142/lab/quality/ani1 中，五段混合 CUDA、NCNN、ONNX 含单帧尾段共 16 帧；AnimeSR 分块 16 帧，两种顺序各补到 31 帧。142×82 的真实片段跨两窗口输出 2× 与 4× 各 34 帧，无相邻完全重复帧。126×70 图片曾触发 AnimeSR 宽 126 与 128 不匹配，共用视频输入要求后两张图片均为 504×280。DITN、ONNX、NCNN、FlashVSR 图片实测完整。logs/bitdepth-managed.log 26 项、ani2 的 ordered 11 项、segmented 4 项、capabilities 6 项通过。
+- cli/ModelInspectionCache.cs、UserModelCatalog.cs、Program.cs 批量识别冷目录，单次枚举 PTH 等权重，导入时保存识别结果。catalog-perf 的 7 CUDA、8 ONNX 项总计从 96.10 秒降至 34.45 秒，旧字段逐项相同，热查询各约 0.5 秒。耗时大头在 StarSample HQ 构建 CPU 推理会话，单改 CPU 线程数或图优化级别未缩短。
+- VideoEnhancerPlugin/ModelDescriptionProvider.vb、model-introductions.json、ModelCatalogTypes.vb 和项目文件嵌入 115 项完整 ID 及 15 个导入摘要的中文介绍。cli/tests/ModelMetadataUi/Program.Tooltips.cs 覆盖真实目录、同名导入和菜单生命周期。Release 与 intro1 的 tooltips、catalog、converter、host-runtime 都通过。
+- 新候选补帧按 AniDoc sample3 抽帧实测 Sapsan、Open-Frame-gen Nano v17 和 ONNX v16，320×192 的移动区域 MAE 18.86、34.03 和 34.03，RIFE 4.26 为 16.55。日志 vfi-cand2.log。按现有独立后端 ArchDetect 实测两个 GIMM-F 错选 RIFE46，与目录预检不同，之前的两项成绩作废。正在按 flow_estimator 的结构实现 FlowFormer 加载和验证，参考文件位于 tmp/audit142/candidates。
+
+### 2026-12-26 10:54 Codex 复核 GIMM-F 推理、显存及 4K 组合
+
+- 基线外部后端的 ArchDetect 将 F/F-LPIPS 分到 RIFE46。新增 cli/third-party/RVE/high-bit-depth/src/pytorch/InterpolateTorch.py、InterpolateGimmVideo.py、FlowFormer.py。按已读取的注意力层区分，使用完整合成权重中的光流网络严格加载，双向共用特征，各时刻共用双向流。RveHighBitDepthSupport 只给已核对旧工厂哈希的独立后端加载这组模块，后端目录保持原样。同步 LICENSE-SCOPE.md、RVE/Apache-2.0.txt、SOURCE.txt、cli/THIRD-PARTY-NOTICES.txt、Program.cs、项目资源和 release/test-third-party-package.ps1。
+- tmp/audit142 下以 GSeanCDAT/GIMM-VFI dbc56449 的 FlowFormer 和组合网络为参考，按原配置加载 GIMM-VFI-F.pth 内的 gimmvfi。参考环境使用隔离 timm 0.9.16、yacs，关闭联网预训练。组合对照共用后端的纯 Torch softsplat。192×128 sample3 第 1、3 帧，光流平均绝对误差 0.00091 像素。logs/gfscale3.log 中四分之一及二分之一时刻，F 与 F-LPIPS 在 highest FP32 下的输出平均绝对差为 0.0000151 和 0.0000159，medium 下为 0.0000684 和 0.0001991。lab/quality/gf1 的四个 GIMM CLI 共 4 项各 13 帧通过，F 运动掩码内三通道 MAE 16.29。
+- 原 1080p 卷积申请 540 MiB 失败，4K 全帧三流变形再申请 304 MiB 失败。按感受野保留 17 行、融合层保留 6 行上下文及插值边界，分条卷积和整帧取样。使用真实 sample3 放大测试，直接推理 F/R 的 1080p 与 4K 均完成，4K 峰值 4494543360/4461378048 字节。正在跑整条 CLI，模型质量脚本已加参考方法、多镜头和断点校验。git status -sb 为 main 本地未提交，未对外操作。
+
+### 2026-12-26 11:26 Codex 复核 ONNX、目录与 GIMM 大分辨率
+
+- 独立后端 2026.12.13.2 保持不变。分条卷积扩展到融合前输入，GIMM-F/R 在 4K 直推峰值降至 3417422848/3384350208 字节。tmp/audit142/logs/gfscale4.log 与 CFR-GIMM-{F,R}-{1920x1080,3840x2160}.log 使用 sample3 真实动作的两帧，CLI 15→30 fps 四组均交付三帧 16 位。4K GIMM-R 变帧率样本渲染从 119.75 降到 7.47 秒，原画逐像素相同，补间 8 位最大差 1。此前直接推理的峰值记录已更新。
+- cli/embedded-tools/rve-{image,segmented}-backend.py 统一经 ONNX 加载器分块，改前 126×70 截图误向静态 320×240 图传入 272×272，改后六种图片任务正确，五段混合超分 2x/4x 为 512×288 和 1024×576 各 16 帧。高位深 28 项通过。Program.cs 传递原生倍率，任意命名的 StarSample 3 pre1 192×192 FP32 ONNX 真实导入后以 CUDA 输出 512×288 共 16 帧，线条 SSIM 0.98713，渲染 80.13 秒。320 方窗在本机 6 GB 显卡上显存不足。两种原生预览和三种补帧候选的比较数据在 tmp/audit142/candidates。
+- Program.cs 合并同一视频的尺寸、帧率和 HDR 读取并排除封面，RTX 在独立中间帧上重新探测，带封面 MP4 24000/1001 的 1080p 6 帧通过。移除与内嵌模块重复的三套文本补丁，脚本写入复用原子安装。ModelInspectionCache.cs、UserModelCatalog.cs、verify_model_catalog_runtime.py 复核导入内容与预检版本，15 个候选冷查询合计 2.789 秒。锁定单个权重时旧目录退出 1，新目录可用，解锁恢复，四项回归均通过。模型导入等五组 Python 检查 41 项、LakeUI 七组探针已过。Git main 与 origin/main 在 689e9c0135，本轮未提交。
+
+### 2026-12-26 11:59 Codex 续做 1.4.2 之后的目录、RTX 和模型验证
+
+- 项目、测试根和环境沿用本机 tmp/audit142，main 与 origin/main 仍在 689e9c0135。实际 1.4.2 安装未改。现有变更都是本轮未提交的改动。
+- 修复单个模型独占锁影响整个目录的问题，核对同名权重替换后的摘要。verify_model_catalog_runtime.py --catalog-only 四项通过。修复 LakeUI 首次单击空选择框时异步刷新却未打开菜单、关闭或刷新后旧菜单回写。ModelMetadataUi --catalog 和 --tooltips 重跑通过，已逐条检查 115 个目录编号与 16 个导入摘要。
+- RTX 客户端修正本机代理和控制请求失败、诊断解析及停止状态。ModelMetadata 协议测试通过。rtx_nvenc_regression.py --input sample3.mp4 原片回归 15 项通过，组件为本机独立副本，其哈希与公共 20261004 包不同，最后需用新 CLI 再测。
+- 对照 FlashVSR 1.1 官方 2aa7e1f3 权重与 0d403ee3 时序，rve-flashvsr-backend.py 识别投影并复用上一组输入末帧。9 帧图像投影 MAE 从 0.047295 改至 0，已通过两项 CPU 回归。模型目录以四份权重识别。另在第三套隔离副本导入三种 Kim 权重。StarSample V3.0 HQ 两次预发行跑过作者 Runner，192×192 固定窗 ONNX 也已走通 CLI。Sapsan、Nano v16/v17 四剪辑两分辨率各测 48 个补间，平均运动误差均高于 GIMM-F 和 RIFE 4.26/4.7。
+- ONNX 首尾窗口贴边，在重叠区中间裁接，支持只固定单轴的导入模型。六种分块边界原有五处失败、一处报错，修复后 -k onnx 四组通过。model_quality_audit.py 增加权重校验、原画 RGB48 原值、CSV、复评分及覆盖输入尺寸。v1.4.2 后全目录首次复测 17 个补帧模型均已单独核对 7 帧原画 16 位逐像素一致。正在复测最后一批超分权重。
+
+### 2026-12-26 12:38 Codex 同机接续，模型时序、GMFSS 和倍率复核
+
+- RTX 本机后端实跑第二轮 15 项通过，日志 tmp/audit142/logs/rtx-render2.log。RtxControlTrace 调用序列 pause、resume、cancel 按预期去重和重试。旧检查点的发布、安装、关 issue 和当次关机已经完成。
+- 以 98mxr/GMFSS_Fortuna 0fb7ac1d 为参考添加 InterpolateGMFSS.py，去除 CLI 文本改写。修复动态光流在 3 倍补帧的第二个时刻重复放大而崩溃。逐对复用运动和相邻特征，按显存分开匹配、整帧投影后带 64 像素边界分块融合，附上 MIT 声明。tmp/audit142/logs/gmref-strict2.log 的 3 模型 9 个帧对在 IEEE FP32 下与作者参考的整幅 RGB MAE 均 <1e-6，gmseam.log 检查 512×512 纵横接缝。gmem3.log 对 sample3 的两对画面实跑 Union 三倍，1080p 全倍率、4K 0.5 光流峰值分别 3.05 和 4.07 GiB（PyTorch allocated）。
+- 修正 CLI 解析小数倍率和 FFmpegBuffers 选帧，7 张原画 15 fps 输入在 2.5 倍回到 16 张 37.5 fps。2、3、4 倍输出帧数正常。补动态光流、切镜与长序列取样回归。隔离后端实跑 test_high_bit_depth_regressions.py 36/36、五组 Python 41/41、LakeUI 七组探针及 135 条悬停文案通过，见 managed-bit-36、finalstat1、ui-135 等日志。
+- 本地 12:22:43 事件显示 Explorer.EXE 在 SystemTray.dll 崩溃。按用户要求只恢复当前会话缺失的资源管理器，12:32:47 起桌面和任务栏窗口可见且无挂起，DWM 正常。没有终止测试、重置显示驱动或改系统配置。原因与测试的关系未确定。
+- 以项目 tmp/audit142/lab 和隔离后端为测试目录，真实素材只用 AniDoc 四段动画。135 个权重摘要预检通过，统一复测 finalB 已发起。main 仍在 689e9c0135，工作树有当前任务改动。
+
+### 2026-12-26 13:22 Codex 编码参数、分段、预览与模型复核
+
+- 在 `tmp/audit142` 以 `model_quality_audit.py --root lab --series finalB` 实跑 115 个内置项和 20 个导入项。CLI SHA-256 前缀 9ae05f3b，135 项均为自动档，宽高、帧数、RGB16、权重 SHA-256 及短介绍核对通过。发现两版 FlashVSR 都记录 fp32，CLI 提前改写了 auto，已改为 FlashVSR 后端按设备选择，手动精度保留。
+- `FfmpegSettings.cs`、`Program.cs`、`VideoEncodingDefaults.cs`、`OutputScale.cs` 和 `temporal_video.py` 合并重复解析与映射，保留中文引号、空参数、过滤链和主视频选项。`quality-quotes/before-one` 原单段被第二次 -vf 覆盖成 256×256，双段遇到 -filter_complex 冲突。改后 512×512、7 帧和中文标题与引号全部正确。运行 `test_segmented_backend.py` 5/5，含同路径、硬链接保护，`ModelMetadata` 编码与控制检查通过。
+- 分段读取非封面视频流及显示矩阵，复用 CLI 已逐帧核对的末帧，删除 Python 的第二遍解码计数，错误由 CLI 接收。合并 FFprobe 计数实现并响应队列停止。真实旋转样片在 `SegmentVideoProbeService.vb` 回读 144×256/7 帧，调整 `PreviewEngine.vb`。`logs/anime-preview1-preview-engine.log` 以 224 帧 12 位 4:4:4 AV1 动漫复测，0.5/1/2/3 秒换图间隔 0.56/1.08/2.07/3.07 秒，未封口预览连续显示新关键帧，写入正常结束。
+- RTX 预存输出改用 `.work` 临时文件，成功后替换，失败保留旧文件。`logs/rtx-local1.log` 已验证直出配置拒绝与通用路径覆盖成功。公开 20261004 版对高级码率参数按能力回到帧管道，首次用只匹配新运行库的断言中止。新测试区分这两组协议，需分别复测。纯 RTX 任务去掉重复 SDK 启动，普通渲染只解析需要的模型。未变更独立后端和安装。Git main 仍为 689e9c0135。
+
+### 2026-12-26 13:36 Codex 同机接续，RTX 方向、HDR 候选和 NCNN 启动
+
+- `cli/Program.cs` 在 RTX 帧管道用编码尺寸接收像素，显示矩阵交给 FFmpeg 的原始帧输入。实片 256×144、显示 144×256，旧管道按错误宽度读入导致折行，与自动旋转原片的亮度相关系数 -0.08363，修复后 0.99485。CUDA 原生、指定倍率和混合分段逐帧相关系数均大于 0.998。扩展 `cli/tests/rtx_nvenc_regression.py` 覆盖 90°、-90°、180° 和基础 NVENC 公共组件。本机新版组件全套通过。
+- 纯 RTX 去掉一次重复 SDK 初始化，在 56 帧 640×384 AniDoc 拼接样例上，完整单次墙时从 16.33 秒降到 9.92 秒。两版运行库及精简后的 RGB48 SHA-256 均为 b1dc1535a0b7139fbf71e8c4496bcd3d9a6027bbf3eb5271298c51c8c97117b8。另完成 HDRTVNet-plus 两个作者权重与 jpneagle/sdr2hdr 两种处理方式的 CPU、CUDA 实跑，详见 `tmp/audit142/logs/hdr-scores2.log`。
+- 重新实现 `src/ncnn/UpscaleNCNN.py` 的薄适配，保留 RVE 调用约定，CLI 传已识别倍率，独立调用只追踪 .param 图。借助 NCNN 自身接口读取节点并验证加载结果，修正多点文件名。RIFE 只加载 SWIG 绑定。两模块导入 5.50→0.859 秒，21 个倍率结果摘要相同。独立组件按原始 SHA-256 覆盖，未改原文件。`rve-ordered-backend.py` 单模型跳过初始化卸载重载，组合任务和实际暂停保留。
+- `dotnet build` 和 CLI 单文件发布通过。六组 Python 单测共 44 项，43 项通过，分段实机条件项另跑。工作区改动仅本轮，未提交。
+
+### 2026-12-26 14:13 Codex RTX 与 NCNN 实机对照
+
+- 修正 cli/Program.cs 的 RTX 裸管道编码尺寸与显示方向，封装前使用 MP4 时间基，公开版 20261004 仅直传已支持的 NVENC 值。cli/tests/rtx_nvenc_regression.py 使用 AniDoc sample3。90° 的亮度相关系数由 -0.08363 提高至 0.99613，-90° 和 180° 都高于 0.999。两版组件在 MKV 与 MP4 按 24 和 24000/1001 输出各 12 帧，帧率准确。公开版旧路径 10 组无效编码参数均覆盖已有文件，改后全部拒绝并保留文件。logs/rtx-public4.log 中 21 项通过。
+- src/ncnn/UpscaleNCNN.py 以模型分支解析和 CLI 原生倍率取代旧模型表，UpscaleFloat.py 按模型输入输出名加载，rve-ordered-backend.py 跳过首次不必要的卸载。lab/quality/finalB 与 ncnnC 的 21 项 NCNN 超分 RGB48 逐帧相同，短片墙时中位数 12.484 → 3.859 秒。模型多点中文路径通过。test_rve_ordered_backend 12 项通过。
+- 发现旧 RifeWrapped 自带的独立 Vulkan 运行库在独显进程结束时可能访问冲突。此后实测遇到清理告警即计失败。原始 Windows CPU 公式、采样边界及通道次序已对照，5 款 × 6 个中间帧新旧最大相差 1 个 8 位码值，详见 logs/comparewarp1.log。新补帧实现和高位深实跑待验证。
+- FFmpegBuffers.py 改为直接读入帧缓冲，半帧或解码器失败向主进程报错。TorchUtils.py 精简初始化、GPU 流与精度开关。首轮发现 cuDNN RNN 沿用默认 TF32，已同步明确 IEEE，待复测。高位深矩阵改用 sample3 实拍动画原片转 4 帧，5 种尺寸均已核对帧数和低位数据。
+
+### 2026-12-26 14:44 Codex NCNN 浮点补帧、进程收尾和真实动画回归
+
+- InterpolateNCNN.py 用 NCNN 浮点 Mat 执行已核对的五款 v4 计算图。按 Windows 原版通道顺序和补边处理，将位移变换为 GridSample。修正了 Vulkan 对 2×1×1 尺寸的两通道系数广播出错，改用一维通道系数。RIFE 4.7 这份图仅走 CPU。其他旧图按需载入原版 RGB24 接口。CLI、面板及说明同步。两轮每轮五个任务完整结束，均无原生退出告警。四款独显在 320×192、每款 6 个插帧与原版 RifeWrapped CPU 对照，最大差异 1 个 8 位码值；FATE 另核对运动边界、三倍时序和切镜。test_high_bit_depth_regressions.py 的完整 42 项已于 cacheProbe2 通过。
+- 并行实验曾见 720p 单帧耗时下降，但三倍补帧复测出现帧内容差异及 vkQueueSubmit -4。系统在 14:39:39 记录 nvlddmkm 153，DWM 和 Explorer 仍正常，未介入桌面。已删除并行实现，最终采用串行。nclong 目录对 640×384 和 1280×720 的 2、2.5、3 倍补帧共 5 组 427 帧与并行试验前的串行结果比对，解码 RGB48 摘要完全相同，见 logs/long-one.log、long-serial.log。不要恢复同一网络并行提取或让 4.7 使用该版 Vulkan。
+- VideoInfo.py 对同一文件复用一次探测，缩短单进程重复初始化。实片覆盖 90° 显示矩阵、同名覆盖后重新读取、截取 0.1–0.3 秒在 30 fps 下应为 6 帧。rve-ordered-backend.py 统一每帧排队计数，13 个顺序测试通过。
+- Program.cs 的作业对象改用 SafeFileHandle，退出取消回调并移除每秒系统进程扫描。停止时等 FFmpeg 收尾。统一不同后端成功替换、失败保留原文件。StopControl.vb 仅收到本任务确认为残缺的记录后按宿主设置清理 MP4。112 帧循环真实片段下 stop3 共 11 项通过，含新建部分片解码、原文件保护。hoststop-host-runtime 校验无标记、完整、残缺三种状态。移除 NCNN 访问冲突被当成成功的旧分支。
+- 本机与公开 RTX 各 21 项通过（rtx-local4 / rtx-public4）。TensorRT 9 项、输出倍率 2 项、带真实 CLI 的分段 5 项、目录 extra3 的 16 项和 final3 的 10 项通过，均在本轮统一写入流程之前。serial1 六组共 46 项，44 通过、两个实机条件项另跑。high_bit_depth_matrix.py 本次只运行 ncnn-interp-rgb48 层 5 项，全部通过。最终整表已启动，实测以终版为准。
+
+### 2026-12-26 15:06 Codex 启动自检、模型短评与候选准备
+
+- VideoEnhancerPlugin/Pages/PluginPanel.UpscalePage.vb 原来自检启停时在 UI 上 Wait 2 至 10 秒，异常退出没有“[缺失]”行时又提示就绪。改为快照后端、异步等待退出、独立作业对象管理后代、取消旧请求及只按项目名区分可选模型。PluginPanel.vb、PluginPanel.ModelDownloadPage.vb 的更新流程先异步等自检退出。cli/tests/ModelMetadataUi/Program.Catalog.cs 覆盖异常退出、CUDA 依赖、缺模型、取消和关闭面板。release/tests/DownloadQueueUi/Program.cs 的成功例保留独占文件到自检退出，检查后端更新时可独占打开。已保留修改前 DLL 于 tmp/audit142/tmp/env-old.dll。Release 生成零警告错误，下载纯队列 11 项通过。界面复核待 GPU 串行主测结束。
+- 视频仅使用四段 AniDoc 素材。最终主表已过 100 项。FlashVSR 和 1.1 均为 FP16、16 帧，后者看到 FLASHVSR_PROJECTION|1.1|causal。墙时 62.885 / 63.525 秒、PyTorch 峰值 4,485,054,976 / 4,484,301,312 字节，线条 SSIM 0.88277 / 0.89886，暗部相邻帧稳定区误差 0.85596 / 0.75552。复核高频和有符号偏差后订正 SwinIR 暗部说明，135 条各自唯一。来源说明、两个 CSV 与本机对照待合并。README 及源码包清单已同步。
+- 另查 SPEED 5add4bee2a 与 zhZ524/SPEED 06525dc071。权重 SHA-256 abd078f6a1135a84e13f0003e996d121d4adc2c41adf5f67d933c76c958243cd。使用 weights_only=True，训练配置作为元数据处理。117131648 参数严格加载，单线程 CPU 首对 320×192 输入运行成功，见 logs/speed-load.log。GPU 排在主表与运动组之后。SG-RIFE 集成库缺少配套的 FlowNet 与 DINOv3 权重。发现 PyTorch 2.9 的旧精度、meshgrid 和 autocast 弃用提示来源于外部 RVE 的 BaseInterpolate、各架构和 RAFT。未改动独立包或过滤告警。
+
+### 2026-12-26 15:29 Codex 完成逐模型配对并继续排查 LakeUI 阻塞
+
+- 保持 v1.4.2 标签和本地正式安装。tmp/audit142/quality/anime142 与 lab/quality/finalC 使用相同输入、权重和自动精度。4 段 AniDoc 样例及隔离副本的 git hash-object 逐项匹配缓存的 77e0696c 仓库树，未用测试卡。新版 CLI 472486a0f7 通过 115 个内置条目及 20 个导入项，共 2,109 帧。日志见 logs/quality-finalC.log，输出与评分见 lab/quality/finalC/results.jsonl。
+- 对照版 f6934c72 有两项异常，NCNN 4.7 黑帧和 FlashVSR 显存耗尽，优化后均通过。113 项正常配对中有 95 份视频的原始 gbrp16le 摘要一致。NCNN 超分 21 项全部逐位相同，墙时中位数 12.898 → 3.879 秒。CUDA 超分 47 项中 45 项逐位相同，AnimeSR 与 DITN 线条 SSIM 分别为 0.83309 → 0.93126 和 0.04712 → 0.96472。GIMM-F 的 sample3 运动误差 33.74778 → 16.28990。用同一评分函数复算其余不同像素的旧输出，和原有测量一致，见 tmp/paired.csv、logs/pairweights.json 与 logs/pixels-v142-finalC.jsonl。
+- ModelCatalogClient.vb 统一异步启动、同时读取标准输出和错误、按查询取消。ModelImportPage 异步保存、重检及删除，合并并发刷新。目录和分段调用已切换。ModelMetadataUi 的 Catalog、Converter 与 release/tests/DownloadQueueUi 扩展文件占用、错误管道和保存等待场景。构建无警告错误，6 组单测合计 44 通过、2 项待带实际 CLI 运行。RTX 控制协议与 FFmpeg 设置探针通过，见 logs/rtx-trace-lake3.log。核对两份 README 中 BasicVSR++ 切换确认的说明。
+- cli/tests/model_quality_audit.py 增加自选超分尺寸、分块及续跑校验。release/create-source-package.ps1、test-third-party-package.ps1 增加结果 CSV。SPEED 权重仅加载张量，CPU 严格装载通过，GPU 待串行验证。DWM、资源管理器正常响应，14:41 后未见新增 nvlddmkm。当前 main 有本地改动，无新提交和发布。
+
+### 2026-12-26 16:08 Codex 更新 ONNX 识别和分块，补充原始模型入口
+
+- 使用项目 tmp/audit142 中已核对的 AniDoc 片段。CLI 472486a0f7 的 4 个镜头 × 2 个尺寸 × 17 个内置补帧都通过。Sapsan、Nano 16/17、SPEED BF16 与 FP32（4 个种子）在相同输入验证，新候选的运动区误差均高于现有 NCNN 4.6 和 GIMM-VFI-R。
+- 旧 DLL 重现依赖缺失误报、导入过程同时编辑、批量导入失败信息不全三项问题。修复后的 catalog 与 DownloadQueueUi 通过。模型导入页补充「实测模型来源」，只提供 13 个原始发布页，覆盖 19 个可直接导入的权重或目录，未包含需要先行转换的 V3 HQ。复用网页协议校验，新增菜单点击和 DPI 断言，尚待复跑完整界面。
+- 960×540 输入时 256 和 320 分块均使 Adore、Fallin Soft 触发 /Add_5 形状错误，补测 Strong 一样。用实际裁片验证 37 项 ONNX，3 个 UpCunet 动态图最小边 40、4 对齐，StarSample V2 HQ 要求 16 对齐。更新 inspect_upscale_models.py、ModelCapabilityCatalog、ModelInspectionCache、UserModelCatalog、Program、RveHighBitDepthSupport、UpscaleONNX 及分段脚本，从图推导约束，在动态轴只补右下，尾块借邻区内容，裁回目标大小。独立后端按已知摘要加载内嵌脚本。增加小图、混合尺寸、真实分段及长片原画校验。
+- 在 lab/runtime、rtx-public/runtime、catalog-checks/runtime 同步 d76d780f0c82。旧导入清单 SHA-256 保持不变。37 个 ONNX 首查 35.76 秒，缓存查询 0.507 秒。改变 ORT 预检线程数和图优化级别没有稳定收益，保留原设置。D 版本 320×180、分块 273 的 4 项和 960×540、分块 256 的 9 项均完整通过。dotnet build Release 零警告错误，ModelMetadata 控制消息与 FFmpeg 测试通过。Python 非 GPU 6 组中 44 通过，另外 3 个为分段、停止和长片实机入口。
+- 本次测试与发布隔离，保留 main 在 689e9c0135，未提交、推送、安装或发布。
+
+### 2026-12-26 16:51 Codex 分块、显示比例、队列和批量图片
+
+- D 的长片测试在 NCNN RIFE 4.6、CUDA GMFSS Union 和 GIMM-VFI-R 三处复现非方形像素被插值。输入来自 AniDoc sample3，14 帧循环 80 次，320×192、SAR 16:15。FFmpegBuffers 原路径先按 SAR 拉宽再缩回，和错误输出的原画像素完全相同。改为保留存储像素，cli/FfmpegSettings.cs、Program.cs 在最终普通、RTX 及固定倍率分段的用户滤镜前恢复比例。候选 E 的 14→27 帧测试全部原画逐位一致，6 个分段测试通过，实机长片三项仍在继续。
+- 统一 src/utils/TiledInference.py 的窗口规划和窄带拼接。75,600 种尺寸组合无空隙或三块重复混合。E e056e5045a79 的 9 × 2 个 1080p 测试通过（tmp/audit142/lab/quality/hd256E、hd320E）。与 D 相比，AniToon 256 块在两种输出差图上的边界跳变均值 1.62010 → 0.26649，普通相邻区域 0.28229。实片 34×34、32 分块的 22 款 PyTorch 模型以 CPU 完整入口执行两帧，19 类网络和尺寸组合通过。ONNX 分步计时见 logs/onnx-time.log。Adore 的混合额外约 17 ms，改用原地浮点计算并比对整数结果。
+- 解决 GIMM 和其余不支持动态光流的后端仍显示启用、切换后错误保存的问题，CLI 帮助同步。ModelMetadataUi 默认倍率状态和 DPI 测试通过。复核发现图片批处理按尺寸重复持有模型，CUDA 和 TensorRT 分段中的分块固定为 256。修改 rve-image-backend、rve-segmented-backend、图片页、QueueCommandBuilder、NCNN 输出分配、UpscaleTorch 等，8 项 CPU 回归和阶段性构建通过，混合尺寸实机待验。
+- GPU 与界面验证轮流执行。CPU 静态模型上下文试验保持一线程。使用项目内 tmp/audit142 的隔离环境和真实动漫输入，本轮未推送或安装。
+
+### 2026-12-26 17:07 Codex 混合尺寸图片、窄窗口与 RGB48
+
+- 继续使用 tmp/audit142 的 AniDoc 实片。开发版 E 的长片第三项 GIMM-VFI-R 完成，共 3 个模型各保留 1,120 帧原画，输出 2,239 帧。F 的 7 项 ONNX 尺寸、分段、图片页和 DPI 检查通过。批处理用同一张图放在首尾，中间穿插不同尺寸，CUDA、NCNN 与 ONNX 共 12 张均符合尺寸、位深、透明度与首尾一致要求。NCNN、ONNX 各从 3 次加载降到 1 次。
+- F 的 DITN 32 分块在 98×66、144×96 两种视频上使用同一个 56×56 引擎。继续加入 16×16 的第一张图时，旧逻辑建成 16×16 引擎并在处理首图时报留边不足。cli/Program.cs 让批量图片按实际分块指定引擎，单图按图像和分块的较小值。UpscaleTorch.py 删除重复的最小窗口限制，交给 tile_axis。verify_model_catalog_runtime.py 追加复现用例。候选 G 的 5 项 TensorRT 检查通过，同一小图单独处理和混合尺寸批处理均正常，批次只装载一次引擎，透明通道逐像素一致。另在 test_segmented_backend.py 加入两段相同 AnimeSR 镜头的时序隔离测试。
+- 15 轮 RGB48 转换的单项计时见 tmp/bench-rgb48-F.json。3840×2160、FP32 帧转换的额外峰值从 189.84 MiB 降至 142.92 MiB，打包从 2.922 ms 降到 2.622 ms。dotnet build VideoEnhancer.slnx -c Release 和 publish cli 通过。6 组常规验证通过 44 项，另 4 项需配置实机运行。RTX 0°、90°、-90°、180° 的方向与像素比例逐项通过，后续实机验证仍在进行。
+
+### 2026-12-26 17:28 Codex 同机复核 RTX、分段和静态注意力窗口
+
+- tmp/audit142 中 G（59c11effc772）的两套 RTX 组件分别通过 rtx_nvenc_regression.py 的 22 项检查。公开 20261004 使用 --basic-nvenc。包含非方形像素、正负 90°、180°、用户 setsar 优先、24000/1001、编码失败保留原文件、BT.709 转 PQ、PQ 与 HLG 输出、音字幕流和软件编码。记录在 logs/rtx-local5.log 和 rtx-public5.log。模型导入等 16+10、分段 7、停止与兼容 11、TensorRT 9、RVE 输出倍率 2 均通过。新增同一 AnimeSR 权重分两段重复三张原画，两个输出段逐像素相同。47 项高色深回归在同步最新源文件的 lab/managed 下通过。
+- 四段原片的固定窗口实测见 tmp/static-halo.json。StarSample V3 HQ、AniSD AC SwinIR、AniSD SwinIR 在分界处各留 10→16 像素时，与中心窗口的平均绝对差从 0.3356、0.5108、0.4568 降至 0.1729、0.1045、0.0804。已核对六份内置 SwinIR ONNX 每份有 24 个 [1, 6, 64, 64] 的注意力偏置。960×240 四镜头、每帧四块，原始起点 0/213/426/640 改为 0/216/424/640。两模型在同一交叠区内的预测差分别为 0.48770→0.00095、0.42459→0.00123。与独立原画的平均误差一升一降，不能直接等同于整图画质提升。
+- 改动 cli/model-capabilities.json、ModelInspectionCache.cs、inspect_upscale_models.py、TiledInference.py，ONNX 识别缓存版本改为 7。对固定窗口对齐中间块，保持边缘贴图，TensorRT 单独使用固定引擎约束。CLI 测试调整 test_model_capabilities、test_high_bit_depth_regressions、verify_model_catalog_runtime。横纵网格回归改前 4 个子例失败，改后 9 项切块相关检查通过。121,522 个尺寸组合无漏像素、三重加权或越界。H 6e0ac5c183dd 构建通过，常规检查 44 项通过，5 项需实机。接续同机实片比较、完整目录和本地测试包。
+
+### 2026-12-26 17:48 Codex 收口 1.4.3 本地发布候选
+
+- 以 v1.4.2（12dbc8a020）为基准。用户要求尽快测试并锁定下一版，选用项目下一个补丁号 1.4.3。更新 cli/VideoEnhancer.csproj、VideoEnhancerPlugin/VideoEnhancerPlugin.vbproj、release/release-notes.txt 和版本记录。保留原发布、原安装及独立后端。版本字段已进程序集，本轮未生成线上 stable.json。
+- 测试影片来自 AniDoc 项目 77e0696c 下的 sample1–4，每段 14 帧。主表 135 项、2,109 帧均通过分辨率、帧数、异常单色和 RGB48 检查。C 472486a0 对照 v1.4.2 的 115 项中，113 项可完整配对，95 项逐像素相同。另两项旧版 NCNN RIFE 4.7 补间黑帧、FlashVSR 显存不足，已修复。四片段 × 两尺寸 × 17 款内置补帧通过。候选测试和来源、画质与耗时方法见 docs/model-introduction-sources.md 及三份 2026-12-26 CSV。逐项核对 209 个选项与 135 条短评。
+- 旧版 1.4.2 的 AniToon 和两款 Waifu2x 跑完 960×540 输入、256/320 分块的 6 组原版对照。开发版 E 对应 9 款 × 2 组，AniToon 256 的边界跳变从 1.62010 降到 0.26649，邻近区域 0.28229。H 6e0ac5c183dd 的两款静态 SwinIR 1080p 实测与 G 同为 57.40/57.92 秒，线条 SSIM 各增 0.00007。G 的 HAT 720×192 辅助实测因脚本最初未接受该尺寸未执行；随后测试脚本增加该尺寸，H 已完成 16 帧，耗时 243.012 秒。未将它作为成对数据。解析测试覆盖 8 项 ONNX 对齐和 10 项目录、文件名与倍率用例。
+- 同日复核 [FFF_Project 最新版](https://github.com/Lake1059/FFF_Project/releases/tag/2026.12.9) 2026.12.9。API 20，配置 112 字节，快照 v23 / 608 字节。容器 3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c，FFF.Native.dll 5997f633302da5e323cc115a3b64848f903aa63ba964b9460f5e99b1580ddc55，容器和 [全部 16 个 DLL](../../cli/third-party/fff-native/runtime.json) 的 SHA-256 逐一通过。由 NuGet 索引确认 LakeUI 5.606.0 最新并重新下载，nupkg a137b7a6dc040321d72f4e709a5028287e1ee619d20fd6bcd6240fbb8e9d04f2，编译 DLL 27363b955795315fe5e73d14bdf4995b2d688c0803776b8c9382c2cb67b8a756。宿主需要 5.602 及以上的 5.x。GitHub API 直连在本机解析至回环地址，使用上游正式发布页核验版本。
+- 命令在 tmp/audit142/src 隔离副本执行。dotnet publish VideoEnhancer.slnx -c Release --no-restore 输出到 locked143，dotnet build 同版本 0 警告 0 错误。test-third-party-package.ps1 188 项、test-release-gates.ps1 5 项、test-ffmpeg-passthrough.py --input sample3.mp4 6 项通过。安装器模拟安装与手动包核对，原生桥读取 API20 成功。源码包 259 个项目文件与工作区相同，手动包内 DLL 与 CLI 同构建文件逐字节相同。完整候选摘要在 tmp/audit142/1.4.3-rc1/SHA256SUMS.txt，逐文件锁定在 candidate.json。
+- VideoEnhancer-1.4.3-manual-install.zip SHA-256 cfde01ac052f43d8cfc9c463d977cbee75b61bcf626d6558b92906f3c6789ac9
+- VideoEnhancer-1.4.3-win-x64.exe SHA-256 23c30a920ed83fe90d4d7bc01f73a9be084af10fc6b5552f8dddc21f0d3ce8ab
+- VideoEnhancerInstaller-1.4.3-win-x64.exe SHA-256 213b7f50fed9ebf50e0aeab834f07102d719e3e42a40cea6b8a58d435526b0bf
+- VideoEnhancer-1.4.3-source.zip SHA-256 e7cb1ac4708309a6207544a8491cbe08d2488dcc2b625a739c04835098e5040b
+- videoenhancer.3fui.dll SHA-256 690f259f79e10c9eecfbe2bb98f93aba1f8c196936c3f6d8aa909fc6c3b998d0
+- release-notes.txt SHA-256 d82a44f84d2a96f10f0d129e1f02b35592138fafa2043738b847ffb93261cf7f
+- 末轮 6e0ac5c183dd 的 5 项 TensorRT 检查通过，DITN 在不同画幅复用 56×56 引擎，小图单独处理与批处理都正常。H 与 1.4.3 的生产代码差异为项目版本号。锁定后的实际 1.4.3 DLL 使用 ModelMetadataUi 跑完 11 组，覆盖四档 DPI、工作台、列表、135 条短评、转换、滚动、宿主运行、图片和预览，未封口 AV1 4:4:4 12 位原片已验证。最后把校验通过的 1.4.3 CLI 放入隔离运行目录复测 CUDA、NCNN、ONNX 混合尺寸批量图片。4 项通过，12 张输出尺寸、位深、透明度和首尾一致性正确。
+- 本机画面对照 tmp/audit142/report/index.html 包含主表和分镜等共 312 个输出、2,370 张 PNG。发现分块组的旧版选择项缺失后修正本地对照页。jsdom 检查 16 组、1,600 次场景选择、120 组 1.4.2 对照，0 错误。源码和安装包未因对照页变化而改变。校验清单 7 项及 259 项打包源码指纹全部回读通过。git diff --check 采用 core.safecrlf=false 与 core.whitespace=cr-at-eol，保留原有混合换行。
+- 用户要求尽快锁定，不再增加候选或排队重跑未影响的组合。未在本机正式 3FUI 覆盖安装，未提交推送、创建远端标签或发版。当前工作区不干净，建议换设备前提交。
+
+### 2026-12-26 18:09 Codex 本地安装 1.4.3 RC1
+
+- 同一台 Windows 主机接续，读取 AGENTS.md、docs/codex/INDEX.md、STATUS.md 和 HandShake。git pull --ff-only 无法连接 GitHub，git status 显示 main 与缓存的 origin/main 一致，安装前已有 81 项修改和 15 个未跟踪文件。未改动候选源码或构建产物。
+- 用户明确要求本机安装。核验 tmp/audit142/1.4.3-rc1 下 7 个 SHA-256、手动包 CRC 与锁定指纹后，确认 FFmpegFreeUI 和插件任务已退出。实机为 3FUI 6.6.16，安装前主程序及入口 DLL 为 1.4.2，.queue/ffmpeg.exe 确认为视频增强插件 1.4.1 的副本。备份 10 个原文件，记录 2 个新增许可证路径。tmp/local-1.4.3-rc1-20261226-180709/before-1.4.3-rc1.zip 的 SHA-256 为 899c0f2000500a49d9a73cf14cf2a3d0d93200bbe9b749b0090ad5f942acb143。before.json 记录回退清单。
+- 在上述目录内运行与锁定 EXE 同摘要的更新器，--apply-update --update-package 指向锁定程序，--update-target 指向本机 Plugin，--wait-pid 0。返回 UPDATE_COMPLETE|1.4.3。按锁定手动包同步变动的许可证与第三方声明，并更新插件自己的队列副本。77 个包内目标、队列副本及更新结果共 79 项核对通过。主程序与队列均为 23c30a920ed83fe90d4d7bc01f73a9be084af10fc6b5552f8dddc21f0d3ce8ab，入口 DLL 为 690f259f79e10c9eecfbe2bb98f93aba1f8c196936c3f6d8aa909fc6c3b998d0。
+- CLI 和队列 --version 都返回 1.4.3。实机 --check -backend tensorrt 全部通过，69 个可用超分模型与 5 个 NCNN 补帧模型。ModelMetadataUi 通过 VIDEOENHANCER_PREVIEW_PLUGIN 读取已安装 DLL，验证宿主运行接口、工作台与 135 条工具提示。初次工具提示检查从日志目录启动而缺少 cli/model-capabilities.json，改在 tmp/audit142/src 运行后三组通过，副本与实机 DLL 摘要相同。没有启动用户的 3FUI 窗口。
+- 由已安装的 .queue/ffmpeg.exe 处理校验通过的 AniDoc sample3.mp4 前 6 帧，NCNN Waifu2x 2× 使用 RTX 3060 Laptop，256×144 输出 512×288、gbrp16le 共 6 帧，亮度与帧变化检查通过。安装前后配置、后端版本和清单摘要相同，模型目录 159 个文件与后端代码目录 615 个文件的路径、大小、时间清单一致。日志、样片和安装后摘要位于 tmp/local-1.4.3-rc1-20261226-180709/。未改宿主 FFmpeg、右键菜单或正式发行状态。
+
+### 2026-12-26 18:41 Codex 复查开关与其他页面的外观
+
+- 用户截图显示总开关和分段页两处开关变形。同机接续，核对 AGENTS.md、docs/codex/INDEX.md、STATUS.md、git pull --ff-only 与 git status。RC1 及升级前备份均按 SHA-256 验证后载入既有 ModelMetadataUi，在 tmp/ui-143-review/ 隔离副本中检查。未关闭或操作用户正在运行的宿主。
+- 144 DPI、宿主倍率 100% 下，1.4.2 与 RC1 的总开关均为 57×45，分段页两处为 60×45，补帧和 HDR 页同样异常。旧测试隐藏窗体没有创建全部子句柄。创建句柄时，ConfigureDpiSwitch 把已经按 DPI 换算的尺寸赋给 LakeUI 的逻辑 Size，导致双重缩放。VideoEnhancerPlugin/PluginPanel.vb 移除三个尺寸回调；LakeLayoutPanel.vb 让横向布局基于 38×20 DIP 设置居中开关边界，避免跨 DPI 往返累积取整。四档分别为 38×20、48×25、57×30、76×40。
+- 两个版本的图片超分页均把 0.5 当成固定列宽，导致 150% 下命名方式框仅 1 像素。Pages/PluginPanel.ImagePage.vb 改成两个等权可伸缩列。Program.DpiLayout.cs 和 Program.Image.cs 复核 11 页切换、9 个开关、输入及按钮的实际中心命中、命名与格式等宽以及参数传递。RC1 在 1.25 倍时复现 75×47 对应预期 71×38；只修开关的中间版复现图片 1 对 1326，最终为 664 对 663。
+- 隔离目录 dotnet build / publish VideoEnhancer.slnx -c Release，3FUI 6.6.16 的 LakeUI 5.606 通过 dpi、appearance、scroll、image、catalog、converter、host-runtime、workbench、tooltips。直接换用 5.602 会因探针要求 5.606 而加载失败。将测试探针单独针对 3FUI 6.6.11 的 LakeUI 5.602 编译，经 Entry.CreatePanel 加载同一插件 DLL，dpi、appearance、image、scroll 通过。测试覆盖原生 144 DPI、模拟 96/120/144/192 DPI 及 100/125/150/175/200% 界面倍率。另在独立测试桌面显示四个开关页，9 个开关实测 57×30，放大再恢复后不变。证据见 live-final.log、dpi-ui6616-final.log 与 dpi-ui6611-final.log。
+- 发布前复核发现隔离目录的旧版兼容探针混入第一次源码归档，已移出并重新打包。release/test-third-party-package.ps1 188 项通过。与锁定的 RC1 对比，最终源码包只变动上述 5 个文件，手动包仅 DLL 和含内嵌 DLL 的 EXE 变化。测试 DLL 70c455aed28b7090893ad668cde430f5bb69767b77f450a4a38cf6c17b0374c6，手动包 29223e7fcc532b6d9f8f4efde6a96090c52a672d132284024fb5991a12a4114c；见 tmp/ui-143-review/ui-fix/SHA256SUMS.txt。已安装 DLL 仍为 690f259f79e1 开头的 RC1，未覆盖原包、安装、发布或改动用户配置。git diff --check 按既有混合换行设置通过，换设备前建议提交。
+
+### 2026-12-26 18:46 Codex 安装 1.4.3 界面修正版
+
+- 用户明确要求安装。复核 AGENTS.md、docs/codex/INDEX.md、STATUS.md 与 Git 状态。3FUI 和相关任务均已退出，无需停止进程。安装前主程序与队列副本 SHA-256 为 23c30a920ed83fe90d4d7bc01f73a9be084af10fc6b5552f8dddc21f0d3ce8ab，旧 DLL 为 690f259f79e10c9eecfbe2bb98f93aba1f8c196936c3f6d8aa909fc6c3b998d0。已备份三份原文件并逐一回读，备份 tmp/local-143-ui-20261226-184441/before-ui-fix-1.4.3-rc1.zip 的 SHA-256 为 8ef0175fef3ef97f48e7f873ce51c1581e4dd7eb1eaafa40427a23da5dab5634。
+- 核对手动包 29223e7fcc532b6d9f8f4efde6a96090c52a672d132284024fb5991a12a4114c、安装器及包内 EXE/DLL，通过 --apply-update --update-package 和 --update-target 指向本机 Plugin，--wait-pid 0 返回 UPDATE_COMPLETE|1.4.3。同步插件 .queue/ffmpeg.exe。77 个安装目标、队列副本和更新结果 79 项均核验一致。新入口 DLL 为 70c455aed28b7090893ad668cde430f5bb69767b77f450a4a38cf6c17b0374c6，主程序及队列为 10c4ab35c0505595d58084645d516f5bdc48fcda69c03c9d384d260fc6135161。
+- 实机 CLI、队列均返回 1.4.3。ModelMetadataUi 使用本机已安装 DLL 和 6.6.16 的 LakeUI 运行 --dpi、--appearance、--image、--host-runtime，四组通过。144 DPI 的九个开关均 57×30，图片命名与格式框在该测试宽度下为 532 和 531 像素。配置、后端版本与清单摘要、模型 159 个文件和后端代码 615 个文件的路径、大小与时间均未变化。日志和安装清单位于 tmp/local-143-ui-20261226-184441/。未自动打开真实 3FUI 窗口，未覆盖锁定包。工作区未清洁，切换设备前建议提交。
+
+### 2026-12-26 19:15 Codex 模型分组子菜单位置
+
+- 同机继续，读取 AGENTS.md、docs/codex/INDEX.md 和 STATUS.md，复查 Git 状态。本机已安装 DLL 70c455aed28b。用现有 ModelMetadataUi 的独立桌面、150% 缩放及同一组 15 个模型复现：父项 y=930、高 51，子菜单底边恰为 930，左侧还有 3 像素间隙，无法沿父项水平移入。证据为 tmp/menu-143/tooltips-before.log。
+- VideoEnhancerPlugin/PluginPanel.vb 复用 LakeUI 的弹窗和项目几何信息，首次展开时及旧窗释放后按实际工作区定位，处理连划分组和向左展开。Pages/PluginPanel.UpscalePage.vb、PluginPanel.ModelImportPage.vb 统一菜单入口，首行对齐，越界时向上调整，按整屏计算子菜单行高，超出最小可读行高时拆为同级分组。未修改宿主菜单。
+- cli/tests/ModelMetadataUi/Program.cs、Program.Tooltips.cs 加入真实弹窗回归。原 15 项菜单改后左侧 x=211 与根菜单右边贴合、y=587 至 1368，箭头所在高度落在可选项内。验证两侧、短列表、快速切换、64 个补帧条目的顺序和末项原始 ID、来源列表展开不打开链接。tmp/menu-143 隔离副本执行 dotnet build/publish -c Release。3FUI 6.6.16 的 LakeUI 5.606 通过 tooltips、dpi、appearance、scroll、catalog、image、workbench、host-runtime。用 6.6.11 的 LakeUI 5.602 编译探针、加载相同插件，tooltips、dpi、appearance、image、scroll 均通过。
+- test-third-party-package.ps1 188 项通过。源码包与上一界面修正版只差上述 5 个文件，手动包只差入口 DLL 和内嵌 DLL 的 CLI。新 DLL 为 644499988d1dc854f8525c22aab46d1097d29e7bfaa1577d35282e54f33bd220，EXE 为 af94005f4c387ae7204a188b3dacd8e16f37ab8d00175a025d8be91da4dbf788。测试包在 tmp/menu-143/menu-fix/，摘要见 SHA256SUMS.txt。未安装、发布或改动用户配置。工作树未清洁，未暂存或提交。
+
+### 2026-12-26 19:18 Codex 本机安装菜单修正版
+
+- 同机接续。用户要求安装，核对 AGENTS.md、docs/codex/INDEX.md、STATUS.md 和 Git 工作区。宿主、插件及编码任务均已退出。核对菜单修正版手动包 a6325a6d2b4ca29cad03fb898464d66ccd27d79a5f3df17218419f28395337a3 和安装器校验值，确认原 DLL 70c455aed28b、CLI 与队列 10c4ab35c050。将原三个文件备份至 tmp/local-143-menu-20261226-191651/before-menu-fix-1.4.3-ui.zip，逐文件回读通过，归档 SHA-256 为 00ab281fa610ebdf93977e058f45738fd4c6171a89fb5a63a9ecdeeb25f2735e。
+- 使用 --apply-update --update-package --update-target --wait-pid 0 更新插件入口与 CLI，返回 UPDATE_COMPLETE|1.4.3。同步插件自有 .queue/ffmpeg.exe。入口 DLL 为 644499988d1dc854f8525c22aab46d1097d29e7bfaa1577d35282e54f33bd220，主程序和队列均为 af94005f4c387ae7204a188b3dacd8e16f37ab8d00175a025d8be91da4dbf788。主程序和队列 --version 均返回 1.4.3。77 个安装包目标、队列副本与更新结果共 79 项复核通过。配置和后端清单摘要以及模型目录 159 个文件和后端代码目录 615 个文件的路径、大小、时间清单不变。
+- 用 VIDEOENHANCER_PREVIEW_PLUGIN 指向已安装 DLL，ModelMetadataUi 在隔离环境运行 --tooltips、--dpi、--appearance、--image、--host-runtime 全部通过。144 DPI 下 SPAN 的 15 项子菜单向左和向右均可从父项水平进入，快速切换和 64 项补帧列表末项选择均通过，九个开关均为 57×30。日志与安装清单位于 tmp/local-143-menu-20261226-191651/。没有自动启动用户的 3FUI 窗口。未发布或提交，工作区保留既有 82 个已修改文件和 15 个未跟踪文件。
+
+### 2026-12-26 19:59 Codex 复查实际画面位深并修复 RTX VSR 帧传输
+
+- 同机接续，核对 AGENTS.md、docs/codex/INDEX.md、STATUS.md 和 git status。用户要求排除 NCNN，修复可避免的画面降位，确认 FlashVSR 内部注意力量化不属于本次目标。未修改独立后端、FlashVSR、前端、相邻 RTX 工程或已安装文件。当前 3FUI 主程序与队列仍为 af94005f4c38，入口 DLL 仍为 644499988d1d。
+- 用 tmp/audit142/lab/inputs/sample3.mp4 动漫实片的前 5 帧和首帧 PNG，在 tmp/precision-143 下构造两份 RGB16 样例。552960 个分量分别相差 30/65535，FFV1 回读逐位一致，压成 rgb24 或 gbrp 后两份完全相同。受测 CLI、FFmpeg、RTX 组件和 335 个独立后端 Python 文件与本机一致。原菜单版实测 15 组，包括 CUDA FP32/FP16、ONNX 视频和图片、TensorRT DITN、RIFE CUDA 和 TensorRT、GMFSS、GIMM、AnimeSR、BasicVSR++、FlashVSR、同后端和跨后端组合、混合分段。全部能区分低位差异。单补帧只对新生成的四帧计数，五张原帧透传逐位核对。FlashVSR 同输入复跑零差异，配对差异 93.205%。扫描本机同哈希 28 个 ONNX 文件，23 个 FP32、5 个 FP16 输入输出，未发现 8 位量化节点。证据在 results.jsonl、verified.json、onnx-audit.json 和运行日志。以上是代表路径，未遍历所有模型和外部自定义预设。
+- cli/Program.cs 将 RTX 通用帧管道与编码像素格式分开。旧版 Main10 输入转 gbrp16le 时 FFREPORT 证实中途为 nv12。修复后 VSR 传 p010le，HDR 传 x2bgr10le。保留 H.264 NVENC 未指定格式时的 8 位导出和显式请求 P010 的错误提示。VSR 和 HDR 共用 scale_cuda 上传逻辑。更新 cli/README.md、cli/tests/rtx_nvenc_regression.py、cli/tests/test_rtx_hdr_controls.py。RVE 常规跨后端中间帧为 gbrp16le，进入 RTX 前使用 10 位 4:2:0。原始 8 位片源、最终编码器或外部滤镜的限制需分别说明。
+- 以 10 位 HEVC 动漫样例运行 verify_frame_pipe，原 CLI 在首项复现失败。修正版使用本机组件 17574f13e185 和公开 20261004 组件 690b0801859e，各通过 RGB16、自动 FFV1、默认 H.264 NVENC、指定 8 位 libx264 四项。自动输出 5 帧共 658 个亮度值。另跑 rA/rB 的 10 位低位配对，VSR 转 RGB16、4:4:4 10 位和 4:2:0 10 位均收到 P010，HDR 收到 RGB10。修复前后原 10 位 VSR、HDR 和 CUDA 对照逐像素一致。新版 ONNX 串联 CUDA 补帧也保留低位。另测 VSR 的 scale_cuda、8 位片源、HDR NVENC 直出、拒绝 H.264 P010 均通过。test_rtx_hdr_controls.py 10 项通过，跳过涉及 NCNN 的停止测试。未运行完整发布矩阵。
+- 隔离副本 dotnet restore、build -c Release 零警告零错误，dotnet publish 和 release/test-third-party-package.ps1 188 项通过。手动包与上一版仅 DLL 和 CLI 不同。CLI a218fe763c5e7dd65f98bc22fe11a4d9478ceb37846b1615461eca79f6e76b95，DLL c3f47ad25a6d960cc727898365ab73e27f4aa40e52dce886002e16957f60a166。手动包 47a1628052fb38c2dc2963d83e3a442f14b8aa7f952a1b01a448808626e4a211，安装器 653725c92e3a45e075a0e52256fbdb6c97c90c5fe7d6dd45d539808ec9cb9421。源码包对照只差上述四个文件。版本保持 1.4.3，未发布。git diff --check 通过，工作区包含前序改动，未提交。后续如需安装使用本条修正版，切换设备前建议提交。
+
+### 2026-12-26 20:16 Codex 1.4.3 正式构建和发布前核对
+
+- 同机接续。核对 AGENTS.md、INDEX.md、STATUS.md 和 release/发布流程.md。使用本机已启用的代理临时连接 GitHub，git pull --ff-only 已同步，main 与 origin/main 均为 689e9c0135。两个发布账号正常，线上为 1.4.2，未发现已有 v1.4.3 标签。未变更 hosts 或持久代理。整理 release/release-notes.txt，更新版本记录，确认 97 项源码、测试、授权和文档变动，未收录 tmp 或权重。
+- 重新通过 GitHub Releases、NuGet 查询最新稳定版并下载。FFF_Project 2026.12.9，FFF.Native API 20，配置 112 字节，快照 v23 / 608 字节。FFF.Player.exe 3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c，FFF.Native.dll 5997f633302da5e323cc115a3b64848f903aa63ba964b9460f5e99b1580ddc55，全部 16 个 DLL 与 [runtime.json](../../cli/third-party/fff-native/runtime.json) 一致。LakeUI 5.606.0 包 a137b7a6dc040321d72f4e709a5028287e1ee619d20fd6bcd6240fbb8e9d04f2、编译 DLL 27363b955795315fe5e73d14bdf4995b2d688c0803776b8c9382c2cb67b8a756 与本机还原文件一致。运行要求宿主提供 5.602 及以后的 5.x。
+- 在 tmp/precision-143/src 用 build-modelscope-release.ps1 构建，前版发布快照和本机独立 Python 目录逐文件核验 0 新增、0 替换、0 删除，沿用 2026.12.13.2，无独立后端更新。对正式单文件 EXE 解包，核验其中程序集 SHA-256 41af1d75826fe10b65293175b12593cad323887f26d3251ecac8d4a62b6f26fd。31 个内嵌 Python 资源包含本次变动的全部 22 个脚本，逐文件摘要相同，本机 19 项后端匹配条件全部命中。RTX 传帧在 CLI 内修复。正式主程序和手动包内每个文件均与上一轮位深实测构建一致。源码包内 259 个项目文件与工作区一致。正式包摘要见 version/版本迭代记录.md。
+- 复测第三方包 188 项、发布门禁 5 项、归档 40 项、下载集成 12 项、后端更新 13 项、通道历史 10 项、下载队列 11 项、组件状态 23 项、下载界面 5 项、动漫片段 FFmpeg 透传 6 项。安装器、Burn 无残留、升级及回滚均通过。正式 DLL 通过 host-runtime、scroll、dpi、appearance、tooltips、image、catalog。组合后端单测 13 项通过，跳过可选的 1120 帧长片，复用前轮专项证据，未重跑全量模型矩阵。git diff --cached --check 通过。下一步原子推送 main 和标签，再发布双源并校验。

@@ -3,6 +3,7 @@ import os
 import queue
 import types
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -148,6 +149,41 @@ def make_render(interpolate_result="frame", upscale_error=None):
 
 
 class OrderedBackendTests(unittest.TestCase):
+    def test_three_frame_model_keeps_the_current_frame_in_both_orders(self):
+        from unittest.mock import patch
+        for order in ("interp-first", "upscale-first"):
+            with self.subTest(order=order), patch.dict(os.environ, VIDEOENHANCER_PROCESS_ORDER=order):
+                render, _, _ = make_render()
+                render.readBuffer = DummyReadBuffer([
+                    DummyFrame(2, 1, bytes([code]) * 12) for code in (11, 22, 33)
+                ] + [None])
+                seen = []
+
+                def upscale(frame, *, previous, following):
+                    seen.append(tuple(item.get_frame_bytes()[0] for item in (previous, frame, following)))
+                    return DummyFrame(4, 2, frame.get_frame_bytes() * 4)
+
+                render.sceneDetect.detect = lambda frame: False
+                upscale.uses_temporal_window = True
+                render.upscaleOption = ORDERED._PrecisionAlignedUpscaler(upscale)
+                render.interpolateOption = lambda img1, transition: iter(())
+                render.render()
+                self.assertIsNone(render._videoenhancer_render_error)
+                self.assertEqual([(11, 11, 22), (11, 22, 33), (22, 33, 33)], seen)
+                self.assertEqual([bytes([i]) * 48 for i in (11, 22, 33)] + [None],
+                                 self._drain(render.writeBuffer.writeQueue))
+
+    def test_single_frame_and_cut_stay_with_the_center_frame(self):
+        one = iter([("A", True, {})])
+        self.assertEqual([("A", True, {"previous": "A", "following": "A"})],
+                         list(ORDERED._with_neighbors(one)))
+        frames = iter([("A", False, {}), ("B", True, {}), ("C", False, {})])
+        self.assertEqual([
+            ("A", False, {"previous": "A", "following": "A"}),
+            ("B", True, {"previous": "B", "following": "C"}),
+            ("C", False, {"previous": "B", "following": "C"}),
+        ], list(ORDERED._with_neighbors(frames)))
+
     def test_interp_first_repeated_transition_frame_is_not_upscaled_twice(self):
         from unittest.mock import patch
         with patch.dict(os.environ, VIDEOENHANCER_PROCESS_ORDER="interp-first"):
@@ -165,6 +201,40 @@ class OrderedBackendTests(unittest.TestCase):
             self.assertIsNone(render._videoenhancer_render_error)
             self.assertEqual(seen, [(2, 1)] * 3)
             self.assertEqual((source.width, source.height), (2, 1))
+
+    def test_single_upscale_loads_once_and_pause_still_releases_it(self):
+        events = []
+
+        class Option:
+            def hotUnload(self):
+                events.append("unload")
+
+            def hotReload(self):
+                events.append("load")
+
+        class Render:
+            def __init__(self, **kwargs):
+                self.setupUpscale()
+                self.upscaleOption.hotUnload()
+                self.upscaleOption.hotReload()
+
+            def setupUpscale(self):
+                events.append("load")
+                self.upscaleOption = Option()
+
+            def setupInterpolate(self):
+                pass
+
+        ORDERED._patch_render(types.SimpleNamespace(Render=Render))
+        for options in ({}, {"interpolateModel": "RIFE"}, {"extraRestorationModels": ["denoise"]}):
+            with self.subTest(options=options):
+                events.clear()
+                render = Render(upscaleModel="SR", **options)
+                expected = ["load", "unload", "load"] if options else ["load"]
+                self.assertEqual(events, expected)
+                render.upscaleOption.hotUnload()
+                render.upscaleOption.hotReload()
+                self.assertEqual(events, expected + ["unload", "load"])
 
     def test_combined_models_receive_independent_precisions_without_two_processes(self):
         previous = {
@@ -286,6 +356,23 @@ class OrderedBackendTests(unittest.TestCase):
         self.assertIsNone(render._videoenhancer_render_error)
         self.assertEqual([b"i" * 48, bytes(48), None], self._drain(render.writeBuffer.writeQueue))
 
+    def test_both_orders_report_each_frame_once(self):
+        for order in ("upscale-first", "interp-first"):
+            with self.subTest(order=order), patch.dict(os.environ, VIDEOENHANCER_PROCESS_ORDER=order):
+                render, _, _ = make_render()
+                render.upscaleModel = None
+                render.ceilInterpolateFactor = 3
+                render.readBuffer = DummyReadBuffer([DummyFrame(2, 1, bytes([n]) * 12) for n in b"ad"] + [None])
+                def interpolate(img1, transition):
+                    if img1.get_frame_bytes()[0] != ord("a"):
+                        yield DummyFrame(2, 1, b"b" * 12)
+                        yield DummyFrame(2, 1, b"c" * 12)
+                render.interpolateOption = interpolate
+                render.render()
+                self.assertIsNone(render._videoenhancer_render_error)
+                self.assertEqual(self._drain(render.writeBuffer.writeQueue), [bytes([n]) * 12 for n in b"abcd"] + [None])
+                self.assertEqual(render.informationHandler.rendered, [0, 1, 2, 3])
+
     def test_raw_bytes_are_wrapped_in_frame(self):
         render, _, source = make_render()
         frame = ORDERED._normalise_upscaled_frame(render, source, bytes(48))
@@ -339,6 +426,53 @@ class OrderedBackendTests(unittest.TestCase):
         while not target.empty():
             result.append(target.get_nowait())
         return result
+
+
+@unittest.skipUnless(os.environ.get("VIDEOENHANCER_TEST_LONG_ROOT"), "需提供 14 帧动漫片段和隔离运行目录")
+class LongInterpolationTests(unittest.TestCase):
+    def test_repeated_shot_preserves_every_original_rgb48_frame(self):
+        import subprocess
+        import tempfile
+
+        root = Path(os.environ["VIDEOENHANCER_TEST_LONG_ROOT"]).resolve()
+        runtime = root / "runtime"
+        ffmpeg = runtime / "bin/ffmpeg/ffmpeg.exe"
+
+        def fingerprints(path):
+            # 16:9 的样片按 320×192 存储后，像素宽高比必须是 16:15，不能先拉伸再缩回。
+            ratio = subprocess.check_output([ffmpeg.with_name("ffprobe.exe"), "-v", "error", "-select_streams", "V:0",
+                                             "-show_entries", "stream=sample_aspect_ratio,display_aspect_ratio",
+                                             "-of", "csv=p=0", path], text=True).strip()
+            self.assertEqual(ratio, "16:15,16:9")
+            # 逐帧核对原片的 16 位通道，避免把整部视频同时展开到内存。
+            output = subprocess.check_output([ffmpeg, "-v", "error", "-i", path, "-map", "0:V:0",
+                                              "-pix_fmt", "gbrp16le", "-f", "framehash", "-hash", "sha256", "-"])
+            return [line.rsplit(b",", 1)[-1].strip() for line in output.splitlines() if not line.startswith(b"#")]
+
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            source = Path(folder) / "原画.mkv"
+            subprocess.run([ffmpeg, "-v", "error", "-stream_loop", "79", "-r", "24", "-i", root / "inputs/sample3.mp4",
+                            "-map", "0:V:0", "-frames:v", "1120", "-vf", "scale=320:192:flags=area",
+                            "-c:v", "ffv1", "-pix_fmt", "gbrp16le", source], check=True)
+            originals = fingerprints(source)
+            self.assertEqual(len(originals), 1120)
+            self.assertGreater(len(set(originals)), 1)
+            for backend, model in (("ncnn", "RIFE/rife-v4.6"), ("cuda", "GMFSS/GMFSS-Fortuna-Union"),
+                                   ("cuda", "GIMM-VFI/GIMM-VFI-R")):
+                with self.subTest(model=model):
+                    output = Path(folder) / (Path(model).name + ".mkv")
+                    args = [runtime / "videoenhancer.exe", "-i", source, "-no-upscale", "-backend", backend,
+                            "-interp-backend", backend, "-interp-model", model, "-interp-factor", "2",
+                            "-scene-threshold", "4", "--ffmpeg-path", ffmpeg,
+                            "--ffprobe-path", ffmpeg.with_name("ffprobe.exe"),
+                            "-ffmpeg-settings", f'-c:v ffv1 -level 3 -pix_fmt gbrp16le "{output}" -y']
+                    subprocess.run(args, cwd=folder, check=True)
+                    rendered = fingerprints(output)
+                    self.assertEqual(len(rendered), 2 * len(originals) - 1)
+                    self.assertGreater(len(set(rendered[1::2])), 1)
+                    for i, frame in enumerate(originals):
+                        self.assertEqual(rendered[2 * i], frame, f"{model} 第 {i + 1} 张原画发生变化")
+                    print(f"PASS {model} {len(originals)} original frames, {len(rendered)} total", flush=True)
 
 
 if __name__ == "__main__":

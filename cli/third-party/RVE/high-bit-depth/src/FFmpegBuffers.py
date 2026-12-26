@@ -1,12 +1,11 @@
 import queue
 import sys
 from abc import ABC, abstractmethod
+from fractions import Fraction
 import os
 import subprocess
 import tempfile
 import time
-import cv2
-import numpy as np
 
 from .utils.Util import (
     log,
@@ -15,7 +14,32 @@ from .utils.Util import (
 from .utils.Encoders import  EncoderSettings
 from .utils.Frame import Frame
 from .utils.PixelFormat import high_depth_encoder_args
+from .utils.VideoInfo import append_video_filter, color_metadata_filter
 from .temporal_video import split_encoder_args
+
+def _queue_depth(frame_bytes: int) -> int:
+    # 分别限制读写两端等待处理的 RGB48 数据，单帧超过 128 MiB 时仍能交接一帧。
+    return max(1, min(25, (128 * 1024**2) // frame_bytes))
+
+
+def _output_frames(frames, factor, grid):
+    if factor == grid:
+        return frames
+
+    # RVE 总是在相邻原画间等分 ceil(factor) 份。按目标时刻选最近的格点，
+    # 直接由序号计算，避免小数累加让长片逐渐偏离音轨。
+    stride = grid / Fraction(str(factor))
+    numerator, denominator = stride.numerator, stride.denominator
+
+    def sampled():
+        target = 0
+        for index, frame in enumerate(frames):
+            if index == (target * numerator + denominator // 2) // denominator:
+                yield frame
+                target += 1
+
+    return sampled()
+
 
 class Buffer(ABC):
     @abstractmethod
@@ -61,18 +85,15 @@ class FFmpegRead(Buffer):
         self.color_primaries = color_primaries
         self.color_transfer = color_transfer
         self.input_pixel_format = input_pixel_format
-        self.yuv420pMOD = False
         self.ffmpeg_path = ffmpeg_path
-        #self.yuv420pMOD = False
         self.inputFrameChunkSize = width * height * 6
-        command = self.command()
-        log("FFMPEG READ COMMAND: " + str(command))
         self.readProcess = subprocess_popen_without_terminal(
             self.command(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
-        self.readQueue = queue.Queue(maxsize=25)
+        self._closed = False
+        self.readQueue = queue.Queue(maxsize=_queue_depth(self.inputFrameChunkSize))
 
     def command(self):
         
@@ -80,12 +101,11 @@ class FFmpegRead(Buffer):
             f"{self.ffmpeg_path}",
             "-i",
             f"{self.inputFile}",
+            "-map", "0:V:0",
         ]
 
-        filter_string = f"crop={self.width}:{self.height}:{self.borderX}:{self.borderY},scale=w=iw*sar:h=ih" #+ ":in_range=limited:out_range=full,format=yuv420p" if self.yuv420pMOD == "yuv420p" else "" # fix dar != sar
-        #if not self.hdr_mode:
-        #    if self.input_pixel_format == "yuv420p":
-        #        filter_string += ":in_range=tv:out_range=pc" # color shifts a smidgen but helps with artifacts when converting yuv to raw
+        # 裸帧使用编码像素网格。CLI 在最终编码时还原像素宽高比，避免非方形像素被横向缩放两次。
+        filter_string = f"crop={self.width}:{self.height}:{self.borderX}:{self.borderY}:exact=1"
         command += [
             "-vf",
             filter_string,
@@ -93,11 +113,8 @@ class FFmpegRead(Buffer):
             "image2pipe",
             "-pix_fmt",
             "rgb48le",
-            #"rgb48le",
             "-vcodec",
             "rawvideo",
-            "-s",
-            f"{self.width}x{self.height}",
             "-"
             
         ]
@@ -106,40 +123,50 @@ class FFmpegRead(Buffer):
         return command
 
     def read_frame(self):
-        chunk = self.readProcess.stdout.read(self.inputFrameChunkSize)
-        if len(chunk) < self.inputFrameChunkSize:
-            return None
-
-        if self.yuv420pMOD:
-            # Convert raw YUV420p data to RGB
-            # The data is Y plane, then U plane, then V plane, concatenated.
-            # cv2.COLOR_YUV420P2RGB expects a single channel image of shape (height * 3 // 2, width)
-            np_frame = np.frombuffer(chunk, dtype=np.uint8)
-            # Ensure height is an integer for reshape, Python 3 // operator already does this.
-            yuv_image_height = self.height * 3 // 2
-            yuv_image = np_frame.reshape((yuv_image_height, self.width))
-            rgb_image = cv2.cvtColor(yuv_image, cv2.COLOR_YUV2RGB_I420)
-            # cv2.imwrite("temp_rgb_image.png", rgb_image)  # Debugging line, can be removed
-            chunk = rgb_image.tobytes()
-        
+        # 直接读进独占的可写缓冲，PyTorch 可以借用它，不用再复制整帧。
+        chunk = bytearray(self.inputFrameChunkSize)
+        view = memoryview(chunk)
+        offset = 0
+        while offset < len(chunk):
+            count = self.readProcess.stdout.readinto(view[offset:])
+            if not count:
+                if offset:
+                    raise EOFError(f"RGB48 帧数据不完整，收到 {offset}/{len(chunk)} 字节")
+                return None
+            offset += count
         return chunk
 
     def read_frames_into_queue(self):
-        while True:
-            chunk = self.read_frame()
-            if chunk is None:
-                break
-            frame = Frame(self.backend, self.width, self.height, self.device, self.gpu_id, self.hdr_mode, self.dtype)
-            frame.set_frame_bytes(chunk)
-            self.readQueue.put(frame)
-        self.readQueue.put(None)
+        try:
+            while not self._closed:
+                chunk = self.read_frame()
+                if chunk is None:
+                    code = self.readProcess.wait()
+                    if code:
+                        raise RuntimeError(f"FFmpeg 解码失败，退出码 {code}")
+                    break
+                frame = Frame(self.backend, self.width, self.height, self.device, self.gpu_id,
+                              self.hdr_mode, self.dtype)
+                frame.set_frame_bytes(chunk)
+                self.readQueue.put(frame)
+        except Exception as exc:
+            # 读线程出错也要唤醒渲染线程。不同版本的 RVE 入口均由 CLI 识别失败标记。
+            if not self._closed:
+                print(f"VIDEOENHANCER_FATAL: {exc}", file=sys.stderr, flush=True)
+                if self.readProcess.poll() is None:
+                    self.readProcess.terminate()
+        finally:
+            if not self._closed:
+                self.readQueue.put(None)
 
-    def get(self) -> Frame:
+    def get(self) -> Frame | None:
         return self.readQueue.get()
 
     def close(self):
+        self._closed = True
+        if self.readProcess.poll() is None:
+            self.readProcess.terminate()
         self.readProcess.stdout.close()
-        self.readProcess.terminate()
 
 
 class FFmpegWrite(Buffer):
@@ -160,7 +187,7 @@ class FFmpegWrite(Buffer):
         benchmark: bool,
         slowmo_mode: bool,
         upscaleTimes: int,
-        interpolateFactor:int,
+        interpolateFactor: float,
         ceilInterpolateFactor: int,
         video_encoder: EncoderSettings,
         audio_encoder: EncoderSettings,
@@ -173,6 +200,8 @@ class FFmpegWrite(Buffer):
         color_transfer: str = None,
         ffmpeg_path: str = "./bin/ffmpeg",
         ffmpeg_log_file: str = None,
+        color_range: str = None,
+        chroma_location: str = None,
     ):
         self.inputFile = inputFile
         self.outputFile = outputFile
@@ -203,13 +232,15 @@ class FFmpegWrite(Buffer):
         self.merge_subtitles = merge_subtitles
         # 只计算等待编码的 RGB48 负载；写线程手中的当前帧另计。
         frame_bytes = self.outputWidth * self.outputHeight * 6
-        self.writeQueue = queue.Queue(maxsize=max(1, min(25, (128 * 1024**2) // frame_bytes)))
+        self.writeQueue = queue.Queue(maxsize=_queue_depth(frame_bytes))
         self.previewFrame = None
         self.framesRendered: int = 1
         self.writeProcess = None
         self.color_space = color_space
         self.color_primaries = color_primaries
         self.color_transfer = color_transfer
+        self.color_range = color_range
+        self.chroma_location = chroma_location
         self.ffmpeg_path = ffmpeg_path
         self.outputFPS = (
             (self.fps * self.interpolateFactor)
@@ -221,7 +252,7 @@ class FFmpegWrite(Buffer):
         if ffmpeg_log_file is None or (work_dir and os.path.abspath(ffmpeg_log_file) ==
                                        os.path.join(work_dir, "ffmpeg_log.txt")):
             self.ffmpeg_log = tempfile.TemporaryFile(
-                mode="w+", encoding="utf-8", errors="replace", dir=work_dir,
+                mode="w+", encoding="utf-8", errors="replace", dir=work_dir or os.getcwd(),
                 prefix=f"ffmpeg-{os.getpid()}-", suffix=".log",
             )
         else:
@@ -292,6 +323,15 @@ class FFmpegWrite(Buffer):
                 ]
                 
             command = high_depth_encoder_args(command, self.ffmpeg_path, self.pixelFormat)
+            metadata_filter = color_metadata_filter(
+                color_space=self.color_space,
+                color_primaries=self.color_primaries,
+                color_transfer=self.color_transfer,
+                color_range=self.color_range,
+                chroma_location=self.chroma_location,
+            )
+            if metadata_filter:
+                command = append_video_filter(command, metadata_filter)
             command += [
                 "-",
             ]
@@ -427,6 +467,16 @@ class FFmpegWrite(Buffer):
                         "+faststart",
                     ]
             command = high_depth_encoder_args(command, self.ffmpeg_path, self.pixelFormat)
+            if not self.hdr_mode:
+                metadata_filter = color_metadata_filter(
+                    color_space=self.color_space,
+                    color_primaries=self.color_primaries,
+                    color_transfer=self.color_transfer,
+                    color_range=self.color_range,
+                    chroma_location=self.chroma_location,
+                )
+                if metadata_filter:
+                    command = append_video_filter(command, metadata_filter)
             command +=[
                 f"{self.outputFile}",
             ]
@@ -478,10 +528,8 @@ class FFmpegWrite(Buffer):
             log("Rendering")
             self.startTime = time.time()
             try:
-                while True:
-                    frame = self.writeQueue.get()
-                    if frame is None:
-                        break
+                frames = iter(self.writeQueue.get, None)
+                for frame in _output_frames(frames, self.interpolateFactor, self.ceilInterpolateFactor):
                     self.writeProcess.stdin.buffer.write(frame)
                 self.writeProcess.stdin.close()
                 self.writeProcess.wait()

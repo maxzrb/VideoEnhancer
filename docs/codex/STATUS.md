@@ -1,13 +1,13 @@
 # Project Status
 
-Last updated: 2026-12-26 20:16
+Last updated: 2026-12-26 20:29
 Updated by: Codex
 
 本文件是唯一 AI 操作状态来源。历史原文已冻结归档至 [记录归档](../archive/records-2026-10-01/README.md)，仅查历史时读取；归档中的版本、远端、环境和 TODO 不代表当前状态。
 
 ## Current Snapshot
 
-- 2026-12-26 20:16 用户已授权 1.4.3 提交、推送并发布。已冻结本地正式构建，待双源发布和回读。构建目录 tmp/release-1.4.3/Artifacts，发布文件 tmp/precision-143/src/release/dist，5 个摘要在 tmp/release-1.4.3/hashes.json。本机仍安装菜单修正版，未授权本次覆盖安装。
+- 2026-12-26 20:29 1.4.3 已正式发布。[GitHub v1.4.3](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.4.3) 是最新正式版，[ModelScope Releases](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Releases) 及 Models 备用 EXE 均已生效。发布提交 034adc335e883b4359688a9d3e4d27c559e09ecf。22 个更新的 Python 脚本随主程序发布，独立后端 2026.12.13.2 沿用原包。正式主程序 a218fe763c5e，入口 DLL c3f47ad25a6d。本机仍为菜单修正版 af94005f4c38，未在发布时安装。正式资产摘要在 tmp/release-1.4.3/hashes.json，发行目录在 tmp/precision-143/src/release/dist。
 - 2026-12-26 19:59 同机 Codex 接续。1.4.3 画面位深修正版已打包至 tmp/precision-143/precision-fix/，未覆盖本机菜单修正版。RTX VSR 通用管道改为 P010，RTX HDR 仍传 RGB10。非 NCNN 的 15 组实片对照保留了输入低位差异，FlashVSR 保留原有注意力算法。用户关心画面位深，后续继续区分像素、张量运算与导出预设。
 - 2026-12-26 19:18 同机 Codex 接续，用户已授权安装。3FUI 6.6.16 已安装 1.4.3 菜单修正版，入口 DLL 644499988d1d，主程序与队列 af94005f4c38。保留插件开关开启、TensorRT 配置、模型及独立后端 2026.12.13.2。菜单、DPI、外观、图片和宿主接口复测通过。测试包在 tmp/menu-143/menu-fix/，上个界面修正版的程序备份在 tmp/local-143-menu-20261226-191651/before-menu-fix-1.4.3-ui.zip。原 RC1 和上一界面修正版的包未改动，公开版仍为 1.4.2。
 - [模型实测与选择](../model-introduction-sources.md)含 135 项主表、115 项与 1.4.2 配对、192 条补帧分镜。主表来自开发构建 472486a0，1080p 分块实测来自 e056e504，后续专项覆盖了图片批处理、窄窗口、静态网格、长片、RTX、界面和打包。候选版额外验收见本日 Session Log。使用 AniDoc 四段原片。20 个导入选项按摘要匹配，19 个可直接导入，StarSample V3 HQ 需先导出。未向包中放入模型或测试素材。
@@ -366,6 +366,7 @@ Updated by: Codex
 
 ## Active TODO
 
+- [x] 2026-12-26 20:29 1.4.3 发行提交、标签、GitHub 和 ModelScope 双源发布及远端回读完成。
 - [x] 2026-12-26 19:59 非 NCNN 画面位深复核、RTX 通用管道修复、两套运行库实测和本地测试包检查完成。
 - [x] 2026-12-26 19:18 菜单修正版安装与实机插件回读复测完成。
 
@@ -660,6 +661,7 @@ git diff --check
 
 ## Git Sync
 
+- 2026-12-26 20:29 git push --atomic 已将 main 和 v1.4.3 推至 origin，标签对象 4b301c943c5712ddac44f24e4a95ba697225590f，指向 034adc335e883b4359688a9d3e4d27c559e09ecf。回读后仅将发布记录作为单独提交推送到 main，发行标签不移动。
 - 2026-12-26 19:59 GitHub 443 仍无法连接，git pull --ff-only 未完成。main 与本地缓存 origin/main 均为 689e9c0135，未暂存、提交或推送。
 - 2026-12-26 19:18 git pull --ff-only 连接 github.com:443 失败，main 与本地 origin/main 均为 689e9c0135。未暂存、提交或推送，换设备前建议提交。
 
@@ -2548,3 +2550,9 @@ AVV3 2× 写端复制实验完成。相同 48 帧，原 bytes 写法耗时 9.38/
 - 重新通过 GitHub Releases、NuGet 查询最新稳定版并下载。FFF_Project 2026.12.9，FFF.Native API 20，配置 112 字节，快照 v23 / 608 字节。FFF.Player.exe 3b14c14804b89b65f7851a90a5e6077336855e98083db6f27792eb545df5f30c，FFF.Native.dll 5997f633302da5e323cc115a3b64848f903aa63ba964b9460f5e99b1580ddc55，全部 16 个 DLL 与 [runtime.json](../../cli/third-party/fff-native/runtime.json) 一致。LakeUI 5.606.0 包 a137b7a6dc040321d72f4e709a5028287e1ee619d20fd6bcd6240fbb8e9d04f2、编译 DLL 27363b955795315fe5e73d14bdf4995b2d688c0803776b8c9382c2cb67b8a756 与本机还原文件一致。运行要求宿主提供 5.602 及以后的 5.x。
 - 在 tmp/precision-143/src 用 build-modelscope-release.ps1 构建，前版发布快照和本机独立 Python 目录逐文件核验 0 新增、0 替换、0 删除，沿用 2026.12.13.2，无独立后端更新。对正式单文件 EXE 解包，核验其中程序集 SHA-256 41af1d75826fe10b65293175b12593cad323887f26d3251ecac8d4a62b6f26fd。31 个内嵌 Python 资源包含本次变动的全部 22 个脚本，逐文件摘要相同，本机 19 项后端匹配条件全部命中。RTX 传帧在 CLI 内修复。正式主程序和手动包内每个文件均与上一轮位深实测构建一致。源码包内 259 个项目文件与工作区一致。正式包摘要见 version/版本迭代记录.md。
 - 复测第三方包 188 项、发布门禁 5 项、归档 40 项、下载集成 12 项、后端更新 13 项、通道历史 10 项、下载队列 11 项、组件状态 23 项、下载界面 5 项、动漫片段 FFmpeg 透传 6 项。安装器、Burn 无残留、升级及回滚均通过。正式 DLL 通过 host-runtime、scroll、dpi、appearance、tooltips、image、catalog。组合后端单测 13 项通过，跳过可选的 1120 帧长片，复用前轮专项证据，未重跑全量模型矩阵。git diff --cached --check 通过。下一步原子推送 main 和标签，再发布双源并校验。
+
+### 2026-12-26 20:29 Codex 发布 VideoEnhancer 1.4.3
+
+- git commit、git tag -a 和 git push --atomic 完成。git ls-remote 确认 main、v1.4.3 解引用均为 034adc335e883b4359688a9d3e4d27c559e09ecf。gh release create v1.4.3 --verify-tag --latest 上传正式构建的 5 个附件。[GitHub v1.4.3](https://github.com/maxzrb/VideoEnhancer/releases/tag/v1.4.3) 于本地时间 20:17 发布，gh api releases/latest 确认非草稿、非预发布、发布说明一致，5 项大小和 SHA-256 与冻结清单相同。GitHub 实际下载 5 项全部通过 SHA-256。ZIP 慢速下载改用 HTTP 分段续传，合并后按完整文件重新核对。回读文件在 tmp/release-1.4.3/gh-verify 与 ms-verify。
+- 按流程执行两次 modelscope upload --repo_type dataset --no-cache。[ModelScope Releases](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Releases) 版本目录只有三个运行资产，另有根目录 stable.json、README.md 和 release-notes.txt。回读以上 6 项和 [Models 备用 EXE](https://www.modelscope.cn/datasets/AerithDream/VideoEnhancer-Models/resolve/master/Plugin/videoenhancer.exe)，逐个哈希相符。后端原通道 channel.json SHA-256 44e20c1645e107a46dbf2459c6c73d08f0ec5931abc7a7a39e2faa23f40969bc 与前版一致。未上传模型或改动独立运行库。
+- 用户询问后端改动。核对 git diff v1.4.2..v1.4.3，cli/embedded-tools 与 cli/third-party/RVE/high-bit-depth/src 共 22 个 Python 文件变动。发布 EXE 内的脚本已按摘要确认。确认本机 2026.12.13.2 后端匹配，隔离运行目录中能核对 20 个渲染脚本，另两个为模型检查与 TensorRT 转换工具。未改动本机安装或执行关机。发行后仅更新 STATUS 和两份版本记录，收尾核对 main 与工作区。
